@@ -710,7 +710,7 @@ def test_a_credential_that_has_been_deleted_means_no_webhook(env, remote, monkey
         ({**PUSH, "ref": "refs/tags/v1"}, None),
         ({**PUSH, "after": "0" * 40}, None),
         ({"object_kind": "tag_push", "ref": "refs/tags/v1"}, {"x-gitlab-event": "Tag Push Hook"}),
-        ({"object_kind": "merge_request"}, {"x-gitlab-event": "Merge Request Hook"}),
+        ({"object_kind": "note"}, {"x-gitlab-event": "Note Hook"}),
         ({"zen": "Keep it logically awesome."}, {"x-github-event": "ping", "x-gitlab-event": ""}),
     ],
 )

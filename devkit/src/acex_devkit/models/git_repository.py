@@ -246,3 +246,45 @@ class MergeRequestResponse(BaseModel):
     source_branch: str
     target_branch: str
     path: str
+
+
+class OpenMergeRequest(BaseModel):
+    """A merge request that waits to be merged into the branch a repository follows."""
+
+    #: The repository in ACEX that it was sent to, by id and name.
+    repository_id: int
+    repository: str
+    #: The site that repository belongs to; empty when it belongs to none.
+    site: str | None = None
+    #: Its number in the project, and where it is read and merged on the git host.
+    number: int
+    url: str
+    title: str
+    source_branch: str
+    target_branch: str
+    #: Who opened it on the git host. For one sent from ACEX that is the user of the merge request token.
+    author: str | None = None
+    #: The ACEX user who sent it, when it was sent from ACEX.
+    sent_by: str | None = None
+    #: The git host says that it cannot be merged as it is.
+    has_conflicts: bool = False
+    created_at: datetime
+
+
+class MergeRequestListError(BaseModel):
+    """A repository whose git host could not be asked for its merge requests, and why."""
+
+    repository_id: int
+    repository: str
+    error: str
+
+
+class OpenMergeRequests(BaseModel):
+    """The merge requests that wait in the repositories that have a merge request token."""
+
+    #: The newest first.
+    items: list[OpenMergeRequest] = []
+    #: The repositories that could not be asked. Their merge requests, if any, are missing from `items`.
+    errors: list[MergeRequestListError] = []
+    #: True when a repository has more open merge requests than were listed.
+    truncated: bool = False

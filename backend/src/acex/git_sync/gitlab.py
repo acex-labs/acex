@@ -1,5 +1,6 @@
 import ssl
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 
@@ -8,6 +9,8 @@ import httpx
 _PER_PAGE = 100
 #: A listing stops here and says that it was cut short.
 _MAX_PAGES = 50
+#: The `merge_status` of a merge request that GitLab has not worked out yet whether it can be merged.
+_NOT_CHECKED = ("unchecked", "checking", "preparing")
 
 
 class GitHostError(RuntimeError):
@@ -20,12 +23,46 @@ class OpenedMergeRequest:
     number: int
 
 
+@dataclass(frozen=True)
+class WaitingMergeRequest:
+    """A merge request that is open, as the host describes it."""
+
+    number: int
+    title: str
+    url: str
+    source_branch: str
+    #: The name of the user who opened it.
+    author: str | None
+    description: str
+    has_conflicts: bool
+    created_at: datetime
+
+
+@dataclass(frozen=True)
+class WaitingMergeRequests:
+    """The merge requests that are open into a branch, the newest first."""
+
+    listed: list[WaitingMergeRequest]
+    #: The host has more than it listed.
+    more: bool
+    #: The host knows of each whether it can be merged. It works that out after the branch has moved, and until
+    #: then `has_conflicts` is not yet true for one that conflicts.
+    checked: bool
+
+
 def _trust(ca_file: Path | None) -> ssl.SSLContext:
     """The system's trusted CAs and, besides them, the certificates in `ca_file`."""
     context = ssl.create_default_context()
     if ca_file is not None:
         context.load_verify_locations(cafile=str(ca_file))
     return context
+
+
+def _web_address(url: str) -> str:
+    """`url`, when it is an http or https address. It is shown as a link, and the host decides what it says."""
+    if urlsplit(url).scheme not in ("http", "https"):
+        raise ValueError("not a web address")
+    return url
 
 
 def _joined(said) -> str:
@@ -137,6 +174,41 @@ class GitLab:
             raise self._refused(response, "open the merge request")
         opened = self._answer(response, dict)
         return OpenedMergeRequest(url=opened["web_url"], number=opened["iid"])
+
+    def open_merge_requests(self, target: str) -> WaitingMergeRequests:
+        """The merge requests that are open into `target`."""
+        params = {
+            "state": "opened",
+            "target_branch": target,
+            "order_by": "created_at",
+            "sort": "desc",
+            "per_page": str(_PER_PAGE),
+            # GitLab works out whether one can be merged only when somebody looks at it. This asks it to, for
+            # those it has not checked since the branch moved; the answer to a later question then has it.
+            "with_merge_status_recheck": "true",
+        }
+        response = self._send("GET", f"{self._api}/merge_requests", params=params)
+        if response.status_code != 200:
+            raise self._refused(response, "list the merge requests")
+        try:
+            entries = self._answer(response, list)
+            waiting = [
+                WaitingMergeRequest(
+                    number=entry["iid"],
+                    title=entry.get("title") or "",
+                    url=_web_address(entry["web_url"]),
+                    source_branch=entry.get("source_branch") or "",
+                    author=(entry.get("author") or {}).get("name"),
+                    description=entry.get("description") or "",
+                    has_conflicts=bool(entry.get("has_conflicts")),
+                    created_at=datetime.fromisoformat(entry["created_at"].replace("Z", "+00:00")),
+                )
+                for entry in entries
+            ]
+            checked = not any(entry.get("merge_status") in _NOT_CHECKED for entry in entries)
+        except (AttributeError, KeyError, TypeError, ValueError) as exc:
+            raise GitHostError(f"{self.host} did not list merge requests as GitLab does") from exc
+        return WaitingMergeRequests(waiting, more=bool(response.links.get("next")), checked=checked)
 
     def delete_branch(self, branch: str) -> None:
         """Take `branch` away again. Used to clean up, so a failure is not an error."""

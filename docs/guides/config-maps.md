@@ -184,8 +184,9 @@ then synced within seconds.
    with that secret.
 
     - GitLab: **Settings > Webhooks**. Put the secret in **Secret token** and tick **Push events**, with the branch the repository
-      follows. GitLab refuses an address on a private network unless an administrator allows it (**Admin > Settings > Network >
-      Outbound requests**).
+      follows. Tick **Merge request events** as well when the repository takes merge requests from ACEX: the list of merge
+      requests that wait is then up to date within seconds (see [below](#seeing-the-merge-requests-that-wait)). GitLab refuses
+      an address on a private network unless an administrator allows it (**Admin > Settings > Network > Outbound requests**).
     - GitHub: **Settings > Webhooks**. Content type `application/json`, the secret in **Secret**, and **Just the push event**.
 
 The call needs no login, only the secret: GitLab sends it as `X-Gitlab-Token` and GitHub signs the body with it
@@ -194,7 +195,7 @@ The call needs no login, only the secret: GitLab sends it as `X-Gitlab-Token` an
 | Answer | Meaning |
 |---|---|
 | `202` | A push to the branch the repository follows. It is synced in the background. |
-| `200` | Nothing to do: a ping, a push to another branch or a tag, a deleted branch, or another kind of event. |
+| `200` | A merge request event of GitLab: the repository's open merge requests are asked for again. Or nothing to do: a ping, a push to another branch or a tag, a deleted branch, or another kind of event. |
 | `401` | The secret does not match. |
 | `404` | The repository does not exist, is disabled, or has no webhook (or its credential is gone). |
 
@@ -252,6 +253,61 @@ address of the merge request (`url`), its number and the new branch, named `acex
 | `409` | The repository has no merge request token (or its credential is gone), or the path already holds a file and `replace` is not set. |
 | `422` | The path is not a `.py` file inside the repository, the title is empty, or the content is not Python. |
 | `502` | GitLab refused or could not be reached. `detail` says what it answered: a wrong or expired token, a token without the scope or the role, a project or a branch it does not have. |
+
+### Seeing the merge requests that wait
+
+A merge request changes nothing until someone merges it on the git host, so ACEX shows which ones wait. While at least one
+is open, the web interface has **Merge requests** at the bottom of the sidebar, with the number that wait. Opened, it lists
+them under the site of their repository, each a link to the merge request on the git host, where it is reviewed and merged.
+When a new one appears, a notice in the top right corner says which site it is for. The notice comes once in each browser,
+and not for a merge request that was sent from that browser.
+
+Every merge request that is open into the branch a repository follows is listed, whether it was sent from ACEX or opened
+on the git host by hand. The repositories that are enabled and have a merge request token are asked. Through the API:
+
+```bash
+curl $ACEX/api/v1/git_repositories/merge_requests
+```
+
+```json
+{
+  "items": [
+    {
+      "repository_id": 3,
+      "repository": "maps-got",
+      "site": "got",
+      "number": 12,
+      "url": "https://gitlab.example.com/net/maps-got/-/merge_requests/12",
+      "title": "Add NTP for got",
+      "source_branch": "acex/ntp-4f2a9c",
+      "target_branch": "main",
+      "author": "acex-merge-requests",
+      "sent_by": "anna",
+      "has_conflicts": false,
+      "created_at": "2026-11-30T10:01:00Z"
+    }
+  ],
+  "errors": [],
+  "truncated": false
+}
+```
+
+- `items` has the newest first. `sent_by` is the ACEX user who sent it, and empty for one that was opened on the git host.
+  `author` is who opened it there: for one sent from ACEX, the token's own user. `has_conflicts` is true when GitLab says
+  that it cannot be merged as it is.
+- `errors` names each repository whose host could not be asked, with why, for example a token that has expired. The other
+  repositories are answered as usual, and the web interface shows the reason in the same menu.
+- `truncated` is true when a repository has more than 100 open.
+- ACEX asks each git host at most once a minute, and the web interface asks ACEX twice a minute. So a merge request that
+  is opened, merged or closed on the git host shows in the web interface within a minute and a half. One sent from ACEX
+  shows at once. With **Merge request events** ticked on the repository's webhook, GitLab tells ACEX about every change
+  and it shows within half a minute. A merge is also a push to the followed branch, so a merged one leaves the list with
+  the push event alone.
+- GitLab works out whether a merge request can be merged only when asked to. After the followed branch has moved, ACEX
+  asks it to and looks again a few seconds later, so `has_conflicts` can be a few seconds behind.
+- With several API processes, the one that took the webhook call or sent the merge request knows at once, and the others
+  within a minute.
+- Every signed-in user of ACEX can read the list, like the rest of the git repository API. GitLab only.
 
 ### When ConfigMaps are loaded again
 
