@@ -67,7 +67,7 @@ def test_documented_values_of_a_free_text_field_are_a_hint_not_a_dropdown():
 
 def test_documented_range_of_a_number_field():
     hold_count = _catalog_fields("SpanningTreeRSTP")["hold_count"]
-    assert (hold_count.min_value, hold_count.max_value) == (1, 10)
+    assert (hold_count.min_value, hold_count.max_value) == (1, 20)
     assert hold_count.allowed_values is None
 
     # A required field keeps its marks and stays required.

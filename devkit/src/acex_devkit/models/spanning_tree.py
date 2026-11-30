@@ -25,7 +25,7 @@ class SpanningTreeModeConfig(BaseModel):
     max_age: AttributeValue[int] | None = None
     forward_delay: AttributeValue[int] | None = None
     bridge_priority: AttributeValue[int] | None = None
-    hold_count: Annotated[AttributeValue[int] | None, ValueRange(1, 10)] = None
+    hold_count: Annotated[AttributeValue[int] | None, ValueRange(1, 20)] = None  # IOS XE: 1 to 20, default 6
 
 
 ## RSTP
