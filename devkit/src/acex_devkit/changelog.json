@@ -4,6 +4,66 @@
   "name": "ACEX devkit",
   "releases": [
     {
+      "version": "3.5.0",
+      "date": "2026-11-30",
+      "entries": [
+        {
+          "id": "20261125-a-git-repository-can-have-a-webhook",
+          "kind": "added",
+          "title": "A git repository can have a webhook secret",
+          "description": "`GitRepositoryCreate`, `GitRepositoryUpdate` and `GitRepositoryResponse` have a new optional `webhook_credential_id`: the id of a `token` credential whose token is the secret of the repository's webhook. `null` in an update clears it. A client that does not know the field keeps working.",
+          "breaking": false,
+          "audience": "developer",
+          "refs": []
+        },
+        {
+          "id": "20261130-models-for-a-topology-over-several",
+          "kind": "added",
+          "title": "Models for a topology over several layers of links",
+          "description": "`TopologyGraph`, `TopologyNode`, `TopologyLink`, `TopologyEndpoint` and\n`TopologyLayer` describe the topology that the API returns, and\n`TopologyPosition` an item of the shared layout.\n\n`LldpTopology`, `LldpTopologyNode` and `LldpTopologyEdge` are removed.\n`TopologyGraph` takes their place.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        },
+        {
+          "id": "20261127-models-for-sending-a-file-to-a-git",
+          "kind": "added",
+          "title": "Models for sending a file to a git repository as a merge request",
+          "description": "`GitRepositoryCreate`, `GitRepositoryUpdate` and `GitRepositoryResponse` have a new optional `merge_request_credential_id`: the id of a `token` credential that merge requests are sent with. `null` in an update clears it. New models: `MergeRequestCreate` (`path`, `content`, `title`, `description`, `replace`; the path must be a `.py` file inside the repository), `MergeRequestResponse` (`url`, `number`, `source_branch`, `target_branch`, `path`) and `GitRepositoryTree` (`branch`, `directories`, `files`, `truncated`). A client that does not know the field keeps working.",
+          "breaking": false,
+          "audience": "developer",
+          "refs": []
+        },
+        {
+          "id": "20261126-one-list-of-actions-that-the-api-client",
+          "kind": "added",
+          "title": "One list of actions that the API, client and MCP tools are made from",
+          "description": "`acex_devkit.models.actions.ACTIONS` maps each action's name to an\n`ActionSpec`: its params model, its result model and `max_wait`, the longest\na caller should wait for one node's answer. The backend's\n`/operations/actions/<name>` routes, `client.operations.actions.run()` and\nthe MCP server's action tools are all built from it. A new action needs its\nmodels and an entry here, plus its driver implementations and the worker's\nhandler. `PingParams` now documents its action and fields, which is what an\nAPI reader or a language model sees of them.",
+          "breaking": false,
+          "audience": "developer",
+          "refs": []
+        },
+        {
+          "id": "20261126-seven-new-actions-for-troubleshooting",
+          "kind": "added",
+          "title": "Seven new actions for troubleshooting from a device",
+          "description": "`ACTIONS` gains `get_mac_address_table`, `lookup_mac_address`,\n`get_ip_route`, `get_arp_table`, `lookup_arp`, `traceroute` and\n`get_interface_status`, each with its params and result model and an\noptional method of the same name on `Actions`. Their shared conventions:\ninterface names as the device writes them, MAC addresses as\n`aa:bb:cc:dd:ee:ff` (the `MacAddress` type reads any common form), a VRF of\nNone for the global table, and ages in seconds. A table action's params take\n`max_entries`; drivers return every row, and `Session.run_action(params)`,\nwhich replaces `Session.ping`, cuts the table and fills in `total` and\n`truncated`.\n`ActionSpec` gains a `label` for user interfaces and the `rows`, `columns` and\n`fields` of its result; `ActionInfo.of(spec)` is an action as the API lists it.\nA workflow action step's result fields are now its own action's, not ping's.",
+          "breaking": false,
+          "audience": "developer",
+          "refs": []
+        },
+        {
+          "id": "20261127-the-running-config-as-an-action-every",
+          "kind": "added",
+          "title": "The running config as an action every driver that reads its config has",
+          "description": "`get_running_config` reads a node's configuration from the device now and\nreturns it as the device writes it, masked by the driver's codec. It is built\ninto `Session` rather than written per driver: any driver whose transport\nimplements `get_config` and that has a codec lists it among its actions.\n`Session` now takes the driver's codec, and `Session.BUILT_IN` names the\nactions it runs itself.",
+          "breaking": false,
+          "audience": "developer",
+          "refs": []
+        }
+      ]
+    },
+    {
       "version": "3.4.0",
       "date": "2026-11-25",
       "entries": [

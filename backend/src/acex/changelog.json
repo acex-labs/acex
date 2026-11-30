@@ -4,6 +4,165 @@
   "name": "ACEX backend",
   "releases": [
     {
+      "version": "8.0.0",
+      "date": "2026-11-30",
+      "entries": [
+        {
+          "id": "20261125-use-azure-openai-that-signs-in-with",
+          "kind": "added",
+          "title": "AI Ops runs on Azure OpenAI and other providers that need more than an API key",
+          "description": "AI providers are now set up as a connection, a protocol and their models,\nso providers that differ from plain OpenAI-compatible servers can be added\nwith settings alone:\n\n- **Entra ID sign-in**: `AUTH__TYPE=azure_client_secret` with `TENANT_ID`,\n  `CLIENT_ID`, `CLIENT_SECRET` and `SCOPE`, instead of `API_KEY`.\n- **Responses API**: `API=responses` for OpenAI and Azure reasoning models.\n  On those models it is the only protocol that allows tools such as\n  neighbour and config lookups.\n- **One URL per model**: a `{model}` placeholder in `BASE_URL`, for gateways\n  such as Azure API Management.\n- **Per-model settings** under `MODELS`: reasoning effort, extra request\n  fields, capabilities and cost. Chains can set reasoning effort per task.\n\nA model that refuses tools or a reasoning setting now answers without them,\nwhere it used to fail the request. Errors also reach the chat as a\nmessage instead of cutting the answer off.\n\n**Action needed**: `STATIC_MODELS` and `MODEL_META` are replaced by `MODELS`\n(`MODELS=a,b`, or JSON with settings per model). Unknown provider settings\nnow stop startup with an error instead of being ignored. See\n`docs/examples/ai_ops.md`.",
+          "breaking": true,
+          "audience": "admin",
+          "refs": []
+        },
+        {
+          "id": "20261127-the-api-checks-permissions-and-no-longer",
+          "kind": "changed",
+          "title": "The API checks permissions and no longer knows roles by name",
+          "description": "The routes that read a device login in the clear, run commands on devices, read what they answered and hand out the broker's login each need a named permission (`credentials.reveal`, `operations.execute`, `workers.connect` and so on, twelve in all). A token holds a permission when it lists it among its roles. Which permissions go together in a role, and who gets it, is decided where the roles are made, in the identity provider. The backend names no roles.\n\n**If `ACEX_AUTHZ_MODE` is `log` or `enforce`, act before you upgrade.** `acex-admin` and `acex-service` no longer let a token read a device login by their names, so the agents and the workers would be refused. Either of these works with the version you run now, so do it first:\n\n- In Keycloak, create the client role `credentials.reveal` on the client `acex` and add it to `acex-admin` and to `acex-service` (Realm roles, the role, Associated roles). A token then lists the permission next to the role.\n- Or set `ACEX_AUTHZ_BUNDLES='{\"acex-admin\": [\"credentials.reveal\"], \"acex-service\": [\"credentials.reveal\"]}'`, which says in the settings what the two roles hold.\n\n`ACEX_AUTHZ_ADMIN_ROLE` and `ACEX_AUTHZ_SERVICE_ROLE` are no longer read. Remove them when you upgrade: the API does not start with one of them set while a check is on. An installation where `ACEX_AUTHZ_MODE` is `off` has nothing to do.\n\nTo make roles of your own, import the permissions into Keycloak as client roles of `acex` (`python -m acex.permissions keycloak`, then Realm settings, Action, Partial import) and make a realm role of the ones it should hold. An administrator is such a role with all of them. `GET /api/v1/auth/permissions` lists the permissions, and the description of each route in the API reference names the one it needs. See the API FAQ.",
+          "breaking": true,
+          "audience": "admin",
+          "refs": []
+        },
+        {
+          "id": "20261126-limit-commands-on-devices-and-the-broker",
+          "kind": "security",
+          "title": "Commands on devices and the broker login can require a permission",
+          "description": "Any token the API accepted could order a command on a device (`POST /api/v1/operations/execute`, `/operations/actions/*`, `/operations/patch/apply`, `/operations/patch/render` and a workflow run), read what the devices answered, stop and delete jobs, and fetch the broker's user and password from `POST /api/v1/workers/connect`. These routes now each need a permission, and the new setting `ACEX_AUTHZ_OPERATIONS_MODE` switches the check on.\n\nIt is a setting of its own and `off` by default, also when `ACEX_AUTHZ_MODE` is `enforce`, so it changes nothing until it is set. The values are those of `ACEX_AUTHZ_MODE`: `log` lets every request through and logs the callers that `enforce` would refuse (`Would be refused`, once for each caller and route every ten minutes), and `enforce` answers 403 without the permission.\n\nTo switch it on, make roles of the permissions in your identity provider and give them to the people who order and read runs, and to the service account of the worker, which needs `workers.connect`, `workers.report`, `workflows.runs.read` and `credentials.reveal`. Set `ACEX_AUTHZ_OPERATIONS_MODE=log`, read the log after a round, then set `enforce`. The description of each route in the API reference says which permission it needs. The collection agent, the telemetry agent and the Grafana sync use none of these routes. See the API FAQ.",
+          "breaking": false,
+          "audience": "admin",
+          "refs": []
+        },
+        {
+          "id": "20261125-a-git-host-can-sync-a-repository-at-once",
+          "kind": "added",
+          "title": "A git host can sync a repository at once with a webhook",
+          "description": "A git repository can have a webhook secret (`webhook_credential_id`, a `token` credential). GitLab or GitHub then calls `POST /api/v1/git_repositories/{id}/webhook` on every push, with the secret as `X-Gitlab-Token` or as the signature `X-Hub-Signature-256`, and a push to the branch the repository follows syncs it in the background, instead of at the next check (every 30 minutes). The call needs no login, only the secret; a wrong secret answers 401, a repository without a webhook 404, and a ping, another branch, a tag or another event 200 without doing anything. Needs a database migration (one nullable column). The guide has the steps for GitLab and GitHub.",
+          "breaking": false,
+          "audience": "admin",
+          "refs": []
+        },
+        {
+          "id": "20261126-run-reports-of-a-table-have-a-line-per",
+          "kind": "added",
+          "title": "A run report of a table action has a line per row",
+          "description": "The CSV report of an action that returns a table, such as the MAC address\ntable or the routing table, has one line per entry with the entry's fields as\ncolumns, after each node's hostname and state.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        },
+        {
+          "id": "20261126-actions-are-listed-with-their-params",
+          "kind": "added",
+          "title": "Actions are listed with their params and result",
+          "description": "`GET /api/v1/operations/actions` lists every action in devkit's `ACTIONS`:\nits name, a short label, its description, the JSON schemas of its params and\nresult, and, for a result made of rows, which field holds them and their\ncolumns. The GUI builds its action forms and result views from it.",
+          "breaking": false,
+          "audience": "developer",
+          "refs": []
+        },
+        {
+          "id": "20261125-an-snmp-overview-dashboard-for-grafana",
+          "kind": "added",
+          "title": "An SNMP overview dashboard for Grafana",
+          "description": "The Grafana dashboards that ACEX generates now include ACEX — SNMP Overview: how many nodes answered in the last five minutes and the last day, the shortest and longest uptime, uptime for each node and over time (a drop is a restart), and a timeline that shows when a node was not polled. It appears once a telemetry agent is granted the SNMP capability and there are nodes to poll, and grafana-sync puts it in Grafana like the ICMP dashboard. Filter on site and node at the top.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        },
+        {
+          "id": "20261124-inventory-lists-can-be-searched-with-one",
+          "kind": "added",
+          "title": "Inventory lists can be searched with one text, q",
+          "description": "The lists of node instances, logical nodes, sites, regions and contacts take a `q` parameter, as the lists of assets and of software compliance already did. One text is looked for in several fields at once, whatever its case, and a row is listed when any of them contains it:\n\n- Node instances (`GET /api/v1/inventory/node_instances?q=`): hostname, site and role of the logical node, management IP, and the serial number, hardware model and vendor of the asset.\n- Logical nodes (`/inventory/logical_nodes?q=`): hostname, site and role.\n- Sites (`/inventory/sites?q=`): name, display name, city, country and address.\n- Regions (`/inventory/regions?q=`): name and display name.\n- Contacts (`/inventory/contacts?q=`): name, display name, first and family name, email and phone.\n\nA text made only of digits also finds the node instance or logical node with that id. A typed `%` or `_` is that character, not a wildcard. `q` narrows the list together with every other filter, `region` included, and the `total` of the page counts the rows it matches.\n\n`q` on assets now also looks in the operating system and its version. The filters that name one field (`hostname`, `site`, `city` and the rest) work as before.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        },
+        {
+          "id": "20261127-send-a-configmap-to-a-git-repository-as",
+          "kind": "added",
+          "title": "Send a ConfigMap to a git repository as a merge request (GitLab)",
+          "description": "A git repository can have a merge request token (`merge_request_credential_id`, a `token` credential that holds a GitLab token with the scope `api` and at least the role Developer). `POST /api/v1/git_repositories/{id}/merge_requests` then commits a Python file to a new branch, at the path the caller chooses, and opens a merge request into the branch the repository follows. `GET /api/v1/git_repositories/{id}/tree` lists the directories and files of that branch, to choose the place from. Nothing reaches the followed branch until someone merges on GitLab, and ACEX never merges. The merge request is opened by the token's own user and names the ACEX user who sent it. A path that already holds a file is refused unless `replace` is set, and what GitLab refuses comes back as 502 with GitLab's own words. Needs a database migration (one nullable column). The guide has the steps.",
+          "breaking": false,
+          "audience": "admin",
+          "refs": []
+        },
+        {
+          "id": "20261130-the-observed-topology-of-the-network-by",
+          "kind": "added",
+          "title": "The observed topology of the network, by region or site, with a shared layout",
+          "description": "`GET /api/v1/topology` gives the nodes and the links of the whole network, of\nsome regions (`region`) or of one site (`site`). The links come from layers.\nThe first one is `lldp`, the neighbours that the devices last reported over\nLLDP or CDP, and `GET /api/v1/topology/layers` lists the layers there are. A\nlink that both ends report is one link, and a neighbour that is not in the\ninventory is shown as an unmanaged node.\n\nThe layout of the Topology page is shared by everyone: `GET`, `PUT` and\n`DELETE /api/v1/topology/positions` read, save and reset where the nodes,\nsites and regions lie.\n\n`GET /api/v1/operations/lldp_neighbors/topology` is removed. Use\n`GET /api/v1/topology` instead.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        },
+        {
+          "id": "20261126-a-dashboard-appears-only-when-an-agent",
+          "kind": "changed",
+          "title": "A dashboard appears only when an agent measures what it shows",
+          "description": "The generated Grafana dashboards were all offered whether anything measured what they show or not, so a board such as ICMP Ping Overview could sit in Grafana and in Observability > Dashboards with every panel saying \"No data\". A dashboard is now offered only when a telemetry agent is granted the capability it shows (`icmp` for ICMP Ping Overview, `snmp` for SNMP Overview) and there are nodes with a management address to measure. `GET /api/v1/observability/grafana/dashboards` lists only those, and grafana-sync removes a dashboard from its folder at the next sync when it is no longer listed, for example when the last agent with the capability loses it. Give an agent the capability and the dashboard appears by itself.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        },
+        {
+          "id": "20261126-ai-chat-answers-how-a-device-is",
+          "kind": "changed",
+          "title": "AI chat answers how a device is configured from its latest snapshot",
+          "description": "Asking the AI chat how a device is configured now gets an answer from the\nlatest observed snapshot, with the time it was collected, instead of from the\ndesired configuration. The Configuration tab, which shows the desired\nconfiguration, is offered only when you ask what ACE-X intends the device to have.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        },
+        {
+          "id": "20261125-snmp-samples-go-to-one-measurement-snmp",
+          "kind": "changed",
+          "title": "SNMP samples go to one measurement, snmp, with the node as a tag",
+          "description": "The SNMP input named its measurement after the node, so every node had a table of its own in InfluxDB and no dashboard could read them together. It now writes the measurement `snmp`, as the ICMP input writes `ping`, and the node is the tag `node`. Samples already written under node names stay where they are and can be removed from InfluxDB; a dashboard or query of your own that reads them has to read `snmp` and filter on the tag `node`. The change reaches the agents when their Telegraf configuration is rendered again.",
+          "breaking": false,
+          "audience": "admin",
+          "refs": []
+        },
+        {
+          "id": "20261127-the-ai-assistant-troubleshoots-from-live",
+          "kind": "changed",
+          "title": "The AI assistant troubleshoots from live state and can read the running config",
+          "description": "The AI assistant tests a hypothesis step by step: the LLDP topology around the\ndevice where it has been collected, live state such as interface\nstatus, ARP and routes, then the latest observed configuration, compared\nwith desired when it looks wrong. It reads the running configuration from the\ndevice when you ask for it, or when the device may have changed since the last\nsnapshot.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        },
+        {
+          "id": "20261126-links-from-the-ai-chat-open-the-right",
+          "kind": "fixed",
+          "title": "The AI chat names a node's configuration tabs as they are now",
+          "description": "The AI chat used to send you to a History tab on the node page, which has\nmoved under Configuration. It now names Configuration › Desired, Observed,\nDiff and History, and offers links to each.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        },
+        {
+          "id": "20261125-the-top-10-panels-of-the-icmp-dashboard",
+          "kind": "fixed",
+          "title": "The top-10 panels of the ICMP dashboard show every node",
+          "description": "The two top-10 panels of the ICMP dashboard, worst latency and worst packet loss, showed one bar for the whole table. They now show a bar for each node.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        },
+        {
+          "id": "20261125-times-are-kept-as-the-moment-they-stand",
+          "kind": "fixed",
+          "title": "Times are kept as the moment they stand for, not the server's clock",
+          "description": "Every time ACEX stores (created, last synced, last collected, job times and so on) was kept as the wall clock of the database server and then shown as UTC, so a server in Europe/Amsterdam showed them one hour ahead of the real time in winter and two in summer. The database columns are now `timestamptz`, and the upgrade reads the existing rows in the zone they were written in, so old rows get the right time too. A migration changes 32 columns in 17 tables on PostgreSQL (SQLite is left as it is); take a database dump before upgrading, as for any release with a migration. After the upgrade nothing depends on the time zone of the database server.\n\nOne exception, for installations that ran acex before 6.20.0 (2026-09-22): the nodes, device configs and LLDP neighbours that were stored before that release hold the UTC clock, not the server's, and the upgrade reads those as UTC. It tells them apart by the stored time (before 16:00 on 2026-09-22), which is right for an installation that took 6.20.0 the day it came out and whose server runs ahead of UTC. Any other installation changes `_UTC_CLOCK_BEFORE` in the migration `d3a9f5c1e7b4_timestamps_with_time_zone.py` before upgrading.",
+          "breaking": false,
+          "audience": "admin",
+          "refs": []
+        }
+      ]
+    },
+    {
       "version": "7.5.0",
       "date": "2026-11-25",
       "entries": [
