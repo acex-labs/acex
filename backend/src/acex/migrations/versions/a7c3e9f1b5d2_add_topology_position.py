@@ -5,7 +5,7 @@ nodes of a site, the sites of a region, the boxes around them), relative to the 
 container, so people moving different items do not overwrite each other.
 
 Revision ID: a7c3e9f1b5d2
-Revises: d3a9f5c1e7b4
+Revises: f2a6c8e4b1d7
 Create Date: 2026-11-27 12:00:00.000000
 
 """
@@ -17,7 +17,7 @@ import sqlmodel
 from alembic import op
 
 revision: str = "a7c3e9f1b5d2"
-down_revision: str | Sequence[str] | None = "d3a9f5c1e7b4"
+down_revision: str | Sequence[str] | None = "f2a6c8e4b1d7"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
