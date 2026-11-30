@@ -4,6 +4,30 @@
   "name": "ACEX client",
   "releases": [
     {
+      "version": "4.15.0",
+      "date": "2026-11-30",
+      "entries": [
+        {
+          "id": "20261126-order-any-action-with-client-operations",
+          "kind": "added",
+          "title": "Order any action with client.operations.actions.run",
+          "description": "`client.operations.actions.run(\"ping\", node_ids, target=...)` orders any\naction in devkit's `ACTIONS`, checking its params before sending.\n`client.operations.actions.ping(...)` is now a shortcut for it.",
+          "breaking": false,
+          "audience": "developer",
+          "refs": []
+        },
+        {
+          "id": "20261130-read-the-topology-and-its-shared-layout",
+          "kind": "added",
+          "title": "Read the topology and its shared layout with client.topology",
+          "description": "`client.topology.graph(layers=..., region=..., site=...)` returns the nodes\nand the links, and `client.topology.layers()` the layers there are.\n`positions()`, `save_positions()` and `reset_positions()` read and change the\nshared layout of the Topology page.\n\n`client.operations.lldp.topology()` is removed together with the route it\ncalled. Use `client.topology.graph()` instead.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        }
+      ]
+    },
+    {
       "version": "4.14.0",
       "date": "2026-11-24",
       "entries": [

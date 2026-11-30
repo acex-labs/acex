@@ -4,6 +4,48 @@
   "name": "ACEX MCP server",
   "releases": [
     {
+      "version": "2.1.0",
+      "date": "2026-11-30",
+      "entries": [
+        {
+          "id": "20261126-mac-tables-routes-arp-traceroute-and",
+          "kind": "added",
+          "title": "MAC tables, routes, ARP, traceroute and interface status from an AI assistant",
+          "description": "An AI assistant can now read a device's MAC address table, routing table, ARP\ntable and interface status live, look up one MAC address, route or ARP\nentry, and trace the route to a target, through the node's driver. Large\ntables can be cut with `max_entries`.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        },
+        {
+          "id": "20261126-ping-a-device-from-an-ai-assistant",
+          "kind": "added",
+          "title": "Ping a device from an AI assistant",
+          "description": "The MCP server has a tool for each standard action, starting with `ping`.\nAn assistant, including the ACE-X AI chat, can now check from a device\nwhether a target is reachable and how fast it answers. Ask, for example,\n\"can sto-office1-core-1 reach 10.10.0.2?\".\n\nThe tool runs the action live on the device, as you, and waits for the\nanswer. A run that takes longer than the action allows goes on by itself, and\nthe assistant reads it later with `get_action_run`. Every run shows under\nOperations › Standard Actions like one you ordered there. Actions only\ntroubleshoot or collect data; none of them change a device's configuration.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        },
+        {
+          "id": "20261127-get-running-config-reads-the-device",
+          "kind": "changed",
+          "title": "get_running_config reads the configuration from the device now",
+          "description": "`get_running_config` used to say that ACEX could not read a device live and\npoint to the newest snapshot. It now reads the running configuration from the\ndevice, with secrets masked, as an action recorded under Operations ›\nStandard Actions. The glossary describes how to troubleshoot: test a\nhypothesis, looking at the LLDP topology around the node where it has been\ncollected, then live state from the action tools, then the latest\nobserved configuration and its drift from desired, and read the running\nconfiguration when the device may have changed since that snapshot.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        },
+        {
+          "id": "20261126-questions-about-how-a-device-is",
+          "kind": "changed",
+          "title": "Questions about how a device is configured are answered from its latest snapshot",
+          "description": "Asked how a device is configured, the assistant now reads the latest observed\nsnapshot and says when it was collected. It used to answer with the desired\nconfiguration, which may cover only part of the device. Desired is still used\nfor questions about what ACE-X intends the device to have.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        }
+      ]
+    },
+    {
       "version": "2.0.0",
       "date": "2026-11-06",
       "entries": [
