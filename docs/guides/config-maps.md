@@ -152,8 +152,9 @@ from a directory, and loads them again when the branch moves.
 
 Give a repository a `site` and the ConfigMaps in it can only ever apply to the logical nodes of that site. The
 ConfigMaps' own filters still apply, on top of it: a ConfigMap with `FilterAttribute("role").eq("core")` in the
-repository of site `got` applies to the core nodes of `got`, and to no core node of another site. A node with no
-site is never reached by a repository that has one.
+repository of site `got` applies to the core nodes of `got`, and to no core node of another site. A ConfigMap
+without a filter applies to every node of `got` and to none of another site. A node with no site is never reached
+by a repository that has one.
 
 This is how several teams, or a customer's sites, each work from a repository of their own without being able to
 change another site's devices. Add one repository for each site:

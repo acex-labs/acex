@@ -476,6 +476,28 @@ def test_a_repository_without_a_site_applies_to_the_nodes_its_filters_say(env, r
     assert applied_to(compiler, role="access") == []
 
 
+def test_a_configmap_without_a_filter_applies_to_every_node(env, remote):
+    manager, compiler, _, _ = env
+    remote.commit({"gitsync_a.py": MAP.format(cls="Alpha", var="alpha")})
+    manager.create(anonymous(remote), created_by="admin")
+
+    assert applied_to(compiler) == ["Alpha"]
+    assert applied_to(compiler, site="sto", role="access") == ["Alpha"]
+    assert applied_to(compiler, site=None) == ["Alpha"]
+
+
+def test_a_configmap_without_a_filter_in_a_repository_of_a_site_reaches_that_site_only(env, remote):
+    manager, compiler, _, _ = env
+    remote.commit({"gitsync_a.py": MAP.format(cls="Alpha", var="alpha")})
+    manager.create(anonymous(remote, site="got"), created_by="admin")
+
+    assert applied_to(compiler, site="got") == ["Alpha"]
+    assert applied_to(compiler, site="got", role="access") == ["Alpha"]
+    # No filter says every node, but the repository's site still keeps it to its own.
+    assert applied_to(compiler, site="sto") == []
+    assert applied_to(compiler, site=None) == []
+
+
 def test_a_repository_of_a_site_applies_to_that_sites_nodes_only(env, remote):
     manager, compiler, _, _ = env
     remote.commit({"gitsync_a.py": CORE_MAP.format(cls="Alpha", var="alpha")})

@@ -59,8 +59,48 @@ def test_one_filter_is_the_same_whichever_way_they_are_combined():
         assert not filters.match(node(site="sto"))
 
 
-def test_no_filter_leaves_the_configmap_without_one():
-    assert filters_of(generated(None)) is None
+@pytest.mark.parametrize("no_filter", [None, []])
+def test_no_filter_leaves_the_configmap_without_one(no_filter):
+    assert filters_of(generated(no_filter)) is None
+
+
+@pytest.mark.parametrize("no_filter", [None, []])
+def test_no_filter_is_written_out_so_the_code_says_it_applies_to_every_node(no_filter):
+    code = generated(no_filter)
+
+    assert "demo.filters = None" in code
+    assert "applies to every node" in code
+
+
+def test_a_configmap_with_a_filter_has_no_none_line():
+    assert "filters = None" not in generated(CORE_AT_GOT)
+
+
+def logical_node(**fields):
+    from acex.compilers.compiled_logical_node import CompiledLogicalNode
+    from acex.configuration import Configuration
+
+    return CompiledLogicalNode(Configuration(1, source_roots=[]), node(**fields), None)
+
+
+def test_a_configmap_without_filters_applies_to_every_node():
+    from acex.config_map import ConfigMap
+
+    config_map = ConfigMap()
+
+    assert config_map.filters is None
+    assert logical_node().check_config_map_filter(config_map)
+    assert logical_node(role="access", site=None, hostname="x").check_config_map_filter(config_map)
+
+
+def test_a_configmap_with_filters_still_only_applies_to_the_nodes_they_match():
+    from acex.config_map import ConfigMap, FilterAttribute
+
+    config_map = ConfigMap()
+    config_map.filters = FilterAttribute("role").eq("core")
+
+    assert logical_node().check_config_map_filter(config_map)
+    assert not logical_node(role="access").check_config_map_filter(config_map)
 
 
 def test_three_filters_and_a_regular_expression():

@@ -41,13 +41,14 @@ class CompiledLogicalNode:
     def check_config_map_filter(self, config_map: ConfigMap):
         """
         Returns True if the config_map matches the logical node's filter.
-        This method should be implemented to check against the logical node's filters.
+        A ConfigMap without filters applies to every node.
         """
-        if config_map.filters is not None:
-            for exp in config_map.filters.as_alternatives():
-                match = exp.match(self.logical_node)
-                if match is True:
-                    return True
+        if config_map.filters is None:
+            return True
+        for exp in config_map.filters.as_alternatives():
+            match = exp.match(self.logical_node)
+            if match is True:
+                return True
         return False
 
     async def run_processor(self, processor):
