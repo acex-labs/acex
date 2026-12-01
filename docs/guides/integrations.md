@@ -112,14 +112,14 @@ ACEX_AI_OPS_CHAINS__ANALYSIS="groq/deepseek-r1"
 
 See [AI Ops](../examples/ai_ops.md) for full configuration details.
 
-## Bug reporting (ADO / Slack)
+## Bug reporting (ADO / Slack / folder)
 
-**Direction:** One-way outbound (ACE-X posts to ADO or Slack)
+**Direction:** One-way outbound (ACE-X posts to ADO or Slack, or writes a file)
 
-When a user submits a bug report via the web UI, ACE-X can create an Azure DevOps work item or post a Slack message.
+When a user submits a bug report via the web UI, ACE-X can create an Azure DevOps work item, post a Slack message and write the report to a folder. Each target is off until it is configured, and a report goes to every target that is.
 
 ```bash
-# Azure DevOps
+# Azure DevOps (all four are needed)
 ACEX_BUG_REPORT_ADO_SERVICE_PAT=...
 ACEX_BUG_REPORT_ADO_ORG=my-org
 ACEX_BUG_REPORT_ADO_PROJECT=my-project
@@ -127,4 +127,11 @@ ACEX_BUG_REPORT_ADO_FEATURE_ID=123
 
 # Slack
 ACEX_BUG_REPORT_SLACK_WEBHOOK_URL=https://hooks.slack.com/...
+
+# A folder: each report as a JSON file, its screenshots next to it
+ACEX_BUG_REPORT_FILE_DIR=/var/lib/acex/bug-reports
 ```
+
+A report is accepted (202) when at least one target took it, and the answer names them in `dispatched_to`. A report that no target took is not saved anywhere, so it is refused and the web UI says that it was not sent: 502 when every configured target failed, 503 when none is configured. Why a target failed is in the backend log.
+
+The names carry the `ACEX_` prefix, like every other setting. A variable without it, such as `BUG_REPORT_FILE_DIR`, is not read.

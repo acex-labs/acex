@@ -11,15 +11,30 @@ from fastapi import APIRouter, Depends, HTTPException, status
 logger = logging.getLogger("acex.api.bug_reports")
 
 
+def _listed(names: list[str]) -> str:
+    """`names` as they are read out: a, b and c."""
+    return " and ".join(filter(None, (", ".join(names[:-1]), names[-1])))
+
+
 def create_router(automation_engine):
     router = APIRouter(prefix=f"{BASE_URL}/bug-reports", tags=["Bug Reports"])
     targets = automation_engine.settings.bug_report
 
-    @router.post("", response_model=BugReportResponse, status_code=status.HTTP_202_ACCEPTED)
+    @router.post(
+        "",
+        response_model=BugReportResponse,
+        status_code=status.HTTP_202_ACCEPTED,
+        responses={
+            status.HTTP_502_BAD_GATEWAY: {"description": "Every configured target failed: the report was not saved."},
+            status.HTTP_503_SERVICE_UNAVAILABLE: {"description": "No target is configured: the report was not saved."},
+        },
+    )
     async def submit_bug_report(
         payload: BugReportCreate,
         user: dict = Depends(_auth.get_current_user),  # noqa: B008
     ):
+        """Send a bug report to every target that is configured. It is accepted when at least one took it;
+        `dispatched_to` names those that did."""
         reporter_id = user.get("sub")
         if not reporter_id:
             raise HTTPException(
@@ -29,24 +44,42 @@ def create_router(automation_engine):
 
         reporter_email = user.get("email")
         dispatched_to: list[str] = []
+        failed: list[str] = []
 
         try:
             if await _slack.dispatch(payload, reporter_id, reporter_email, targets.slack):
                 dispatched_to.append("slack")
         except Exception:
             logger.warning("Slack dispatch failed", exc_info=True)
+            failed.append("Slack")
 
         try:
             if await _ado.dispatch(payload, reporter_id, reporter_email, targets.ado):
                 dispatched_to.append("ado")
         except Exception:
             logger.warning("ADO dispatch failed", exc_info=True)
+            failed.append("Azure DevOps")
 
         try:
             if await _file.dispatch(payload, reporter_id, reporter_email, targets.file):
                 dispatched_to.append("file")
         except Exception:
             logger.warning("File dispatch failed", exc_info=True)
+            failed.append("the folder")
+
+        # A report that nothing took is lost, so it is not answered as accepted.
+        if not dispatched_to and failed:
+            logger.error(f"Bug report {payload.title!r} was not saved: {', '.join(failed)} failed")
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail=f"The bug report was not saved: sending it to {_listed(failed)} failed.",
+            )
+        if not dispatched_to:
+            logger.error(f"Bug report {payload.title!r} was not saved: no target is configured")
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="The bug report was not saved: bug reports are not set up on this installation.",
+            )
 
         return BugReportResponse(
             title=payload.title,
