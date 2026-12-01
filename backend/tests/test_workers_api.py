@@ -122,6 +122,47 @@ class TestListing:
         by_subject = api.client.get(JOBS, params={"subject_type": "node", "subject_id": 2}).json()["items"]
         assert [j["id"] for j in by_subject] == [ping]
 
+    def should_say_who_started_each_job(self, api):
+        api.job()
+        [job] = api.client.get(JOBS).json()["items"]
+        assert job["created_by"] == "alice"
+
+    def should_list_only_the_callers_jobs_when_asked_for_mine(self, api):
+        own = api.job(node_id=1)
+        api.jobs.enqueue("acex.ztp.discover", {"node_id": 2}, created_by="bob")
+        batch = api.jobs.enqueue_batch("acex.ztp.discover", [{"node_id": 3}], created_by="bob")
+        api.caller = {"preferred_username": "alice", "sub": "11111111-aaaa"}
+
+        everyone = api.client.get(JOBS).json()
+        mine = api.client.get(JOBS, params={"mine": True}).json()
+
+        assert everyone["total"] == 3
+        assert [job["id"] for job in mine["items"]] == [own]
+        assert mine["total"] == 1
+        assert batch.id not in [job["id"] for job in mine["items"]]
+
+    def should_count_a_batch_for_whoever_started_it(self, api):
+        batch = api.jobs.enqueue_batch("acex.ztp.discover", [{"node_id": 1}, {"node_id": 2}], created_by="alice")
+        api.caller = {"preferred_username": "alice"}
+
+        [listed] = api.client.get(JOBS, params={"mine": True}).json()["items"]
+
+        assert listed["id"] == batch.id
+        assert listed["children"]["queued"] == 2
+
+    def should_match_a_job_stored_under_the_callers_sub(self, api):
+        api.jobs.enqueue("acex.ztp.discover", {"node_id": 1}, created_by="11111111-aaaa")
+        api.caller = {"preferred_username": "alice", "sub": "11111111-aaaa"}
+
+        assert api.client.get(JOBS, params={"mine": True}).json()["total"] == 1
+
+    def should_treat_a_caller_without_a_name_as_anonymous(self, api):
+        api.jobs.enqueue("acex.ztp.discover", {"node_id": 1}, created_by="anonymous")
+        api.job()
+        api.caller = {}
+
+        assert api.client.get(JOBS, params={"mine": True}).json()["total"] == 1
+
     def should_leave_batch_parents_out_of_a_state_filter(self, api):
         api.jobs.enqueue_batch("acex.ztp.discover", [{"node_id": 1}], created_by="alice")
         assert api.client.get(JOBS, params={"state": "queued"}).json()["total"] == 0

@@ -1,6 +1,6 @@
 import logging
 from collections import Counter
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 
@@ -248,13 +248,15 @@ class JobManager:
         parent_id: int | None = None,
         subject_type: JobSubjectType | None = None,
         subject_id: int | None = None,
+        created_by: Collection[str] | None = None,
         limit: int = 100,
         offset: int = 0,
     ) -> PaginatedResponse[JobSummary]:
         """Jobs, newest first: the jobs under `parent_id`, otherwise the top-level ones.
 
         A parent's state is derived from its jobs, so filtering on `state` matches only jobs that hold their
-        own state: jobs without jobs under them, and orchestrated parents.
+        own state: jobs without jobs under them, and orchestrated parents. `created_by` keeps the jobs started
+        by any of those names.
         """
         filters = [Job.parent_id == parent_id if parent_id is not None else Job.parent_id.is_(None)]
         if state is not None:
@@ -270,6 +272,8 @@ class JobManager:
             filters.append(Job.subject_type == subject_type)
         if subject_id is not None:
             filters.append(Job.subject_id == subject_id)
+        if created_by is not None:
+            filters.append(Job.created_by.in_(created_by))
 
         session = next(self.db.get_session())
         try:

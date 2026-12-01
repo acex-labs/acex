@@ -24,6 +24,12 @@ def _worker(user: dict) -> str:
     return user.get("azp") or user.get("sub") or "anonymous"
 
 
+def _started_by(user: dict) -> tuple[str, ...]:
+    """The names a job of the user's can carry in `created_by`: the username, and the `sub` that some jobs hold
+    instead. A caller with neither (authentication off) is "anonymous", as on the jobs they start."""
+    return tuple(name for name in (user.get("preferred_username"), user.get("sub")) if name) or ("anonymous",)
+
+
 #: What a worker does: asks for the broker's login and reports on the jobs it runs. No person has to.
 _CONNECT = Depends(_auth.require_permission("workers.connect"))
 _REPORT = Depends(_auth.require_permission("workers.report"))
@@ -80,8 +86,10 @@ def create_router(automation_engine):
         parent_id: int | None = Query(default=None, description="List a batch's jobs; without it, top-level jobs."),
         subject_type: JobSubjectType | None = None,
         subject_id: int | None = None,
+        mine: bool = Query(default=False, description="Only the jobs the caller started."),
         limit: int = Query(default=100, ge=1, le=1000),
         offset: int = Query(default=0, ge=0),
+        user: dict = Depends(_auth.get_current_user),  # noqa: B008
     ):
         return jobs.list_jobs(
             state=state,
@@ -89,6 +97,7 @@ def create_router(automation_engine):
             parent_id=parent_id,
             subject_type=subject_type,
             subject_id=subject_id,
+            created_by=_started_by(user) if mine else None,
             limit=limit,
             offset=offset,
         )

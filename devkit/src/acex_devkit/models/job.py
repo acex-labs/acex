@@ -70,6 +70,8 @@ class JobSummary(PersistedResponse):
     subject_type: JobSubjectType | None = None
     subject_id: int | None = None
     attempts: int
+    #: Who started the job, as in `JobBase.created_by`.
+    created_by: str
     claimed_by: str | None = None
     created_at: datetime
     run_at: datetime | None = None
