@@ -12,6 +12,7 @@ from acex_devkit.models.git_repository import (
     GitRepositoryUpdate,
     MergeRequestCreate,
     MergeRequestResponse,
+    OpenMergeRequests,
 )
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response, status
 from fastapi.concurrency import run_in_threadpool
@@ -61,6 +62,18 @@ def create_router(automation_engine):
             return manager.create(payload, created_by=_who(user))
         except _EXPECTED as exc:
             raise _http(exc) from exc
+
+    # Before the routes of one repository: `merge_requests` is not the id of one.
+    @router.get("/merge_requests", response_model=OpenMergeRequests)
+    def list_open_merge_requests(_: dict = Depends(_auth.get_current_user)):  # noqa: B008
+        """The merge requests that wait to be merged into the branch each repository follows, the newest first, with
+        the repository and the site each belongs to. They are merged on the git host: ACEX never merges.
+
+        The enabled repositories that have a `merge_request_credential_id` are asked, each at its git host and at most
+        once a minute, so an answer can be up to a minute old. One sent from ACEX, and a merge that the repository's
+        webhook reports, show at once in the API process that handled them. A repository whose host could not be asked
+        is in `errors`, with why, and the others are answered as usual. GitLab only."""
+        return manager.open_merge_requests()
 
     @router.get("/{repo_id}", response_model=GitRepositoryResponse)
     def get_repository(repo_id: int, _: dict = Depends(_auth.get_current_user)):  # noqa: B008
@@ -134,8 +147,10 @@ def create_router(automation_engine):
 
         Open without a token, since a git host cannot sign in: the request must carry the secret of the repository,
         the token of its `webhook_credential_id`, as GitLab's `X-Gitlab-Token` or as GitHub's `X-Hub-Signature-256`.
-        A push to the branch the repository follows answers 202 and syncs in the background; a ping, a push to another
-        ref and any other event answer 200 and do nothing."""
+        A push to the branch the repository follows answers 202 and syncs in the background. A merge request event of
+        GitLab answers 200 and makes the repository's open merge requests be asked for again, so that
+        `GET /git_repositories/merge_requests` is up to date at once. A ping, a push to another ref and any other event
+        answer 200 and do nothing."""
         if int(request.headers.get("content-length") or 0) > webhook.MAX_BODY_BYTES:
             raise HTTPException(status_code=status.HTTP_413_CONTENT_TOO_LARGE, detail="The request is too large")
         body = await request.body()
@@ -149,6 +164,9 @@ def create_router(automation_engine):
             logger.warning(f"Webhook for git repository {repo_id} refused: the secret does not match")
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="The webhook secret does not match")
         event = webhook.event_of(request.headers, body)
+        if event.kind == "merge_request":
+            await run_in_threadpool(manager.forget_merge_requests, repo_id)
+            return JSONResponse({"status": "merge requests are asked for again"}, status_code=200)
         if event.kind != "push":
             return JSONResponse({"status": "ignored", "reason": f"{event.kind} event"}, status_code=200)
         if event.deleted or event.ref != f"refs/heads/{branch}":

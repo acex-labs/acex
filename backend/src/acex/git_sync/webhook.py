@@ -1,8 +1,9 @@
-"""What a git host sends when a branch has a new commit, and how it is checked.
+"""What a git host sends when a branch has a new commit or a merge request has changed, and how it is checked.
 
 GitLab sends the secret as it is in `X-Gitlab-Token`. GitHub signs the body with it: `X-Hub-Signature-256` is
-`sha256=` and the HMAC-SHA256 of the body. Either proves that the sender knows the secret of the repository. The
-event says which ref moved; only a push to the branch the repository follows is worth a sync.
+`sha256=` and the HMAC-SHA256 of the body. Either proves that the sender knows the secret of the repository. A push
+event says which ref moved; only a push to the branch the repository follows is worth a sync. A merge request event
+of GitLab says that one was opened, changed, merged or closed, so the open ones are worth asking for again.
 """
 
 import hashlib
@@ -18,8 +19,8 @@ NO_COMMIT = "0" * 40
 
 
 class Event(NamedTuple):
-    """What the sender said happened: `kind` is `push`, `ping` or `other`, `ref` the ref of a push, `deleted` whether
-    the push deleted it."""
+    """What the sender said happened: `kind` is `push`, `merge_request`, `ping` or `other`, `ref` the ref of a push,
+    `deleted` whether the push deleted it."""
 
     kind: str
     ref: str | None = None
@@ -56,4 +57,7 @@ def event_of(headers: Mapping[str, str], body: bytes) -> Event:
         after = payload.get("after") or payload.get("checkout_sha")
         deleted = bool(payload.get("deleted")) or after == NO_COMMIT
         return Event("push", ref if isinstance(ref, str) else None, deleted)
+    # GitLab only, as the merge requests themselves: a pull request of GitHub is `other`.
+    if gitlab == "Merge Request Hook" or payload.get("object_kind") == "merge_request":
+        return Event("merge_request")
     return Event("other")
