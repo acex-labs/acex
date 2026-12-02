@@ -4,6 +4,30 @@
   "name": "ACEX backend",
   "releases": [
     {
+      "version": "8.0.1",
+      "date": "2026-12-02",
+      "entries": [
+        {
+          "id": "20261202-a-driver-name-is-stored-without-spaces",
+          "kind": "fixed",
+          "title": "A driver name is stored without the spaces around it",
+          "description": "An asset or an asset cluster saved with a space before or after its driver name got a driver that no agent could find. The name is now trimmed when it is saved. An asset that already has such a name is corrected the next time it is saved.",
+          "breaking": false,
+          "audience": "admin",
+          "refs": []
+        },
+        {
+          "id": "20261202-a-missing-logical-node-is-not-found",
+          "kind": "fixed",
+          "title": "A logical node that does not exist is answered with 404",
+          "description": "Reading a logical node or its configuration with an id that does not exist answered with a server error (500).",
+          "breaking": false,
+          "audience": "developer",
+          "refs": []
+        }
+      ]
+    },
+    {
       "version": "8.0.0",
       "date": "2026-12-02",
       "entries": [

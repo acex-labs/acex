@@ -4,6 +4,30 @@
   "name": "Cisco IOS CLI driver",
   "releases": [
     {
+      "version": "6.0.1",
+      "date": "2026-12-02",
+      "entries": [
+        {
+          "id": "20261202-a-nexus-prompt-is-recognised",
+          "kind": "fixed",
+          "title": "A Nexus switch no longer times out",
+          "description": "NX-OS prints a space after its prompt (`switch# `), which the driver did not accept, so a collection ran into a timeout. A Nexus is also no longer stored as changed at every collection because of the `!Time:` line it writes in its running configuration.",
+          "breaking": false,
+          "audience": "admin",
+          "refs": []
+        },
+        {
+          "id": "20261202-more-secrets-are-masked-in-collected-configs",
+          "kind": "fixed",
+          "title": "More secrets are masked in collected configurations",
+          "description": "These were stored as the device printed them and are now masked: the keys of an SNMPv3 user, the community of an SNMP trap receiver, TACACS+ and RADIUS keys, `password` lines (on a line or a routing neighbour, for example), `key-string`, NTP, OSPF, IS-IS, HSRP and VRRP authentication keys and the ISAKMP key.\n\nConfigurations stored before the upgrade are not changed. A node with such a line is stored as a new version at its first collection after the upgrade, with the values masked.",
+          "breaking": false,
+          "audience": "admin",
+          "refs": []
+        }
+      ]
+    },
+    {
       "version": "6.0.0",
       "date": "2026-12-02",
       "entries": [
