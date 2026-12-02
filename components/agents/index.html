@@ -1046,6 +1046,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#the-dashboards" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The dashboards
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#configuration_2" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1309,6 +1320,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#the-dashboards" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The dashboards
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#configuration_2" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1473,6 +1495,33 @@
 <li>Only manages dashboards in its own folder — never touches user-created dashboards in other folders</li>
 <li>Retries on the next cycle if an apply fails</li>
 </ul>
+<h3 id="the-dashboards">The dashboards<a class="headerlink" href="#the-dashboards" title="Permanent link">¶</a></h3>
+<p>A dashboard is offered only when a telemetry agent is granted the capability it shows (<code>icmp</code> for the ICMP overview, <code>snmp</code> for the SNMP overview) and there are nodes with a management address to measure. Without that every panel would say "No data", so a dashboard that nothing measures is not listed by <code>GET /api/v1/observability/grafana/dashboards</code>, is not put into Grafana and, if it was, is removed from the folder at the next sync. Both read one measurement shared by all nodes, filtered on the tags <code>node</code> and <code>site</code>, with the Site and Node variables at the top.</p>
+<table>
+<thead>
+<tr>
+<th>Dashboard</th>
+<th>UID</th>
+<th>Measurement</th>
+<th>What it shows</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ACEX — ICMP Ping Overview</td>
+<td><code>acex-icmp-overview</code></td>
+<td><code>ping</code></td>
+<td>Latency, jitter and packet loss per node and site, the worst ten, and a reachability timeline</td>
+</tr>
+<tr>
+<td>ACEX — SNMP Overview</td>
+<td><code>acex-snmp-overview</code></td>
+<td><code>snmp</code></td>
+<td>Nodes reporting, uptime per node and over time (a drop is a restart), and a timeline of when a node was not polled</td>
+</tr>
+</tbody>
+</table>
+<p>The SNMP input writes the field <code>uptime</code> (<code>sysUpTime</code>, in hundredths of a second) and the tags <code>node</code>, <code>node_id</code>, <code>site</code>, <code>region</code> and <code>source</code> (the node's own <code>sysName</code>). An installation that polled SNMP before this dashboard existed has its samples in one measurement per node name; they stay where they are, and new samples go to <code>snmp</code>.</p>
 <h3 id="configuration_2">Configuration<a class="headerlink" href="#configuration_2" title="Permanent link">¶</a></h3>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="nv">ACEX_API_URL</span><span class="o">=</span>http://backend:8080
 <a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="nv">ACEX_CLIENT_ID</span><span class="o">=</span>grafana-sync

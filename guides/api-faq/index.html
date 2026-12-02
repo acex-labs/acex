@@ -896,10 +896,54 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#who-may-read-a-device-login-in-the-clear" class="md-nav__link">
+  <a href="#which-permissions-are-there" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Who may read a device login in the clear?
+        Which permissions are there?
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#how-do-i-make-the-roles" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        How do I make the roles?
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#my-identity-provider-cannot-make-a-role-of-permissions-what-then" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        My identity provider cannot make a role of permissions. What then?
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#i-had-acex_authz_mode-on-with-the-roles-acex-admin-and-acex-service-what-do-i-do-before-i-upgrade" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        I had ACEX_AUTHZ_MODE on with the roles acex-admin and acex-service. What do I do before I upgrade?
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#how-do-i-roll-it-out" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        How do I roll it out?
       
     </span>
   </a>
@@ -1484,10 +1528,54 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#who-may-read-a-device-login-in-the-clear" class="md-nav__link">
+  <a href="#which-permissions-are-there" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Who may read a device login in the clear?
+        Which permissions are there?
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#how-do-i-make-the-roles" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        How do I make the roles?
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#my-identity-provider-cannot-make-a-role-of-permissions-what-then" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        My identity provider cannot make a role of permissions. What then?
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#i-had-acex_authz_mode-on-with-the-roles-acex-admin-and-acex-service-what-do-i-do-before-i-upgrade" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        I had ACEX_AUTHZ_MODE on with the roles acex-admin and acex-service. What do I do before I upgrade?
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#how-do-i-roll-it-out" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        How do I roll it out?
       
     </span>
   </a>
@@ -1749,31 +1837,171 @@ setup uses one hour). The API checks the signature and the claims itself and doe
 has been revoked. Disabling a client or a user, or changing a secret, therefore stops new tokens at once but a token
 that is already issued works until it expires.</p>
 <h3 id="which-permissions-are-needed-can-i-have-a-read-only-account">Which permissions are needed? Can I have a read-only account?<a class="headerlink" href="#which-permissions-are-needed-can-i-have-a-read-only-account" title="Permanent link">¶</a></h3>
-<p>A valid token gives access to the whole API, with one exception: reading a device login in the clear
-(<code>GET /api/v1/inventory/credentials/{id}/secret</code>) can be limited to tokens that list a role. There is no read-only role
-yet, so treat every other token as full access:</p>
+<p>Most routes ask for a valid token and nothing more. A few each need a <strong>permission</strong>: reading a device login in the clear,
+running commands on devices, reading what they answered, and handing out the broker's login to a worker. The backend
+names the permissions and says which route needs which. It names no roles: which people and services get a permission is
+decided where the roles are made, in your identity provider (see below).</p>
+<p>A token that holds none of them can still read and write the inventory, so treat every such token as full access to it:</p>
 <ul>
 <li>give each integration its own client, so that it can be disabled by itself,</li>
 <li>keep the client secret in a secret store and not in a script,</li>
 <li>keep the lifetime of the token short.</li>
 </ul>
-<h3 id="who-may-read-a-device-login-in-the-clear">Who may read a device login in the clear?<a class="headerlink" href="#who-may-read-a-device-login-in-the-clear" title="Permanent link">¶</a></h3>
-<p><code>ACEX_AUTHZ_MODE</code> decides, and it is <code>off</code> until it is changed, so nothing is refused after an upgrade:</p>
+<h3 id="which-permissions-are-there">Which permissions are there?<a class="headerlink" href="#which-permissions-are-there" title="Permanent link">¶</a></h3>
+<!-- permissions:start -->
 <table>
 <thead>
 <tr>
-<th><code>ACEX_AUTHZ_MODE</code></th>
-<th>A token without the role</th>
+<th>Permission</th>
+<th>Allows to</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>credentials.reveal</code></td>
+<td>read the stored login of a device in the clear</td>
+</tr>
+<tr>
+<td><code>operations.execute</code></td>
+<td>run raw commands on devices</td>
+</tr>
+<tr>
+<td><code>operations.apply</code></td>
+<td>send a patch of configuration to devices</td>
+</tr>
+<tr>
+<td><code>operations.inspect</code></td>
+<td>plan a patch and run the actions, which read from devices and change nothing</td>
+</tr>
+<tr>
+<td><code>operations.runs.read</code></td>
+<td>list and read runs and their reports, which hold what the devices answered</td>
+</tr>
+<tr>
+<td><code>operations.jobs</code></td>
+<td>list, read, queue again, cancel, delete and purge jobs</td>
+</tr>
+<tr>
+<td><code>workflows.edit</code></td>
+<td>create, change and delete workflow definitions, which are stored commands</td>
+</tr>
+<tr>
+<td><code>workflows.run</code></td>
+<td>start, continue, stop and delete workflow runs</td>
+</tr>
+<tr>
+<td><code>workflows.runs.read</code></td>
+<td>read a workflow run and the artifacts its steps leave</td>
+</tr>
+<tr>
+<td><code>workflows.runs.browse</code></td>
+<td>list workflow runs and read what the nodes answered in a step</td>
+</tr>
+<tr>
+<td><code>workers.connect</code></td>
+<td>receive the login to the message broker</td>
+</tr>
+<tr>
+<td><code>workers.report</code></td>
+<td>report the state and the result of a job</td>
+</tr>
+</tbody>
+</table>
+<!-- permissions:end -->
+
+<p>A guarded route asks for one of them, and its description in the API reference names it. A token holds a permission when
+it lists it among its roles. A role with any other name counts for nothing in the API, also one called <code>admin</code>.
+<code>GET /api/v1/auth/permissions</code> lists the permissions and how the checks of this installation are set.</p>
+<p>What the parts of ACEX call, and so what their accounts need once the checks are on:</p>
+<table>
+<thead>
+<tr>
+<th>Part</th>
+<th>Needs</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The collection agent</td>
+<td><code>credentials.reveal</code></td>
+</tr>
+<tr>
+<td>The worker</td>
+<td><code>credentials.reveal</code>, <code>workers.connect</code>, <code>workers.report</code> and <code>workflows.runs.read</code></td>
+</tr>
+<tr>
+<td>The web interface</td>
+<td><code>credentials.reveal</code> when someone reveals a login, and the permissions that begin with <code>operations.</code> and <code>workflows.</code> for what someone orders and reads under Operations</td>
+</tr>
+</tbody>
+</table>
+<p>The telemetry agent and the Grafana sync need none. A person does not need <code>workers.connect</code> and <code>workers.report</code>, and a
+worker needs nothing that orders commands.</p>
+<h3 id="how-do-i-make-the-roles">How do I make the roles?<a class="headerlink" href="#how-do-i-make-the-roles" title="Permanent link">¶</a></h3>
+<p>A role is yours to make and to name: an administrator with every permission, a network engineer who may plan and read
+but not send, a role for the workers. Make it where your users and clients are, in the identity provider.</p>
+<p>In Keycloak, the permissions are client roles of the client <code>acex</code>, and a role of the realm made of some of them, a
+composite role, gives a token those permissions:</p>
+<ol>
+<li>Create the client roles: <code>python -m acex.permissions keycloak &gt; roles.json</code>, then <strong>Realm settings</strong>, <strong>Action</strong>,
+   <strong>Partial import</strong>.</li>
+<li>Create a realm role, for example <code>network-operator</code>, then <strong>Associated roles</strong>, <strong>Assign role</strong>, filter by clients
+   and pick the permissions of <code>acex</code> that it holds. An administrator is such a role with all of them.</li>
+<li>Give the role to a group, a user or the service account of a client. Keycloak then lists the permissions of the role
+   in the access token, at <code>resource_access.acex.roles</code>, which the API reads. A client without full scope (<strong>Full scope
+   allowed</strong> off) gets them when it has a scope mapping for the role.</li>
+</ol>
+<p>The realm of the Docker Compose setup has two roles made this way, as an example: <code>acex-admin</code> for the user <code>admin</code>, with
+what the web interface needs, and <code>acex-service</code> for the client of the agents and the worker. A Keycloak volume from
+before them does not have them, since Keycloak imports a realm only once.</p>
+<p>A role in the token that is a pattern holds what it covers: <code>operations.*</code>, or <code>*</code> for everything.</p>
+<p>Where in the token the roles are read from is <code>ACEX_AUTHZ_ROLES_CLAIMS</code>: by default <code>realm_access.roles</code> and
+<code>resource_access.&lt;audience&gt;.roles</code>, which is where Keycloak puts the realm roles and the roles of the client <code>acex</code>.
+Another identity provider takes other dotted paths, comma-separated (for example <code>roles</code> or <code>groups</code>). A claim that is
+one string of names with spaces between them, such as <code>scope</code>, is read as well.</p>
+<h3 id="my-identity-provider-cannot-make-a-role-of-permissions-what-then">My identity provider cannot make a role of permissions. What then?<a class="headerlink" href="#my-identity-provider-cannot-make-a-role-of-permissions-what-then" title="Permanent link">¶</a></h3>
+<p>Then the settings can say what a role holds. <code>ACEX_AUTHZ_BUNDLES</code> names roles and the permissions of each, as JSON or as
+one variable for each role:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>ACEX_AUTHZ_BUNDLES='{"network-operator": ["operations.inspect", "operations.runs.read", "workflows.run"]}'
+<a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>ACEX_AUTHZ_BUNDLES__READER=operations.inspect,operations.runs.read
+</code></pre></div>
+<p>The name of a role in the second form is the end of the variable in lower case, so a name with a hyphen needs the JSON
+form. A permission or a pattern that does not exist stops the API at startup with a message that names it. Nothing has
+to be listed here for a role that the identity provider makes of permissions.</p>
+<h3 id="i-had-acex_authz_mode-on-with-the-roles-acex-admin-and-acex-service-what-do-i-do-before-i-upgrade">I had <code>ACEX_AUTHZ_MODE</code> on with the roles <code>acex-admin</code> and <code>acex-service</code>. What do I do before I upgrade?<a class="headerlink" href="#i-had-acex_authz_mode-on-with-the-roles-acex-admin-and-acex-service-what-do-i-do-before-i-upgrade" title="Permanent link">¶</a></h3>
+<p>From 7.5 the backend knew those two roles by name and let both read a device login. It knows no role by name now, so a
+token that only lists <code>acex-admin</code> or <code>acex-service</code> is refused where <code>ACEX_AUTHZ_MODE</code> is <code>enforce</code>. Do one of these
+first. Both leave the version you run now as it is, so there is no moment when nobody gets in:</p>
+<ul>
+<li><strong>In Keycloak.</strong> Create the client role <code>credentials.reveal</code> on the client <code>acex</code> (<strong>Clients</strong>, <code>acex</code>, <strong>Roles</strong>,
+  <strong>Create role</strong>). Add it to both roles (<strong>Realm roles</strong>, the role, <strong>Associated roles</strong>, <strong>Assign role</strong>, filter by
+  clients). A new access token of an agent then lists <code>credentials.reveal</code> at <code>resource_access.acex.roles</code>, next to the
+  role at <code>realm_access.roles</code>.</li>
+<li><strong>Or in the settings.</strong>
+  <code>ACEX_AUTHZ_BUNDLES='{"acex-admin": ["credentials.reveal"], "acex-service": ["credentials.reveal"]}'</code></li>
+</ul>
+<p>Then upgrade. <code>ACEX_AUTHZ_ADMIN_ROLE</code> and <code>ACEX_AUTHZ_SERVICE_ROLE</code> are no longer read: if one of them gave a role
+another name, use that name above, and remove both when you upgrade. The API does not start with one of them set while
+a check is on, and says so. Afterwards, add the other permissions to the roles as you turn on
+<code>ACEX_AUTHZ_OPERATIONS_MODE</code>.</p>
+<h3 id="how-do-i-roll-it-out">How do I roll it out?<a class="headerlink" href="#how-do-i-roll-it-out" title="Permanent link">¶</a></h3>
+<p>Two settings decide, and both are <code>off</code> until they are changed: <code>ACEX_AUTHZ_MODE</code> for <code>credentials.reveal</code>, and
+<code>ACEX_AUTHZ_OPERATIONS_MODE</code> for all the others. Each group can be switched on in its own time.</p>
+<table>
+<thead>
+<tr>
+<th>Mode</th>
+<th>A token without the permission</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td><code>off</code></td>
-<td>gets the login, as before</td>
+<td>is let through, as before</td>
 </tr>
 <tr>
 <td><code>log</code></td>
-<td>gets the login, and the API logs who would have been refused (once for each caller and route every ten minutes)</td>
+<td>is let through, and the API logs who would have been refused (once for each caller and route every ten minutes)</td>
 </tr>
 <tr>
 <td><code>enforce</code></td>
@@ -1781,30 +2009,24 @@ yet, so treat every other token as full access:</p>
 </tr>
 </tbody>
 </table>
-<p>The roles are <code>acex-admin</code>, for people who read a login in the web interface, and <code>acex-service</code>, for the collection
-agent and the worker, which fetch logins to do their work (<code>ACEX_AUTHZ_ADMIN_ROLE</code> and <code>ACEX_AUTHZ_SERVICE_ROLE</code> rename
-them). The API reads them from the token at <code>realm_access.roles</code> and at <code>resource_access.&lt;audience&gt;.roles</code>, which is
-where Keycloak puts the realm roles and the roles of the client <code>acex</code>. <code>ACEX_AUTHZ_ROLES_CLAIMS</code> takes other dotted
-paths, comma-separated, for another identity provider (for example <code>roles</code> or <code>groups</code>).</p>
-<p>The realm of the Docker Compose setup (<code>keycloak/realm-export.json</code>) has both roles: <code>acex-admin</code> for the user <code>admin</code> and
-<code>acex-service</code> for the service account of the client <code>acex-agents</code>. A realm that was imported before they were added keeps
-its old roles, since Keycloak imports a realm only once.</p>
-<p>To roll it out in Keycloak:</p>
 <ol>
-<li>Create the realm roles <code>acex-admin</code> and <code>acex-service</code>.</li>
-<li>Give <code>acex-service</code> to the service account of each client that fetches logins (the collection agent and the worker:
-   the client, <strong>Service accounts roles</strong>, <strong>Assign role</strong>). Give <code>acex-admin</code> to the people who may read a login.</li>
-<li>Check that a token lists them: <code>realm_access.roles</code> in the decoded access token. The API reads the access token, not
-   the ID token that the web interface reads for its own checks. A client that does not have full scope (Keycloak: the
-   client, <strong>Client scopes</strong>, <strong>Full scope allowed</strong> off) gets a realm role in its token only after a scope mapping
-   for that role, so add one for each such client.</li>
-<li>Set <code>ACEX_AUTHZ_MODE=log</code>, let the agents run a round, and read the log. A <code>Would be refused</code> line names the caller
-   (the client or the user) that still lacks a role.</li>
-<li>When it stays quiet, set <code>ACEX_AUTHZ_MODE=enforce</code>.</li>
+<li>Make the roles and give them to the people and to the service accounts of the clients: the collection agent, and the
+   worker, which is a client of its own.</li>
+<li>Check that a token lists what you expect: decode the access token, not the ID token that the web interface reads for
+   its own checks.</li>
+<li>Set the mode to <code>log</code>, let people and workers do what they do for a round, and read the log. A <code>Would be refused</code> line
+   names the caller (the client or the user), the permission it lacks and the roles its token does list.</li>
+<li>When it stays quiet, set the mode to <code>enforce</code>.</li>
+<li>Start workers only after <code>ACEX_AUTHZ_OPERATIONS_MODE</code> is <code>enforce</code>: until then any valid token of the installation can
+   order commands once a worker is connected.</li>
 </ol>
+<p>The routes that only describe things and reach no device stay open to every valid token: <code>GET /operations/patch/tree</code>,
+<code>GET /operations/actions</code>, <code>GET /workers/job_types</code>, <code>POST /operations/workflows/check</code> and reading a saved workflow.</p>
 <h3 id="why-do-i-get-403">Why do I get 403?<a class="headerlink" href="#why-do-i-get-403" title="Permanent link">¶</a></h3>
-<p>The token is valid but does not list a role the route needs, and the API runs with <code>ACEX_AUTHZ_MODE=enforce</code>. The
-<code>detail</code> names the roles. Ask for one of them for your user or client.</p>
+<p>The token is valid but does not hold the permission the route needs, and the mode of that permission's group
+(<code>ACEX_AUTHZ_MODE</code> or <code>ACEX_AUTHZ_OPERATIONS_MODE</code>) is <code>enforce</code>. The <code>detail</code> names the permission. Ask for a role that
+holds it for your user or client. The log of the API names the roles the refused token did list: a role that is there
+and still does not get in is not made of the permission.</p>
 <h2 id="inventory-data">Inventory data<a class="headerlink" href="#inventory-data" title="Permanent link">¶</a></h2>
 <h3 id="how-are-nodes-hardware-and-management-connections-related">How are nodes, hardware and management connections related?<a class="headerlink" href="#how-are-nodes-hardware-and-management-connections-related" title="Permanent link">¶</a></h3>
 <p>A node (<code>node_instance</code>) ties them together:</p>
@@ -1846,29 +2068,29 @@ its old roles, since Keycloak imports a realm only once.</p>
 </tbody>
 </table>
 <p>An example, with made up values, from <code>GET /api/v1/inventory/node_instances/42</code>:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="p">{</span>
-<a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a><span class="w">  </span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="mi">42</span><span class="p">,</span>
-<a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a><span class="w">  </span><span class="nt">"admin_status"</span><span class="p">:</span><span class="w"> </span><span class="s2">"active"</span><span class="p">,</span>
-<a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a><span class="w">  </span><span class="nt">"provision_status"</span><span class="p">:</span><span class="w"> </span><span class="s2">"provisioned"</span><span class="p">,</span>
-<a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a><span class="w">  </span><span class="nt">"asset_ref_id"</span><span class="p">:</span><span class="w"> </span><span class="mi">17</span><span class="p">,</span>
-<a id="__codelineno-6-6" name="__codelineno-6-6" href="#__codelineno-6-6"></a><span class="w">  </span><span class="nt">"asset_ref_type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"asset"</span><span class="p">,</span>
-<a id="__codelineno-6-7" name="__codelineno-6-7" href="#__codelineno-6-7"></a><span class="w">  </span><span class="nt">"asset"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
-<a id="__codelineno-6-8" name="__codelineno-6-8" href="#__codelineno-6-8"></a><span class="w">    </span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="mi">17</span><span class="p">,</span>
-<a id="__codelineno-6-9" name="__codelineno-6-9" href="#__codelineno-6-9"></a><span class="w">    </span><span class="nt">"type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"asset"</span><span class="p">,</span>
-<a id="__codelineno-6-10" name="__codelineno-6-10" href="#__codelineno-6-10"></a><span class="w">    </span><span class="nt">"vendor"</span><span class="p">:</span><span class="w"> </span><span class="s2">"cisco"</span><span class="p">,</span>
-<a id="__codelineno-6-11" name="__codelineno-6-11" href="#__codelineno-6-11"></a><span class="w">    </span><span class="nt">"os"</span><span class="p">:</span><span class="w"> </span><span class="s2">"cisco_iosxe"</span><span class="p">,</span>
-<a id="__codelineno-6-12" name="__codelineno-6-12" href="#__codelineno-6-12"></a><span class="w">    </span><span class="nt">"hardware_model"</span><span class="p">:</span><span class="w"> </span><span class="s2">"C9300-48P"</span><span class="p">,</span>
-<a id="__codelineno-6-13" name="__codelineno-6-13" href="#__codelineno-6-13"></a><span class="w">    </span><span class="nt">"serial_number"</span><span class="p">:</span><span class="w"> </span><span class="s2">"FOC0000XXXX"</span><span class="p">,</span>
-<a id="__codelineno-6-14" name="__codelineno-6-14" href="#__codelineno-6-14"></a><span class="w">    </span><span class="nt">"os_version"</span><span class="p">:</span><span class="w"> </span><span class="s2">"17.9.4"</span>
-<a id="__codelineno-6-15" name="__codelineno-6-15" href="#__codelineno-6-15"></a><span class="w">  </span><span class="p">},</span>
-<a id="__codelineno-6-16" name="__codelineno-6-16" href="#__codelineno-6-16"></a><span class="w">  </span><span class="nt">"logical_node"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="mi">9</span><span class="p">,</span><span class="w"> </span><span class="nt">"hostname"</span><span class="p">:</span><span class="w"> </span><span class="s2">"sw-example-01"</span><span class="p">,</span><span class="w"> </span><span class="nt">"role"</span><span class="p">:</span><span class="w"> </span><span class="s2">"access"</span><span class="p">,</span><span class="w"> </span><span class="nt">"site"</span><span class="p">:</span><span class="w"> </span><span class="s2">"SITE-A"</span><span class="p">,</span><span class="w"> </span><span class="nt">"regions"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"EMEA"</span><span class="p">]},</span>
-<a id="__codelineno-6-17" name="__codelineno-6-17" href="#__codelineno-6-17"></a><span class="w">  </span><span class="nt">"management_connections"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
-<a id="__codelineno-6-18" name="__codelineno-6-18" href="#__codelineno-6-18"></a><span class="w">    </span><span class="p">{</span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="mi">31</span><span class="p">,</span><span class="w"> </span><span class="nt">"node_id"</span><span class="p">:</span><span class="w"> </span><span class="mi">42</span><span class="p">,</span><span class="w"> </span><span class="nt">"primary"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span><span class="w"> </span><span class="nt">"connection_type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"ssh"</span><span class="p">,</span><span class="w"> </span><span class="nt">"target_ip"</span><span class="p">:</span><span class="w"> </span><span class="s2">"192.0.2.10"</span><span class="p">}</span>
-<a id="__codelineno-6-19" name="__codelineno-6-19" href="#__codelineno-6-19"></a><span class="w">  </span><span class="p">],</span>
-<a id="__codelineno-6-20" name="__codelineno-6-20" href="#__codelineno-6-20"></a><span class="w">  </span><span class="nt">"credentials"</span><span class="p">:</span><span class="w"> </span><span class="p">[{</span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="mi">3</span><span class="p">,</span><span class="w"> </span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"network-read"</span><span class="p">,</span><span class="w"> </span><span class="nt">"credential_type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"ssh"</span><span class="p">}],</span>
-<a id="__codelineno-6-21" name="__codelineno-6-21" href="#__codelineno-6-21"></a><span class="w">  </span><span class="nt">"created_at"</span><span class="p">:</span><span class="w"> </span><span class="s2">"2026-01-01T00:00:00Z"</span><span class="p">,</span>
-<a id="__codelineno-6-22" name="__codelineno-6-22" href="#__codelineno-6-22"></a><span class="w">  </span><span class="nt">"updated_at"</span><span class="p">:</span><span class="w"> </span><span class="s2">"2026-01-02T00:00:00Z"</span>
-<a id="__codelineno-6-23" name="__codelineno-6-23" href="#__codelineno-6-23"></a><span class="p">}</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="p">{</span>
+<a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a><span class="w">  </span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="mi">42</span><span class="p">,</span>
+<a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a><span class="w">  </span><span class="nt">"admin_status"</span><span class="p">:</span><span class="w"> </span><span class="s2">"active"</span><span class="p">,</span>
+<a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a><span class="w">  </span><span class="nt">"provision_status"</span><span class="p">:</span><span class="w"> </span><span class="s2">"provisioned"</span><span class="p">,</span>
+<a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a><span class="w">  </span><span class="nt">"asset_ref_id"</span><span class="p">:</span><span class="w"> </span><span class="mi">17</span><span class="p">,</span>
+<a id="__codelineno-7-6" name="__codelineno-7-6" href="#__codelineno-7-6"></a><span class="w">  </span><span class="nt">"asset_ref_type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"asset"</span><span class="p">,</span>
+<a id="__codelineno-7-7" name="__codelineno-7-7" href="#__codelineno-7-7"></a><span class="w">  </span><span class="nt">"asset"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<a id="__codelineno-7-8" name="__codelineno-7-8" href="#__codelineno-7-8"></a><span class="w">    </span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="mi">17</span><span class="p">,</span>
+<a id="__codelineno-7-9" name="__codelineno-7-9" href="#__codelineno-7-9"></a><span class="w">    </span><span class="nt">"type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"asset"</span><span class="p">,</span>
+<a id="__codelineno-7-10" name="__codelineno-7-10" href="#__codelineno-7-10"></a><span class="w">    </span><span class="nt">"vendor"</span><span class="p">:</span><span class="w"> </span><span class="s2">"cisco"</span><span class="p">,</span>
+<a id="__codelineno-7-11" name="__codelineno-7-11" href="#__codelineno-7-11"></a><span class="w">    </span><span class="nt">"os"</span><span class="p">:</span><span class="w"> </span><span class="s2">"cisco_iosxe"</span><span class="p">,</span>
+<a id="__codelineno-7-12" name="__codelineno-7-12" href="#__codelineno-7-12"></a><span class="w">    </span><span class="nt">"hardware_model"</span><span class="p">:</span><span class="w"> </span><span class="s2">"C9300-48P"</span><span class="p">,</span>
+<a id="__codelineno-7-13" name="__codelineno-7-13" href="#__codelineno-7-13"></a><span class="w">    </span><span class="nt">"serial_number"</span><span class="p">:</span><span class="w"> </span><span class="s2">"FOC0000XXXX"</span><span class="p">,</span>
+<a id="__codelineno-7-14" name="__codelineno-7-14" href="#__codelineno-7-14"></a><span class="w">    </span><span class="nt">"os_version"</span><span class="p">:</span><span class="w"> </span><span class="s2">"17.9.4"</span>
+<a id="__codelineno-7-15" name="__codelineno-7-15" href="#__codelineno-7-15"></a><span class="w">  </span><span class="p">},</span>
+<a id="__codelineno-7-16" name="__codelineno-7-16" href="#__codelineno-7-16"></a><span class="w">  </span><span class="nt">"logical_node"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="mi">9</span><span class="p">,</span><span class="w"> </span><span class="nt">"hostname"</span><span class="p">:</span><span class="w"> </span><span class="s2">"sw-example-01"</span><span class="p">,</span><span class="w"> </span><span class="nt">"role"</span><span class="p">:</span><span class="w"> </span><span class="s2">"access"</span><span class="p">,</span><span class="w"> </span><span class="nt">"site"</span><span class="p">:</span><span class="w"> </span><span class="s2">"SITE-A"</span><span class="p">,</span><span class="w"> </span><span class="nt">"regions"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"EMEA"</span><span class="p">]},</span>
+<a id="__codelineno-7-17" name="__codelineno-7-17" href="#__codelineno-7-17"></a><span class="w">  </span><span class="nt">"management_connections"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+<a id="__codelineno-7-18" name="__codelineno-7-18" href="#__codelineno-7-18"></a><span class="w">    </span><span class="p">{</span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="mi">31</span><span class="p">,</span><span class="w"> </span><span class="nt">"node_id"</span><span class="p">:</span><span class="w"> </span><span class="mi">42</span><span class="p">,</span><span class="w"> </span><span class="nt">"primary"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span><span class="w"> </span><span class="nt">"connection_type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"ssh"</span><span class="p">,</span><span class="w"> </span><span class="nt">"target_ip"</span><span class="p">:</span><span class="w"> </span><span class="s2">"192.0.2.10"</span><span class="p">}</span>
+<a id="__codelineno-7-19" name="__codelineno-7-19" href="#__codelineno-7-19"></a><span class="w">  </span><span class="p">],</span>
+<a id="__codelineno-7-20" name="__codelineno-7-20" href="#__codelineno-7-20"></a><span class="w">  </span><span class="nt">"credentials"</span><span class="p">:</span><span class="w"> </span><span class="p">[{</span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="mi">3</span><span class="p">,</span><span class="w"> </span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"network-read"</span><span class="p">,</span><span class="w"> </span><span class="nt">"credential_type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"ssh"</span><span class="p">}],</span>
+<a id="__codelineno-7-21" name="__codelineno-7-21" href="#__codelineno-7-21"></a><span class="w">  </span><span class="nt">"created_at"</span><span class="p">:</span><span class="w"> </span><span class="s2">"2026-01-01T00:00:00Z"</span><span class="p">,</span>
+<a id="__codelineno-7-22" name="__codelineno-7-22" href="#__codelineno-7-22"></a><span class="w">  </span><span class="nt">"updated_at"</span><span class="p">:</span><span class="w"> </span><span class="s2">"2026-01-02T00:00:00Z"</span>
+<a id="__codelineno-7-23" name="__codelineno-7-23" href="#__codelineno-7-23"></a><span class="p">}</span>
 </code></pre></div>
 <h3 id="which-id-identifies-a-node-for-good">Which id identifies a node for good?<a class="headerlink" href="#which-id-identifies-a-node-for-good" title="Permanent link">¶</a></h3>
 <p>The <code>id</code> of the node (<code>node_instance</code>). The hostname is on the logical node, the address is on the management
@@ -1882,7 +2104,7 @@ connection and the hardware is pointed out by <code>asset_ref_id</code>, so the 
 <code>role</code>, <code>vendor</code>, <code>os</code>, <code>admin_status</code>, <code>provision_status</code>, <code>logical_node_id</code> and <code>asset_ref_id</code>. <code>sort</code> (<code>id</code>,
 <code>hostname</code>, <code>site</code>, <code>role</code>, <code>admin_status</code>, <code>provision_status</code>, <code>ip</code> or <code>ned_id</code>) and <code>order</code> (<code>asc</code> or <code>desc</code>) order
 the answer, and <code>limit</code> (100 unless you ask for another) and <code>offset</code> page through it. The answer is:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="p">{</span><span class="nt">"items"</span><span class="p">:</span><span class="w"> </span><span class="p">[],</span><span class="w"> </span><span class="nt">"total"</span><span class="p">:</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="nt">"limit"</span><span class="p">:</span><span class="w"> </span><span class="mi">100</span><span class="p">,</span><span class="w"> </span><span class="nt">"offset"</span><span class="p">:</span><span class="w"> </span><span class="mi">0</span><span class="p">}</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="p">{</span><span class="nt">"items"</span><span class="p">:</span><span class="w"> </span><span class="p">[],</span><span class="w"> </span><span class="nt">"total"</span><span class="p">:</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="nt">"limit"</span><span class="p">:</span><span class="w"> </span><span class="mi">100</span><span class="p">,</span><span class="w"> </span><span class="nt">"offset"</span><span class="p">:</span><span class="w"> </span><span class="mi">0</span><span class="p">}</span>
 </code></pre></div>
 <h3 id="can-i-fetch-only-what-changed-since-the-last-synchronisation">Can I fetch only what changed since the last synchronisation?<a class="headerlink" href="#can-i-fetch-only-what-changed-since-the-last-synchronisation" title="Permanent link">¶</a></h3>
 <p>Not with a filter. Each node has <code>created_at</code> and <code>updated_at</code>. Fetch the list and compare <code>updated_at</code> with what you

@@ -812,6 +812,39 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#syncing-at-once-with-a-webhook" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Syncing at once with a webhook
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#sending-a-configmap-as-a-merge-request" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Sending a ConfigMap as a merge request
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#seeing-the-merge-requests-that-wait" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Seeing the merge requests that wait
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#when-configmaps-are-loaded-again" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1362,6 +1395,39 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#syncing-at-once-with-a-webhook" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Syncing at once with a webhook
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#sending-a-configmap-as-a-merge-request" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Sending a ConfigMap as a merge request
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#seeing-the-merge-requests-that-wait" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Seeing the merge requests that wait
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#when-configmaps-are-loaded-again" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1636,6 +1702,14 @@ if it failed, why (<code>last_error</code>).</p>
 <td>Set, the repository belongs to this site: its ConfigMaps apply to the logical nodes of that site only. Left out, they apply to any site their filters say. See below.</td>
 </tr>
 <tr>
+<td><code>webhook_credential_id</code></td>
+<td>A <code>token</code> credential whose token is the secret of the repository's webhook, so that a push syncs it at once. See below. Empty: no webhook.</td>
+</tr>
+<tr>
+<td><code>merge_request_credential_id</code></td>
+<td>A <code>token</code> credential that merge requests are sent with, so that a ConfigMap made in ACEX can be proposed to the repository. See below. Empty: none can be sent. GitLab only.</td>
+</tr>
+<tr>
 <td><code>enabled</code></td>
 <td>A disabled repository is not synced and its ConfigMaps are not used.</td>
 </tr>
@@ -1644,8 +1718,9 @@ if it failed, why (<code>last_error</code>).</p>
 <h3 id="one-repository-for-each-site">One repository for each site<a class="headerlink" href="#one-repository-for-each-site" title="Permanent link">¶</a></h3>
 <p>Give a repository a <code>site</code> and the ConfigMaps in it can only ever apply to the logical nodes of that site. The
 ConfigMaps' own filters still apply, on top of it: a ConfigMap with <code>FilterAttribute("role").eq("core")</code> in the
-repository of site <code>got</code> applies to the core nodes of <code>got</code>, and to no core node of another site. A node with no
-site is never reached by a repository that has one.</p>
+repository of site <code>got</code> applies to the core nodes of <code>got</code>, and to no core node of another site. A ConfigMap
+without a filter applies to every node of <code>got</code> and to none of another site. A node with no site is never reached
+by a repository that has one.</p>
 <p>This is how several teams, or a customer's sites, each work from a repository of their own without being able to
 change another site's devices. Add one repository for each site:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>curl<span class="w"> </span>-X<span class="w"> </span>POST<span class="w"> </span><span class="nv">$ACEX</span>/api/v1/git_repositories<span class="w"> </span>-d<span class="w"> </span><span class="s1">'{</span>
@@ -1657,6 +1732,172 @@ change another site's devices. Add one repository for each site:</p>
 A name that no node has is not an error: the repository then applies to nothing. Send <code>"site": null</code> to a repository
 to take the limit away again. A repository without a <code>site</code> is not limited, so keep the repositories of the sites
 you want to separate all set.</p>
+<h3 id="syncing-at-once-with-a-webhook">Syncing at once with a webhook<a class="headerlink" href="#syncing-at-once-with-a-webhook" title="Permanent link">¶</a></h3>
+<p>A branch is checked every 30 minutes. A git host can tell ACEX when the branch has a new commit instead, and the repository is
+then synced within seconds.</p>
+<ol>
+<li>Make a <code>token</code> credential whose token is the secret of the webhook: a long random string that only the git host and ACEX
+   know. It is not a token of the git host.</li>
+<li>Give the repository the id of that credential, as <code>webhook_credential_id</code>, when you add it or in a <code>PATCH</code>. <code>null</code> removes the
+   webhook.</li>
+<li>
+<p>In the git host, add a webhook that calls <code>https://&lt;the API&gt;/api/v1/git_repositories/&lt;repository id&gt;/webhook</code> for push events
+   with that secret.</p>
+<ul>
+<li>GitLab: <strong>Settings &gt; Webhooks</strong>. Put the secret in <strong>Secret token</strong> and tick <strong>Push events</strong>, with the branch the repository
+  follows. Tick <strong>Merge request events</strong> as well when the repository takes merge requests from ACEX: the list of merge
+  requests that wait is then up to date within seconds (see <a href="#seeing-the-merge-requests-that-wait">below</a>). GitLab refuses
+  an address on a private network unless an administrator allows it (<strong>Admin &gt; Settings &gt; Network &gt; Outbound requests</strong>).</li>
+<li>GitHub: <strong>Settings &gt; Webhooks</strong>. Content type <code>application/json</code>, the secret in <strong>Secret</strong>, and <strong>Just the push event</strong>.</li>
+</ul>
+</li>
+</ol>
+<p>The call needs no login, only the secret: GitLab sends it as <code>X-Gitlab-Token</code> and GitHub signs the body with it
+(<code>X-Hub-Signature-256</code>). The answers:</p>
+<table>
+<thead>
+<tr>
+<th>Answer</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>202</code></td>
+<td>A push to the branch the repository follows. It is synced in the background.</td>
+</tr>
+<tr>
+<td><code>200</code></td>
+<td>A merge request event of GitLab: the repository's open merge requests are asked for again. Or nothing to do: a ping, a push to another branch or a tag, a deleted branch, or another kind of event.</td>
+</tr>
+<tr>
+<td><code>401</code></td>
+<td>The secret does not match.</td>
+</tr>
+<tr>
+<td><code>404</code></td>
+<td>The repository does not exist, is disabled, or has no webhook (or its credential is gone).</td>
+</tr>
+</tbody>
+</table>
+<p>The API process that answers loads the new commit at once. With several API processes, the others pick it up at their next
+check. Syncing is the same as <code>POST /api/v1/git_repositories/{id}/sync</code>, so a failed sync shows in <code>last_error</code> as usual.</p>
+<h3 id="sending-a-configmap-as-a-merge-request">Sending a ConfigMap as a merge request<a class="headerlink" href="#sending-a-configmap-as-a-merge-request" title="Permanent link">¶</a></h3>
+<p>A ConfigMap made in ACEX, for example by the Config Translator, can be sent to a repository as a merge request instead of being
+copied there by hand. ACEX commits the file to a new branch and opens a merge request into the branch the repository follows.
+Nothing changes on that branch, or on any device, until someone merges it on the git host. GitLab only.</p>
+<ol>
+<li>In GitLab, make a token that may write to the project through the API: a project access token with the role <strong>Developer</strong> and
+   the scope <strong>api</strong>. The token the repository is read with is not enough: <code>read_repository</code> and <code>write_repository</code> are for git
+   itself, not for the API.</li>
+<li>Store it as a <code>token</code> credential and give the repository the id of that credential, as <code>merge_request_credential_id</code>, when
+   you add it or in a <code>PATCH</code> (in the web interface: <strong>Merge request token</strong>). <code>null</code> takes it away again.</li>
+<li>Keep the followed branch protected in GitLab, so that only people merge into it. ACEX never merges.</li>
+</ol>
+<p>In the web interface, <strong>Create merge request</strong> is next to the code that the Config Translator, the Builder and Reconcile
+generate: choose the repository, the folder and a file name. Through the API:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>curl<span class="w"> </span><span class="nv">$ACEX</span>/api/v1/git_repositories/3/tree
+<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>curl<span class="w"> </span>-X<span class="w"> </span>POST<span class="w"> </span><span class="nv">$ACEX</span>/api/v1/git_repositories/3/merge_requests<span class="w"> </span>-d<span class="w"> </span><span class="s1">'{</span>
+<a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a><span class="s1">  "path": "got/ntp.py",</span>
+<a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a><span class="s1">  "content": "from acex.config_map import ConfigMap\n...",</span>
+<a id="__codelineno-8-5" name="__codelineno-8-5" href="#__codelineno-8-5"></a><span class="s1">  "title": "Add NTP for got",</span>
+<a id="__codelineno-8-6" name="__codelineno-8-6" href="#__codelineno-8-6"></a><span class="s1">  "description": "Translated from the core switch."</span>
+<a id="__codelineno-8-7" name="__codelineno-8-7" href="#__codelineno-8-7"></a><span class="s1">}'</span>
+</code></pre></div>
+<p><code>tree</code> lists the directories and files of the followed branch, as GitLab has them now. The answer to the second call has the
+address of the merge request (<code>url</code>), its number and the new branch, named <code>acex/&lt;file name&gt;-&lt;six characters&gt;</code>.</p>
+<ul>
+<li>The file goes where <code>path</code> says, anywhere in the repository, and a directory that does not exist yet is made. ACEX reads
+  ConfigMaps only under the repository's own <code>path</code>: a file outside that directory can be merged but is not used, unless
+  another repository entry reads the directory it is in. With one repository entry for each site, the directory decides which
+  site the ConfigMap reaches.</li>
+<li>The path names a <code>.py</code> file and the content is Python that parses. A path that already holds a file is refused unless
+  <code>replace</code> is true; the merge request then changes that file.</li>
+<li>The merge request is opened by the token's own user (GitLab makes a bot user for a project access token) and its text names
+  the ACEX user who sent it. The commit is written in that user's name when their login carries an email address.</li>
+<li>Every signed-in user of ACEX can send one, like the rest of the git repository API.</li>
+<li>The project is the path of the repository's <code>url</code> on its host. A GitLab served under a sub-path of its host is not supported.</li>
+<li>The token is sent to the host in the repository's <code>url</code> and to no other. Whoever can change a repository can change that
+  address, so keep that as tight as access to the token itself.</li>
+<li>A host signed by an internal CA is trusted through the repository's <code>ca_certificate</code>, as for syncing. These calls check a
+  certificate more strictly than git does (by RFC 5280, for example an authority key identifier), so a certificate that git
+  accepts can be refused here; the answer says what is missing.</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>Answer</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>201</code></td>
+<td>The merge request is open.</td>
+</tr>
+<tr>
+<td><code>409</code></td>
+<td>The repository has no merge request token (or its credential is gone), or the path already holds a file and <code>replace</code> is not set.</td>
+</tr>
+<tr>
+<td><code>422</code></td>
+<td>The path is not a <code>.py</code> file inside the repository, the title is empty, or the content is not Python.</td>
+</tr>
+<tr>
+<td><code>502</code></td>
+<td>GitLab refused or could not be reached. <code>detail</code> says what it answered: a wrong or expired token, a token without the scope or the role, a project or a branch it does not have.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="seeing-the-merge-requests-that-wait">Seeing the merge requests that wait<a class="headerlink" href="#seeing-the-merge-requests-that-wait" title="Permanent link">¶</a></h3>
+<p>A merge request changes nothing until someone merges it on the git host, so ACEX shows which ones wait. While at least one
+is open, the web interface has <strong>Merge requests</strong> at the bottom of the sidebar, with the number that wait. Opened, it lists
+them under the site of their repository, each a link to the merge request on the git host, where it is reviewed and merged.
+When a new one appears, a notice in the top right corner says which site it is for. The notice comes once in each browser,
+and not for a merge request that was sent from that browser.</p>
+<p>Every merge request that is open into the branch a repository follows is listed, whether it was sent from ACEX or opened
+on the git host by hand. The repositories that are enabled and have a merge request token are asked. Through the API:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>curl<span class="w"> </span><span class="nv">$ACEX</span>/api/v1/git_repositories/merge_requests
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="p">{</span>
+<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a><span class="w">  </span><span class="nt">"items"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+<a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a><span class="w">    </span><span class="p">{</span>
+<a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a><span class="w">      </span><span class="nt">"repository_id"</span><span class="p">:</span><span class="w"> </span><span class="mi">3</span><span class="p">,</span>
+<a id="__codelineno-10-5" name="__codelineno-10-5" href="#__codelineno-10-5"></a><span class="w">      </span><span class="nt">"repository"</span><span class="p">:</span><span class="w"> </span><span class="s2">"maps-got"</span><span class="p">,</span>
+<a id="__codelineno-10-6" name="__codelineno-10-6" href="#__codelineno-10-6"></a><span class="w">      </span><span class="nt">"site"</span><span class="p">:</span><span class="w"> </span><span class="s2">"got"</span><span class="p">,</span>
+<a id="__codelineno-10-7" name="__codelineno-10-7" href="#__codelineno-10-7"></a><span class="w">      </span><span class="nt">"number"</span><span class="p">:</span><span class="w"> </span><span class="mi">12</span><span class="p">,</span>
+<a id="__codelineno-10-8" name="__codelineno-10-8" href="#__codelineno-10-8"></a><span class="w">      </span><span class="nt">"url"</span><span class="p">:</span><span class="w"> </span><span class="s2">"https://gitlab.example.com/net/maps-got/-/merge_requests/12"</span><span class="p">,</span>
+<a id="__codelineno-10-9" name="__codelineno-10-9" href="#__codelineno-10-9"></a><span class="w">      </span><span class="nt">"title"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Add NTP for got"</span><span class="p">,</span>
+<a id="__codelineno-10-10" name="__codelineno-10-10" href="#__codelineno-10-10"></a><span class="w">      </span><span class="nt">"source_branch"</span><span class="p">:</span><span class="w"> </span><span class="s2">"acex/ntp-4f2a9c"</span><span class="p">,</span>
+<a id="__codelineno-10-11" name="__codelineno-10-11" href="#__codelineno-10-11"></a><span class="w">      </span><span class="nt">"target_branch"</span><span class="p">:</span><span class="w"> </span><span class="s2">"main"</span><span class="p">,</span>
+<a id="__codelineno-10-12" name="__codelineno-10-12" href="#__codelineno-10-12"></a><span class="w">      </span><span class="nt">"author"</span><span class="p">:</span><span class="w"> </span><span class="s2">"acex-merge-requests"</span><span class="p">,</span>
+<a id="__codelineno-10-13" name="__codelineno-10-13" href="#__codelineno-10-13"></a><span class="w">      </span><span class="nt">"sent_by"</span><span class="p">:</span><span class="w"> </span><span class="s2">"anna"</span><span class="p">,</span>
+<a id="__codelineno-10-14" name="__codelineno-10-14" href="#__codelineno-10-14"></a><span class="w">      </span><span class="nt">"has_conflicts"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">,</span>
+<a id="__codelineno-10-15" name="__codelineno-10-15" href="#__codelineno-10-15"></a><span class="w">      </span><span class="nt">"created_at"</span><span class="p">:</span><span class="w"> </span><span class="s2">"2026-11-30T10:01:00Z"</span>
+<a id="__codelineno-10-16" name="__codelineno-10-16" href="#__codelineno-10-16"></a><span class="w">    </span><span class="p">}</span>
+<a id="__codelineno-10-17" name="__codelineno-10-17" href="#__codelineno-10-17"></a><span class="w">  </span><span class="p">],</span>
+<a id="__codelineno-10-18" name="__codelineno-10-18" href="#__codelineno-10-18"></a><span class="w">  </span><span class="nt">"errors"</span><span class="p">:</span><span class="w"> </span><span class="p">[],</span>
+<a id="__codelineno-10-19" name="__codelineno-10-19" href="#__codelineno-10-19"></a><span class="w">  </span><span class="nt">"truncated"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span>
+<a id="__codelineno-10-20" name="__codelineno-10-20" href="#__codelineno-10-20"></a><span class="p">}</span>
+</code></pre></div>
+<ul>
+<li><code>items</code> has the newest first. <code>sent_by</code> is the ACEX user who sent it, and empty for one that was opened on the git host.
+  <code>author</code> is who opened it there: for one sent from ACEX, the token's own user. <code>has_conflicts</code> is true when GitLab says
+  that it cannot be merged as it is.</li>
+<li><code>errors</code> names each repository whose host could not be asked, with why, for example a token that has expired. The other
+  repositories are answered as usual, and the web interface shows the reason in the same menu.</li>
+<li><code>truncated</code> is true when a repository has more than 100 open.</li>
+<li>ACEX asks each git host at most once a minute, and the web interface asks ACEX twice a minute. So a merge request that
+  is opened, merged or closed on the git host shows in the web interface within a minute and a half. One sent from ACEX
+  shows at once. With <strong>Merge request events</strong> ticked on the repository's webhook, GitLab tells ACEX about every change
+  and it shows within half a minute. A merge is also a push to the followed branch, so a merged one leaves the list with
+  the push event alone.</li>
+<li>GitLab works out whether a merge request can be merged only when asked to. After the followed branch has moved, ACEX
+  asks it to and looks again a few seconds later, so <code>has_conflicts</code> can be a few seconds behind.</li>
+<li>With several API processes, the one that took the webhook call or sent the merge request knows at once, and the others
+  within a minute.</li>
+<li>Every signed-in user of ACEX can read the list, like the rest of the git repository API. GitLab only.</li>
+</ul>
 <h3 id="when-configmaps-are-loaded-again">When ConfigMaps are loaded again<a class="headerlink" href="#when-configmaps-are-loaded-again" title="Permanent link">¶</a></h3>
 <p>Every API process checks each repository when it starts and then every 30 minutes. A check asks the host
 for the branch's latest commit (<code>git ls-remote</code>); only when it has moved, or the repository's settings

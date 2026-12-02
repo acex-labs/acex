@@ -845,10 +845,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#bug-reporting-ado-slack" class="md-nav__link">
+  <a href="#bug-reporting-ado-slack-folder" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Bug reporting (ADO / Slack)
+        Bug reporting (ADO / Slack / folder)
       
     </span>
   </a>
@@ -1300,10 +1300,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#bug-reporting-ado-slack" class="md-nav__link">
+  <a href="#bug-reporting-ado-slack-folder" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Bug reporting (ADO / Slack)
+        Bug reporting (ADO / Slack / folder)
       
     </span>
   </a>
@@ -1401,33 +1401,35 @@ such as the OIDC provider, is affected by it.</p>
 <p>ACE-X generates datasource and dashboard JSON from the observability configuration. The grafana-sync agent polls ACE-X every 60 seconds, computes a diff, and applies changes to Grafana via its HTTP API. Dashboards that ACE-X no longer defines are pruned from the managed folder (if <code>prune_dashboards=True</code>).</p>
 <h2 id="ai-providers-openai-compatible">AI Providers (OpenAI-compatible)<a class="headerlink" href="#ai-providers-openai-compatible" title="Permanent link">¶</a></h2>
 <p><strong>Direction:</strong> Two-way — ACE-X sends prompts, providers stream completions back</p>
-<p>Used by the AI Ops feature. Any OpenAI-compatible endpoint is supported (Groq, OpenRouter, Ollama, local models). Configure named providers and per-task failover chains:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="n">ae</span><span class="o">.</span><span class="n">ai_ops</span><span class="p">(</span>
-<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>    <span class="n">enabled</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
-<a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>    <span class="n">providers</span><span class="o">=</span><span class="p">[</span>
-<a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a>        <span class="p">{</span><span class="s2">"name"</span><span class="p">:</span> <span class="s2">"groq"</span><span class="p">,</span> <span class="s2">"base_url"</span><span class="p">:</span> <span class="s2">"..."</span><span class="p">,</span> <span class="s2">"api_key"</span><span class="p">:</span> <span class="s2">"..."</span><span class="p">},</span>
-<a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a>        <span class="p">{</span><span class="s2">"name"</span><span class="p">:</span> <span class="s2">"local"</span><span class="p">,</span> <span class="s2">"base_url"</span><span class="p">:</span> <span class="s2">"http://localhost:11434/v1"</span><span class="p">,</span> <span class="s2">"api_key"</span><span class="p">:</span> <span class="s2">"ollama"</span><span class="p">,</span>
-<a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a>         <span class="s2">"static_models"</span><span class="p">:</span> <span class="p">[</span><span class="s2">"qwen3:32b"</span><span class="p">]},</span>
-<a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a>    <span class="p">],</span>
-<a id="__codelineno-5-8" name="__codelineno-5-8" href="#__codelineno-5-8"></a>    <span class="n">chains</span><span class="o">=</span><span class="p">{</span>
-<a id="__codelineno-5-9" name="__codelineno-5-9" href="#__codelineno-5-9"></a>        <span class="s2">"default"</span><span class="p">:</span>  <span class="p">[</span><span class="s2">"groq/llama-3.3-70b-versatile"</span><span class="p">,</span> <span class="s2">"local/qwen3:32b"</span><span class="p">],</span>
-<a id="__codelineno-5-10" name="__codelineno-5-10" href="#__codelineno-5-10"></a>        <span class="s2">"analysis"</span><span class="p">:</span> <span class="p">[</span><span class="s2">"groq/deepseek-r1"</span><span class="p">],</span>
-<a id="__codelineno-5-11" name="__codelineno-5-11" href="#__codelineno-5-11"></a>    <span class="p">},</span>
-<a id="__codelineno-5-12" name="__codelineno-5-12" href="#__codelineno-5-12"></a><span class="p">)</span>
+<p>Used by the AI Ops feature. Any OpenAI-compatible endpoint is supported (Groq, OpenRouter, Ollama, local models), over Chat Completions or OpenAI's Responses API, including Azure OpenAI signed in with Entra ID. Configure named providers and per-task failover chains:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="nv">ACEX_AI_OPS_PROVIDERS__GROQ__BASE_URL</span><span class="o">=</span>https://api.groq.com/openai/v1
+<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="nv">ACEX_AI_OPS_PROVIDERS__GROQ__API_KEY</span><span class="o">=</span>gsk_...
+<a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="nv">ACEX_AI_OPS_PROVIDERS__LOCAL__BASE_URL</span><span class="o">=</span>http://localhost:11434/v1
+<a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a><span class="nv">ACEX_AI_OPS_PROVIDERS__LOCAL__API_KEY</span><span class="o">=</span>ollama
+<a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a><span class="nv">ACEX_AI_OPS_PROVIDERS__LOCAL__MODELS</span><span class="o">=</span>qwen3:32b
+<a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a><span class="nv">ACEX_AI_OPS_CHAINS__DEFAULT</span><span class="o">=</span><span class="s2">"groq/llama-3.3-70b-versatile, local/qwen3:32b"</span>
+<a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a><span class="nv">ACEX_AI_OPS_CHAINS__ANALYSIS</span><span class="o">=</span><span class="s2">"groq/deepseek-r1"</span>
 </code></pre></div>
 <p>See <a href="../../examples/ai_ops/">AI Ops</a> for full configuration details.</p>
-<h2 id="bug-reporting-ado-slack">Bug reporting (ADO / Slack)<a class="headerlink" href="#bug-reporting-ado-slack" title="Permanent link">¶</a></h2>
-<p><strong>Direction:</strong> One-way outbound (ACE-X posts to ADO or Slack)</p>
-<p>When a user submits a bug report via the web UI, ACE-X can create an Azure DevOps work item or post a Slack message.</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="c1"># Azure DevOps</span>
+<h2 id="bug-reporting-ado-slack-folder">Bug reporting (ADO / Slack / folder)<a class="headerlink" href="#bug-reporting-ado-slack-folder" title="Permanent link">¶</a></h2>
+<p><strong>Direction:</strong> One-way outbound (ACE-X posts to ADO or Slack, or writes a file)</p>
+<p>When a user submits a bug report via the web UI, ACE-X can create an Azure DevOps work item, post a Slack message and write the report to a folder. Each target is off until it is configured, and a report goes to every target that is.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="c1"># Azure DevOps (all four are needed)</span>
 <a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a><span class="nv">ACEX_BUG_REPORT_ADO_SERVICE_PAT</span><span class="o">=</span>...
 <a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a><span class="nv">ACEX_BUG_REPORT_ADO_ORG</span><span class="o">=</span>my-org
 <a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a><span class="nv">ACEX_BUG_REPORT_ADO_PROJECT</span><span class="o">=</span>my-project
 <a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a><span class="nv">ACEX_BUG_REPORT_ADO_FEATURE_ID</span><span class="o">=</span><span class="m">123</span>
-<a id="__codelineno-6-6" name="__codelineno-6-6" href="#__codelineno-6-6"></a>
-<a id="__codelineno-6-7" name="__codelineno-6-7" href="#__codelineno-6-7"></a><span class="c1"># Slack</span>
-<a id="__codelineno-6-8" name="__codelineno-6-8" href="#__codelineno-6-8"></a><span class="nv">ACEX_BUG_REPORT_SLACK_WEBHOOK_URL</span><span class="o">=</span>https://hooks.slack.com/...
+<a id="__codelineno-6-6" name="__codelineno-6-6" href="#__codelineno-6-6"></a><span class="c1"># Optional: the area the work items are placed in. Without it they land in the root of the project</span>
+<a id="__codelineno-6-7" name="__codelineno-6-7" href="#__codelineno-6-7"></a><span class="nv">ACEX_BUG_REPORT_ADO_AREA_PATH</span><span class="o">=</span><span class="s1">'my-project\my-team'</span>
+<a id="__codelineno-6-8" name="__codelineno-6-8" href="#__codelineno-6-8"></a>
+<a id="__codelineno-6-9" name="__codelineno-6-9" href="#__codelineno-6-9"></a><span class="c1"># Slack</span>
+<a id="__codelineno-6-10" name="__codelineno-6-10" href="#__codelineno-6-10"></a><span class="nv">ACEX_BUG_REPORT_SLACK_WEBHOOK_URL</span><span class="o">=</span>https://hooks.slack.com/...
+<a id="__codelineno-6-11" name="__codelineno-6-11" href="#__codelineno-6-11"></a>
+<a id="__codelineno-6-12" name="__codelineno-6-12" href="#__codelineno-6-12"></a><span class="c1"># A folder: each report as a JSON file, its screenshots next to it</span>
+<a id="__codelineno-6-13" name="__codelineno-6-13" href="#__codelineno-6-13"></a><span class="nv">ACEX_BUG_REPORT_FILE_DIR</span><span class="o">=</span>/var/lib/acex/bug-reports
 </code></pre></div>
+<p>A report is accepted (202) when at least one target took it, and the answer names them in <code>dispatched_to</code>. A report that no target took is not saved anywhere, so it is refused and the web UI says that it was not sent: 502 when every configured target failed, 503 when none is configured. Why a target failed is in the backend log.</p>
+<p>The names carry the <code>ACEX_</code> prefix, like every other setting. A variable without it, such as <code>BUG_REPORT_FILE_DIR</code>, is not read.</p>
 
 
 

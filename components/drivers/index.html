@@ -1559,9 +1559,32 @@
 <div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="k">class</span><span class="w"> </span><span class="nc">CiscoIOSCLIDriver</span><span class="p">(</span><span class="n">NetworkElementDriver</span><span class="p">):</span>
 <a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>    <span class="n">interface_version</span> <span class="o">=</span> <span class="mi">2</span>
 </code></pre></div>
-<p>Write the number, not <code>NED_INTERFACE</code>. The declaration says what the driver was written for, and a reference would follow whichever devkit the driver happens to be loaded under. When devkit raises <code>NED_INTERFACE</code>, a test fails for each driver in this repository until it has been ported and declares the new number. The backend lists the declared number for each driver as <code>interface_version</code> in <code>GET /api/v1/neds</code>. A driver that declares none is listed with <code>null</code> and is not checked.</p>
+<p>Write the number, not <code>NED_INTERFACE</code>. The declaration says what the driver was written for, and a reference would follow whichever devkit the driver happens to be loaded under. The backend lists the declared number for each driver as <code>interface_version</code> in <code>GET /api/v1/neds</code>. A driver that declares none is listed with <code>null</code> and is not checked.</p>
+<p>The interfaces so far:</p>
+<table>
+<thead>
+<tr>
+<th>Interface</th>
+<th>What it is</th>
+<th>Declared by</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>2</td>
+<td>The facades a driver is made of (<code>Codec</code>, <code>Transport</code>, <code>State</code>, <code>Actions</code>) and the <code>Session</code> that runs them</td>
+<td>The Cisco IOS classic, Junos and FortiOS drivers</td>
+</tr>
+<tr>
+<td>3</td>
+<td>Adds the action list of <code>acex_devkit.models.actions</code>: the <code>Actions</code> of a driver take the params of that list</td>
+<td>The Cisco IOS CLI driver, from 6.0.0</td>
+</tr>
+</tbody>
+</table>
+<p>A process of interface 3 runs a driver written for 2 as it is, so a driver moves to 3 only when it uses what 3 added. A process of interface 2 cannot load such a driver, because the models it imports are not there. A test fails for a driver in this repository that declares an interface the collection agent does not run.</p>
 <p>An agent or worker names the interfaces it can run. A driver that declares another one is not installed and not used. The process says why in its log, and what needs the driver fails with the reason, for example:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>NED 'CiscoIOSCLIDriver' not loaded: CiscoIOSCLIDriver v5.0.0 implements NED interface 3, this process runs 2: update this agent or worker
+<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>NED 'CiscoIOSCLIDriver' not loaded: CiscoIOSCLIDriver v6.0.0 implements NED interface 3, this process runs 2: update this agent or worker
 </code></pre></div>
 <p>If an agent already has a driver for that NED it keeps using it and only logs the reason. If it has none, every node that needs the NED reports the reason, and the agent tries those nodes again every five minutes, so a driver that is fixed from the outside is picked up without waiting for the next full collection. A worker, which must render what the backend publishes, fails the job with the reason. When the backend serves a driver that is older than the process runs, the message says to update the API instead. A driver whose code cannot be loaded in the process, for example because a dependency is missing, is not used either, and the reason is reported the same way.</p>
 <p>Nothing is held against a driver that declares no interface, which is what every driver served by a backend from before the number looks like, or against a process that names no interfaces. When devkit raises <code>NED_INTERFACE</code>, the collection agent and the worker have to be changed to run the new interface (<code>SUPPORTED_NED_INTERFACES</code>). Their tests fail until they are.</p>
