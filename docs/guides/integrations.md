@@ -124,6 +124,8 @@ ACEX_BUG_REPORT_ADO_SERVICE_PAT=...
 ACEX_BUG_REPORT_ADO_ORG=my-org
 ACEX_BUG_REPORT_ADO_PROJECT=my-project
 ACEX_BUG_REPORT_ADO_FEATURE_ID=123
+# Optional: the area the work items are placed in. Without it they land in the root of the project
+ACEX_BUG_REPORT_ADO_AREA_PATH='my-project\my-team'
 
 # Slack
 ACEX_BUG_REPORT_SLACK_WEBHOOK_URL=https://hooks.slack.com/...

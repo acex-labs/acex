@@ -12,6 +12,8 @@ class AdoBugReportSettings(Section, name="bug_report.ado"):
     project: str | None = None
     #: Work item id of the feature the User Stories are created under.
     feature_id: int | None = None
+    #: Area the User Stories are placed in, as Azure DevOps writes it (`Project\Team`). Left out, the project's root.
+    area_path: str | None = None
 
     @property
     def configured(self) -> bool:
