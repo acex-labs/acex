@@ -69,6 +69,7 @@ class LldpNeighborManager:
                 select(LldpNeighbor)
                 .where(LldpNeighbor.node_instance_id == payload.node_instance_id)
                 .order_by(LldpNeighbor.collected_at.desc())
+                .limit(1)
             ).first()
             if latest and latest.hash == new_hash:
                 # Re-resolve any unresolved remote_node_ids
