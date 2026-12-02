@@ -4,6 +4,20 @@ import re
 
 from acex_devkit.normalizer import MASK, BaseNormalizer, BlockRule, LineRule, RewriteRule
 
+# The privacy key that can follow the authentication key of an SNMPv3 user.
+_PRIV = r"(\s+priv(?:\s+(?:des|3des|aes-128|aes(?:\s+(?:128|192|256))?))?)\s+(\"[^\"]*\"|\S+)"
+
+
+def secret(name: str, prefix: str, after: str = "") -> RewriteRule:
+    """Mask the value that follows `prefix`, past the digit that says how it is stored. `after` is a second keyword
+    on the same line with a value of its own: a line is rewritten by one rule only."""
+    pattern = prefix + rf"(?!\s+(?:\d\s+)?{re.escape(MASK)}(?:\s|$))" + r"((?:\s+\d(?=\s+\S))?)\s+(\"[^\"]*\"|\S+)"
+    replacement = rf"\1\2 {MASK}"
+    if after:
+        pattern += after
+        replacement += rf"\4 {MASK}"
+    return RewriteRule(name, re.compile(pattern + r"(.*)$"), replacement + (r"\6" if after else r"\4"))
+
 
 class CiscoIOSNormalizer(BaseNormalizer):
     line_rules = [
@@ -77,4 +91,24 @@ class CiscoIOSNormalizer(BaseNormalizer):
             re.compile(r"^(\s*neighbor\s+\S+\s+password(?:\s+\d+)?)\s+\S+.*$"),
             rf"\1 {MASK}",
         ),
+        # The lines below hold a secret after a keyword; the rest of the line is kept.
+        secret("snmp_user_auth_priv", r"^(\s*snmp-server user\s+.*?\sauth\s+\S+)", after=_PRIV),
+        secret("snmp_user_auth", r"^(\s*snmp-server user\s+.*?\sauth\s+\S+)"),
+        secret("snmp_host_community", r"^(\s*snmp-server host\s+\S+.*?\sversion\s+(?:1|2c))"),
+        secret(
+            "snmp_host_community_v1",
+            r"^(\s*snmp-server host\s+\S+(?:\s+vrf\s+\S+)?(?:\s+(?:traps|informs))?)"
+            r"(?!\s+(?:version|vrf|use-vrf|source-interface|source|filter-vrf|udp-port|traps|informs)\b)",
+        ),
+        secret("aaa_server_key", r"^(\s*(?:tacacs|radius)-server\b.*?\skey)"),
+        secret("coa_server_key", r"^(.*?\bserver-key)"),
+        secret("key_string", r"^(.*?\bkey-string)"),
+        secret("line_password", r"^(\s*password)(?!\s+(?:encryption|strength-check|prompt)\b)"),
+        secret("typed_password", r"^(.*?\spassword)(?=\s+\d\s+\S)"),
+        secret("ntp_authentication_key", r"^(\s*ntp authentication-key\s+\d+\s+\S+)"),
+        secret("ospf_authentication_key", r"^(\s*(?:ipv?6? ospf )?authentication-key)"),
+        secret("fhrp_text", r"^(\s*(?:(?:standby|vrrp|glbp)\s+(?:\d+\s+)?)?authentication\s+text)"),
+        secret("hsrp_plain", r"^(\s*standby\s+(?:\d+\s+)?authentication)(?!\s+(?:md5|text)\b)"),
+        secret("isis_password", r"^(\s*(?:isis\s+password|area-password|domain-password))"),
+        secret("isakmp_key", r"^(\s*crypto isakmp key)"),
     ]
