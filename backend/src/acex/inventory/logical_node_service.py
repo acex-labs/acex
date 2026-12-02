@@ -56,14 +56,21 @@ class LogicalNodeService:
         finally:
             session.close()
 
-    async def get(self, id: str) -> LogicalNodeResponse:
+    async def _existing(self, id: str):
+        """The logical node, or 404."""
         ln = await self._call_method(self.adapter.get, id)
-        regions = await self._get_regions(ln.site if ln else None)
+        if ln is None:
+            raise HTTPException(status_code=404, detail="Logical node not found")
+        return ln
+
+    async def get(self, id: str) -> LogicalNodeResponse:
+        ln = await self._existing(id)
+        regions = await self._get_regions(ln.site)
         return LogicalNodeResponse(**ln.model_dump(), regions=regions)
 
     async def compile(self, id: str, resolve: bool = False):
         """The logical node compiled: its composed configuration and the components behind it."""
-        ln = await self._call_method(self.adapter.get, id)
+        ln = await self._existing(id)
         return await self._apply_compilation(ln, resolve=resolve)
 
     async def get_configuration(self, id: str, resolve: bool = False) -> LogicalNodeConfigResponse:
