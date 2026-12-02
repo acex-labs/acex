@@ -430,22 +430,24 @@ class JobManager:
         finally:
             session.close()
 
-    def purge(self, state: JobState | None = None) -> int:
-        """Delete every job, or every job in `state`, and return how many were deleted.
+    def purge(self, state: JobState | None = None, *, created_by: Collection[str] | None = None) -> int:
+        """Delete every job, or every job in `state`, and return how many were deleted. With `created_by`, only the
+        jobs started by any of those names: a job and the jobs under it are started by the same one.
 
         With a state, the jobs that hold their own state go: jobs inside batches, and orchestrated parents
         with everything under them. A derived parent goes once no jobs are left under it.
         """
+        owned = [] if created_by is None else [Job.created_by.in_(created_by)]
         session = next(self.db.get_session())
         try:
             if state is None:
-                deleted = session.execute(delete(Job)).rowcount
+                deleted = session.execute(delete(Job).where(*owned)).rowcount
             else:
                 child = aliased(Job)
                 has_children = select(child.id).where(child.parent_id == Job.id).exists()
                 orchestrated = self._orchestrated_types()
-                leaves = session.exec(select(Job.id).where(Job.state == state, ~has_children)).all()
-                runs = session.exec(select(Job.id).where(Job.state == state, Job.type.in_(orchestrated))).all()
+                leaves = session.exec(select(Job.id).where(Job.state == state, ~has_children, *owned)).all()
+                runs = session.exec(select(Job.id).where(Job.state == state, Job.type.in_(orchestrated), *owned)).all()
                 doomed = set(leaves).union(*(self._subtree(session, run) for run in runs))
                 deleted = 0
                 while doomed:

@@ -46,7 +46,14 @@ _ALL = (
         "list and read runs and their reports, which hold what the devices answered",
         OPERATIONS,
     ),
-    Permission("operations.jobs", "list, read, queue again, cancel, delete and purge jobs", OPERATIONS),
+    Permission("operations.jobs", "list, read, queue again, cancel, delete and purge the jobs you started", OPERATIONS),
+    # Not asked for by any route: a route that needs `operations.jobs` shows the jobs of everyone to whoever also holds
+    # this, and the caller's own to the rest.
+    Permission(
+        "operations.jobs.all",
+        "list, read, queue again, cancel, delete and purge the jobs other people started",
+        OPERATIONS,
+    ),
     Permission(
         "workflows.edit",
         "create, change and delete workflow definitions, which are stored commands",

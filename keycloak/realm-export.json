@@ -19,6 +19,7 @@
               "operations.inspect",
               "operations.runs.read",
               "operations.jobs",
+              "operations.jobs.all",
               "workflows.edit",
               "workflows.run",
               "workflows.runs.read",
@@ -67,7 +68,11 @@
         },
         {
           "name": "operations.jobs",
-          "description": "Allows to list, read, queue again, cancel, delete and purge jobs."
+          "description": "Allows to list, read, queue again, cancel, delete and purge the jobs you started."
+        },
+        {
+          "name": "operations.jobs.all",
+          "description": "Allows to list, read, queue again, cancel, delete and purge the jobs other people started."
         },
         {
           "name": "workflows.edit",
