@@ -12,6 +12,8 @@ class CiscoIOSNormalizer(BaseNormalizer):
         LineRule("last_change", re.compile(r"^!\s*Last configuration change")),
         LineRule("nvram_updated", re.compile(r"^!\s*NVRAM config last updated")),
         LineRule("no_change", re.compile(r"^!\s*No configuration change")),
+        # NX-OS stamps the time of the command on every `show running-config`.
+        LineRule("nxos_time", re.compile(r"^!Time:")),
         LineRule("ntp_clock_period", re.compile(r"^\s*ntp clock-period\s+\d+")),
         LineRule("license_udi", re.compile(r"^\s*license udi\s+")),
         LineRule("license_boot", re.compile(r"^\s*license boot level\s+")),
