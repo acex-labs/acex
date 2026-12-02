@@ -5,7 +5,7 @@
   "releases": [
     {
       "version": "5.4.0",
-      "date": "2026-11-26",
+      "date": "2026-12-02",
       "entries": [
         {
           "id": "20261126-mac-arp-routes-traceroute-and-interface",

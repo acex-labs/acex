@@ -13,6 +13,10 @@ writes the draft, a person or an assistant. `python scripts/changelog.py validat
 Nothing is compiled: an edit that is merged is live in the next image.
 -->
 
+## 2026-12-02 See the merge requests that wait
+
+ACEX shows a notice when a merge request is opened into the branch that a site's git repository follows, and a count in the sidebar lists the ones that wait, site by site, with a link to GitLab. It covers the merge requests sent from ACEX and the ones opened by hand.
+
 ## 2026-11-30 The network as the devices see it, on one map
 
 Observe > Topology draws the links between nodes as the devices report them over LLDP and CDP, for the whole network, some regions or one site, and by node, site or region. Move things where you want them and save: everyone sees the same layout.
