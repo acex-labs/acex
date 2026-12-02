@@ -112,12 +112,21 @@ class CiscoIOSCLIDriver(NetworkElementDriver):
     interface_version = 2
 ```
 
-Write the number, not `NED_INTERFACE`. The declaration says what the driver was written for, and a reference would follow whichever devkit the driver happens to be loaded under. When devkit raises `NED_INTERFACE`, a test fails for each driver in this repository until it has been ported and declares the new number. The backend lists the declared number for each driver as `interface_version` in `GET /api/v1/neds`. A driver that declares none is listed with `null` and is not checked.
+Write the number, not `NED_INTERFACE`. The declaration says what the driver was written for, and a reference would follow whichever devkit the driver happens to be loaded under. The backend lists the declared number for each driver as `interface_version` in `GET /api/v1/neds`. A driver that declares none is listed with `null` and is not checked.
+
+The interfaces so far:
+
+| Interface | What it is | Declared by |
+|---|---|---|
+| 2 | The facades a driver is made of (`Codec`, `Transport`, `State`, `Actions`) and the `Session` that runs them | The Cisco IOS classic, Junos and FortiOS drivers |
+| 3 | Adds the action list of `acex_devkit.models.actions`: the `Actions` of a driver take the params of that list | The Cisco IOS CLI driver, from 6.0.0 |
+
+A process of interface 3 runs a driver written for 2 as it is, so a driver moves to 3 only when it uses what 3 added. A process of interface 2 cannot load such a driver, because the models it imports are not there. A test fails for a driver in this repository that declares an interface the collection agent does not run.
 
 An agent or worker names the interfaces it can run. A driver that declares another one is not installed and not used. The process says why in its log, and what needs the driver fails with the reason, for example:
 
 ```text
-NED 'CiscoIOSCLIDriver' not loaded: CiscoIOSCLIDriver v5.0.0 implements NED interface 3, this process runs 2: update this agent or worker
+NED 'CiscoIOSCLIDriver' not loaded: CiscoIOSCLIDriver v6.0.0 implements NED interface 3, this process runs 2: update this agent or worker
 ```
 
 If an agent already has a driver for that NED it keeps using it and only logs the reason. If it has none, every node that needs the NED reports the reason, and the agent tries those nodes again every five minutes, so a driver that is fixed from the outside is picked up without waiting for the next full collection. A worker, which must render what the backend publishes, fails the job with the reason. When the backend serves a driver that is older than the process runs, the message says to update the API instead. A driver whose code cannot be loaded in the process, for example because a dependency is missing, is not used either, and the reason is reported the same way.

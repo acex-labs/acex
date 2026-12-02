@@ -15,7 +15,8 @@ log = logging.getLogger("acex_worker")
 
 # The NED interfaces this worker can run, as opposed to the one devkit currently defines: a driver that
 # declares another one is not installed (see the client's Neds) until a worker that runs it is released.
-SUPPORTED_NED_INTERFACES = frozenset({2})
+# A driver written for 2 runs as it is on the devkit of 3.
+SUPPORTED_NED_INTERFACES = frozenset({2, 3})
 
 # Jobs run in threads; two of them must not pip install into the same environment at once.
 _install_lock = threading.Lock()

@@ -27,7 +27,8 @@ CREDENTIAL_TYPES = ("userpass", "privilege_escalation")
 
 # The NED interfaces this collector can run, as opposed to the one devkit currently defines: a driver that
 # declares another one is not installed (see the client's Neds) until a collector that runs it is released.
-SUPPORTED_NED_INTERFACES = frozenset({2})
+# A driver written for 2 runs as it is on the devkit of 3.
+SUPPORTED_NED_INTERFACES = frozenset({2, 3})
 
 # What a driver's error says about the node, most specific first. Every connection error that is none of the
 # others (a timeout, a refused connection) means the device was not reached.
