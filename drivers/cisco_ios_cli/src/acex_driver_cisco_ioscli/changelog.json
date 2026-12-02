@@ -4,9 +4,18 @@
   "name": "Cisco IOS CLI driver",
   "releases": [
     {
-      "version": "5.4.0",
+      "version": "6.0.0",
       "date": "2026-12-02",
       "entries": [
+        {
+          "id": "20261202-needs-an-agent-and-a-worker-that-run-ned",
+          "kind": "changed",
+          "title": "Needs an agent and a worker that run NED interface 3",
+          "description": "The driver declares NED interface 3, because its actions use the action list that came with that interface. The collection agent and the worker released together with it run it.\n\nAn older collection agent does not install this version: it keeps the driver it already has and says why in its log, and an agent that has none reports the reason for each node. An older worker fails the job with the reason. Update the agents and the workers right after the API.",
+          "breaking": true,
+          "audience": "admin",
+          "refs": []
+        },
         {
           "id": "20261126-mac-arp-routes-traceroute-and-interface",
           "kind": "added",
