@@ -55,7 +55,11 @@ from acex_devkit.models.state import ArpEntry, DeviceFacts, StateKind
 
 # Bumped when the contract between a driver and the process that runs it changes in a way that breaks either side.
 # Agents and workers name the interfaces they can run and refuse a driver that declares another one.
-NED_INTERFACE = 2
+#   2: the facades a driver is made of (Codec, Transport, State, Actions) and the Session that runs them.
+#   3: adds the action list of acex_devkit.models.actions. A driver whose Actions take the params of that list
+#      cannot be loaded by a process of interface 2, which has no such models. A process of interface 3 still
+#      runs a driver written for 2.
+NED_INTERFACE = 3
 
 
 class Facade:

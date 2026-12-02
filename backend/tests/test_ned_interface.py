@@ -85,7 +85,7 @@ def test_a_driver_that_cannot_be_loaded_is_listed_without_an_interface(monkeypat
     assert listing_of(monkeypatch, broken)["interface_version"] is None
 
 
-@pytest.mark.parametrize("interface", [1, NED_INTERFACE, 3])
+@pytest.mark.parametrize("interface", [1, NED_INTERFACE, NED_INTERFACE + 1])
 def test_the_interface_of_a_driver_is_listed_as_it_is(monkeypatch, interface):
     driver_class = type("Driver", (FakeDriver,), {"interface_version": interface})
 
