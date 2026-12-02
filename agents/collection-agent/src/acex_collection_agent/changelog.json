@@ -4,6 +4,21 @@
   "name": "ACEX collection agent",
   "releases": [
     {
+      "version": "0.19.0",
+      "date": "2026-12-02",
+      "entries": [
+        {
+          "id": "20261202-runs-drivers-written-for-ned-interface-2-and-3",
+          "kind": "changed",
+          "title": "Runs drivers written for NED interface 2 and 3",
+          "description": "The agent runs the drivers that use the action list (NED interface 3), such as the Cisco IOS CLI driver from 6.0.0, next to the ones written for interface 2. An agent from before this refuses such a driver and says so.",
+          "breaking": false,
+          "audience": "admin",
+          "refs": []
+        }
+      ]
+    },
+    {
       "version": "0.18.0",
       "date": "2026-11-24",
       "entries": [

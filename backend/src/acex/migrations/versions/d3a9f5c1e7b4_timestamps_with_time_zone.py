@@ -9,13 +9,13 @@ A `timestamp` column is read in the session's zone when it becomes a `timestampt
 so the rows get the moment they stood for. PostgreSQL only: SQLite has no time zones and the backend already stores UTC
 there. The migration runs in the API's own session, so it reads the zone the API wrote with.
 
-One group of columns needs more. Until acex 6.20.0 (released 2026-09-22) the models of `node`, `device_config` and
+One group of columns needs more. Until acex 6.19.1 (released 2026-09-22) the models of `node`, `device_config` and
 `lldpneighbor` wrote `datetime.utcnow()`, a naive UTC value that PostgreSQL stores as it is: those rows hold the UTC
-clock, not the server's. A deployment that took 6.20.0 on the day it came out has the UTC clock in every row stored
-before 16:00 that day and the server's clock in every row after, with nothing in between, because the server's clock
-is at least one hour ahead of UTC. The upgrade reads the first kind as UTC. A deployment that took 6.20.0 on another
-day, or whose server runs behind UTC, has to change `_UTC_CLOCK_BEFORE` to the stored clock up to which its old rows
-were written.
+clock, not the server's. A deployment that went from an earlier release to 6.19.1 or later between 15:00 and 16:00 UTC
+that day has the UTC clock in every row stored before 16:00 and the server's clock in every row after, with nothing in
+between, because the server's clock is at least one hour ahead of UTC. The upgrade reads the first kind as UTC. A
+deployment that made that step at another time, or whose server runs behind UTC, has to change `_UTC_CLOCK_BEFORE` to
+the stored clock up to which its old rows were written.
 
 Revision ID: d3a9f5c1e7b4
 Revises: c9e4a2f6b8d1
