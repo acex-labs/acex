@@ -4,6 +4,21 @@
   "name": "ACEX worker",
   "releases": [
     {
+      "version": "0.7.0",
+      "date": "2026-12-02",
+      "entries": [
+        {
+          "id": "20261202-runs-drivers-written-for-ned-interface-2-and-3",
+          "kind": "changed",
+          "title": "Runs drivers written for NED interface 2 and 3",
+          "description": "The worker runs the drivers that use the action list (NED interface 3), such as the Cisco IOS CLI driver from 6.0.0, next to the ones written for interface 2. A worker from before this fails a job that needs such a driver, with the reason.",
+          "breaking": false,
+          "audience": "admin",
+          "refs": []
+        }
+      ]
+    },
+    {
       "version": "0.6.0",
       "date": "2026-11-25",
       "entries": [

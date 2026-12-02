@@ -98,38 +98,42 @@ ACE-X generates datasource and dashboard JSON from the observability configurati
 
 **Direction:** Two-way — ACE-X sends prompts, providers stream completions back
 
-Used by the AI Ops feature. Any OpenAI-compatible endpoint is supported (Groq, OpenRouter, Ollama, local models). Configure named providers and per-task failover chains:
+Used by the AI Ops feature. Any OpenAI-compatible endpoint is supported (Groq, OpenRouter, Ollama, local models), over Chat Completions or OpenAI's Responses API, including Azure OpenAI signed in with Entra ID. Configure named providers and per-task failover chains:
 
-```python
-ae.ai_ops(
-    enabled=True,
-    providers=[
-        {"name": "groq", "base_url": "...", "api_key": "..."},
-        {"name": "local", "base_url": "http://localhost:11434/v1", "api_key": "ollama",
-         "static_models": ["qwen3:32b"]},
-    ],
-    chains={
-        "default":  ["groq/llama-3.3-70b-versatile", "local/qwen3:32b"],
-        "analysis": ["groq/deepseek-r1"],
-    },
-)
+```bash
+ACEX_AI_OPS_PROVIDERS__GROQ__BASE_URL=https://api.groq.com/openai/v1
+ACEX_AI_OPS_PROVIDERS__GROQ__API_KEY=gsk_...
+ACEX_AI_OPS_PROVIDERS__LOCAL__BASE_URL=http://localhost:11434/v1
+ACEX_AI_OPS_PROVIDERS__LOCAL__API_KEY=ollama
+ACEX_AI_OPS_PROVIDERS__LOCAL__MODELS=qwen3:32b
+ACEX_AI_OPS_CHAINS__DEFAULT="groq/llama-3.3-70b-versatile, local/qwen3:32b"
+ACEX_AI_OPS_CHAINS__ANALYSIS="groq/deepseek-r1"
 ```
 
 See [AI Ops](../examples/ai_ops.md) for full configuration details.
 
-## Bug reporting (ADO / Slack)
+## Bug reporting (ADO / Slack / folder)
 
-**Direction:** One-way outbound (ACE-X posts to ADO or Slack)
+**Direction:** One-way outbound (ACE-X posts to ADO or Slack, or writes a file)
 
-When a user submits a bug report via the web UI, ACE-X can create an Azure DevOps work item or post a Slack message.
+When a user submits a bug report via the web UI, ACE-X can create an Azure DevOps work item, post a Slack message and write the report to a folder. Each target is off until it is configured, and a report goes to every target that is.
 
 ```bash
-# Azure DevOps
+# Azure DevOps (all four are needed)
 ACEX_BUG_REPORT_ADO_SERVICE_PAT=...
 ACEX_BUG_REPORT_ADO_ORG=my-org
 ACEX_BUG_REPORT_ADO_PROJECT=my-project
 ACEX_BUG_REPORT_ADO_FEATURE_ID=123
+# Optional: the area the work items are placed in. Without it they land in the root of the project
+ACEX_BUG_REPORT_ADO_AREA_PATH='my-project\my-team'
 
 # Slack
 ACEX_BUG_REPORT_SLACK_WEBHOOK_URL=https://hooks.slack.com/...
+
+# A folder: each report as a JSON file, its screenshots next to it
+ACEX_BUG_REPORT_FILE_DIR=/var/lib/acex/bug-reports
 ```
+
+A report is accepted (202) when at least one target took it, and the answer names them in `dispatched_to`. A report that no target took is not saved anywhere, so it is refused and the web UI says that it was not sent: 502 when every configured target failed, 503 when none is configured. Why a target failed is in the backend log.
+
+The names carry the `ACEX_` prefix, like every other setting. A variable without it, such as `BUG_REPORT_FILE_DIR`, is not read.

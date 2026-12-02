@@ -13,6 +13,34 @@ writes the draft, a person or an assistant. `python scripts/changelog.py validat
 Nothing is compiled: an edit that is merged is live in the next image.
 -->
 
+## 2026-12-02 See the merge requests that wait
+
+ACEX shows a notice when a merge request is opened into the branch that a site's git repository follows, and a count in the sidebar lists the ones that wait, site by site, with a link to GitLab. It covers the merge requests sent from ACEX and the ones opened by hand.
+
+## 2026-11-30 The network as the devices see it, on one map
+
+Observe > Topology draws the links between nodes as the devices report them over LLDP and CDP, for the whole network, some regions or one site, and by node, site or region. Move things where you want them and save: everyone sees the same layout.
+
+## 2026-11-30 Troubleshoot from the device
+
+Standard Actions can read the MAC address table, the ARP table, routes and interface status of a Cisco IOS or IOS XE device and run a traceroute from it, and read the running config with secrets masked. The AI assistant uses the same actions to check live state step by step.
+
+## 2026-11-30 Say who may run commands on devices
+
+Running commands on devices, reading what they answered and connecting a worker can each require a permission. Roles are made in your identity provider, each of the permissions it should hold, and the check is switched on in steps: off, then logging who would be refused, then enforcing.
+
+## 2026-11-30 A merge request from ACEX, and a push that syncs at once
+
+The code that the Config Translator, the Builder and Reconcile generate can be sent to a GitLab repository as a merge request, in the folder you choose. And a git host can tell ACEX the moment a branch has a new commit, so what is merged is in place in seconds. Both are set on the repository under Settings > Git Repositories.
+
+## 2026-11-30 The AI assistant on Azure OpenAI
+
+The AI assistant can run on Azure OpenAI, also behind a gateway, signing in with Entra ID instead of an API key, and on reasoning models that need the newer protocol to use tools.
+
+## 2026-11-30 SNMP at a glance in Grafana
+
+The Grafana dashboards that ACEX generates include an SNMP overview: how many nodes answered lately, their uptime, and when a node was not polled. A dashboard now appears only when an agent measures what it shows, so no board sits empty.
+
 ## 2026-11-25 One git repository for each site
 
 A git repository can be limited to one site, so each site of a customer works from a repository of its own that cannot change another site's devices. Set the site when you add the repository under Settings > Git Repositories.

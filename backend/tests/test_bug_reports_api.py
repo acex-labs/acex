@@ -1,0 +1,127 @@
+"""A bug report is accepted when at least one target took it. One that nothing took is lost, so the route says
+that it failed instead of answering as if it had been sent."""
+
+import json
+import logging
+from types import SimpleNamespace
+
+import pytest
+from acex.api import auth
+from acex.api.routers import bug_reports
+from acex.bug_report import ado, slack
+from acex.settings import BugReportSettings, FileBugReportSettings, SlackBugReportSettings
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+REPORT = {
+    "title": "The node list is empty",
+    "description": "Nodes shows no rows although the site has twelve.",
+    "severity": "medium",
+}
+URL = "/api/v1/bug-reports"
+
+
+@pytest.fixture(autouse=True)
+def no_targets_from_the_environment(monkeypatch):
+    for name in ("FILE_DIR", "SLACK_WEBHOOK_URL", "ADO_SERVICE_PAT", "ADO_ORG", "ADO_PROJECT", "ADO_FEATURE_ID"):
+        monkeypatch.delenv(f"ACEX_BUG_REPORT_{name}", raising=False)
+
+
+def client_with(**targets) -> TestClient:
+    app = FastAPI()
+    app.include_router(
+        bug_reports.create_router(SimpleNamespace(settings=SimpleNamespace(bug_report=BugReportSettings(**targets))))
+    )
+    app.dependency_overrides[auth.get_current_user] = lambda: {"sub": "user-1", "email": "anna@example.com"}
+    return TestClient(app)
+
+
+def folder(path) -> FileBugReportSettings:
+    return FileBugReportSettings(dir=str(path))
+
+
+def a_slack_that_fails(monkeypatch) -> SlackBugReportSettings:
+    async def refuse(*_):
+        raise ConnectionError("connection reset")
+
+    monkeypatch.setattr(slack, "dispatch", refuse)
+    return SlackBugReportSettings(webhook_url="https://hooks.example/T000/B000/secret")
+
+
+def should_accept_a_report_that_the_folder_took(tmp_path):
+    answer = client_with(file=folder(tmp_path)).post(URL, json=REPORT)
+
+    assert answer.status_code == 202
+    assert answer.json()["dispatched_to"] == ["file"]
+    [written] = tmp_path.glob("*.json")
+    saved = json.loads(written.read_text())
+    assert saved["title"] == REPORT["title"]
+    assert (saved["reporter_id"], saved["reporter_email"]) == ("user-1", "anna@example.com")
+
+
+def should_refuse_a_report_when_no_target_is_configured(caplog):
+    with caplog.at_level(logging.ERROR, logger="acex.api.bug_reports"):
+        answer = client_with().post(URL, json=REPORT)
+
+    assert answer.status_code == 503
+    assert answer.json()["detail"] == "The bug report was not saved: bug reports are not set up on this installation."
+    assert "no target is configured" in caplog.text
+
+
+def should_refuse_a_report_when_the_only_target_fails(monkeypatch, caplog):
+    with caplog.at_level(logging.ERROR, logger="acex.api.bug_reports"):
+        answer = client_with(slack=a_slack_that_fails(monkeypatch)).post(URL, json=REPORT)
+
+    assert answer.status_code == 502
+    assert answer.json()["detail"] == "The bug report was not saved: sending it to Slack failed."
+    assert "Slack failed" in caplog.text
+
+
+def should_name_every_target_that_failed(monkeypatch, tmp_path):
+    # A folder that cannot be made: its parent is a file.
+    (tmp_path / "taken").write_text("")
+    targets = {"slack": a_slack_that_fails(monkeypatch), "file": folder(tmp_path / "taken" / "reports")}
+
+    answer = client_with(**targets).post(URL, json=REPORT)
+
+    assert answer.status_code == 502
+    assert answer.json()["detail"] == "The bug report was not saved: sending it to Slack and the folder failed."
+
+
+def should_list_three_targets_that_failed_as_they_are_read_out(monkeypatch, tmp_path):
+    async def refuse(*_):
+        raise ConnectionError("connection reset")
+
+    monkeypatch.setattr(ado, "dispatch", refuse)
+    (tmp_path / "taken").write_text("")
+    targets = {"slack": a_slack_that_fails(monkeypatch), "file": folder(tmp_path / "taken" / "reports")}
+
+    answer = client_with(**targets).post(URL, json=REPORT)
+
+    assert (
+        answer.json()["detail"]
+        == "The bug report was not saved: sending it to Slack, Azure DevOps and the folder failed."
+    )
+
+
+def should_accept_a_report_that_one_target_took_although_another_failed(monkeypatch, tmp_path):
+    answer = client_with(slack=a_slack_that_fails(monkeypatch), file=folder(tmp_path)).post(URL, json=REPORT)
+
+    assert answer.status_code == 202
+    assert answer.json()["dispatched_to"] == ["file"]
+    assert len(list(tmp_path.glob("*.json"))) == 1
+
+
+def should_not_show_the_webhook_address_in_the_refusal(monkeypatch):
+    answer = client_with(slack=a_slack_that_fails(monkeypatch)).post(URL, json=REPORT)
+
+    assert "hooks.example" not in answer.text
+    assert "secret" not in answer.text
+
+
+def should_refuse_a_report_from_a_token_without_a_subject(tmp_path):
+    client = client_with(file=folder(tmp_path))
+    client.app.dependency_overrides[auth.get_current_user] = lambda: {"email": "anna@example.com"}
+
+    assert client.post(URL, json=REPORT).status_code == 401
+    assert list(tmp_path.glob("*.json")) == []

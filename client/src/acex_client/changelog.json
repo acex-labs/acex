@@ -4,6 +4,39 @@
   "name": "ACEX client",
   "releases": [
     {
+      "version": "5.0.0",
+      "date": "2026-12-02",
+      "entries": [
+        {
+          "id": "20261202-operations-lldp-topology-and-run-ping-are-removed",
+          "kind": "removed",
+          "title": "operations.lldp.topology and operations.actions.run_ping are removed",
+          "description": "`client.operations.lldp.topology()` is gone with the route it called. Read the topology with `client.topology.graph()`, which answers a `TopologyGraph`.\n\n`client.operations.actions.run_ping(payload)` is gone. `client.operations.actions.ping(node_ids, ...)` orders a ping as before, and `client.operations.actions.run(\"ping\", node_ids, ...)` orders any action by its name.",
+          "breaking": true,
+          "audience": "developer",
+          "refs": []
+        },
+        {
+          "id": "20261126-order-any-action-with-client-operations",
+          "kind": "added",
+          "title": "Order any action with client.operations.actions.run",
+          "description": "`client.operations.actions.run(\"ping\", node_ids, target=...)` orders any\naction in devkit's `ACTIONS`, checking its params before sending.\n`client.operations.actions.ping(...)` is now a shortcut for it.",
+          "breaking": false,
+          "audience": "developer",
+          "refs": []
+        },
+        {
+          "id": "20261130-read-the-topology-and-its-shared-layout",
+          "kind": "added",
+          "title": "Read the topology and its shared layout with client.topology",
+          "description": "`client.topology.graph(layers=..., region=..., site=...)` returns the nodes\nand the links, and `client.topology.layers()` the layers there are.\n`positions()`, `save_positions()` and `reset_positions()` read and change the\nshared layout of the Topology page.\n\n`client.operations.lldp.topology()` is removed together with the route it\ncalled. Use `client.topology.graph()` instead.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        }
+      ]
+    },
+    {
       "version": "4.14.0",
       "date": "2026-11-24",
       "entries": [

@@ -612,6 +612,10 @@ def generate_configmap(request: GenerateRequest) -> GenerateResponse:
         else:
             joiner = " &\n\t" if request.filter_match == "all" else " |\n\t"
             filter_block += f"{inst_var}.filters = (\n\t" + joiner.join(expressions) + "\n)\n"
+    else:
+        # No filter applies the ConfigMap to every node. Said out loud, so a reader of the code, or of the
+        # merge request it is sent in, sees what it will do.
+        filter_block += f"{inst_var}.filters = None  # no filter: applies to every node\n"
 
     code = (
         "\n".join(import_lines)

@@ -362,10 +362,11 @@ def test_the_reason_the_real_client_keeps_is_what_the_collector_reports(monkeypa
     finally:
         rest.close()
 
+    runs = ", ".join(str(number) for number in sorted(SUPPORTED_NED_INTERFACES))
     assert result["driver_unavailable"] is True
     assert result["message"] == (
         f"NED 'CiscoIOS' not loaded: CiscoIOS v9.0.0 implements NED interface {NED_INTERFACE + 1}, "
-        f"this process runs {NED_INTERFACE}: update this agent or worker"
+        f"this process runs {runs}: update this agent or worker"
     )
 
 
@@ -379,12 +380,48 @@ def test_the_collector_runs_the_interface_devkit_defines():
 @pytest.mark.parametrize(
     "driver", [CiscoIOSCLIDriver, CiscoIOSClassicCLIDriver, JunosCLI], ids=["cisco", "cisco-classic", "junos"]
 )
-def test_the_real_drivers_declare_the_interface_devkit_defines(driver):
-    assert vars(driver).get("interface_version") == NED_INTERFACE, (
-        f"{driver.__name__} declares NED interface {vars(driver).get('interface_version')} and devkit defines "
-        f"{NED_INTERFACE}: port the driver to it, then set interface_version = {NED_INTERFACE} in its class body"
+def test_the_real_drivers_declare_an_interface_the_collector_runs(driver):
+    declared = vars(driver).get("interface_version")
+
+    assert type(declared) is int, (
+        f"{driver.__name__} declares no NED interface: set interface_version in its class body"
     )
-    assert driver.interface_version in SUPPORTED_NED_INTERFACES
+    assert declared in SUPPORTED_NED_INTERFACES, (
+        f"{driver.__name__} declares NED interface {declared} and the collector runs "
+        f"{sorted(SUPPORTED_NED_INTERFACES)}: port the driver, or make the collector run that interface"
+    )
+    assert declared <= NED_INTERFACE
+
+
+def test_the_driver_that_uses_the_action_list_declares_the_interface_that_has_it():
+    # Its actions import the params of devkit's action list, which came with interface 3: a process of
+    # interface 2 cannot load the module, so the number must not say that it can.
+    assert vars(CiscoIOSCLIDriver)["interface_version"] == 3
+
+
+def test_a_process_from_before_the_action_list_does_not_install_the_cisco_ios_cli_driver(monkeypatch):
+    rest = RestClient("http://unused.invalid/api/v1", NullAuthProvider(), timeout=5.0)
+    try:
+        older_process = Neds(rest, ned_interfaces=[2])
+        published = Ned(
+            name="CiscoIOSCLIDriver",
+            package_name="acex-driver-cisco-ioscli",
+            version="6.0.0",
+            description="",
+            filename="acex_driver_cisco_ioscli-6.0.0-py3-none-any.whl",
+            interface_version=vars(CiscoIOSCLIDriver)["interface_version"],
+        )
+        monkeypatch.setattr(Neds, "query", lambda self: [published])
+        monkeypatch.setattr("acex_client.resources.neds.importlib.metadata.entry_points", lambda group: [])
+
+        assert older_process.get_missing() == []
+        assert older_process.incompatible == {
+            "CiscoIOSCLIDriver": (
+                "CiscoIOSCLIDriver v6.0.0 implements NED interface 3, this process runs 2: update this agent or worker"
+            )
+        }
+    finally:
+        rest.close()
 
 
 class OfflineIOSTransport(CiscoIOSTransport):

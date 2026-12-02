@@ -18,4 +18,5 @@ class CiscoIOSCLIDriver(NetworkElementDriver):
 
     platforms = [Platform(vendor=Vendor.cisco, os=OS.cisco_iosxe)]
 
-    interface_version = 2
+    # 3: the actions take the params of devkit's action list, which a process of interface 2 does not have.
+    interface_version = 3
