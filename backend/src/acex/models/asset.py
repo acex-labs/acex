@@ -13,7 +13,7 @@ from acex_devkit.models.asset import (
 from acex_devkit.models.asset import (
     AssetClusterBase as AssetClusterSchema,
 )
-from sqlalchemy import Index, column
+from sqlalchemy import Index, column, event
 from sqlmodel import Field, Relationship, SQLModel
 
 
@@ -47,6 +47,17 @@ class AssetCluster(AssetClusterBase, table=True):
     id: int | None = Field(default=None, primary_key=True)
 
     assets: list[Asset] = Relationship(back_populates="clusters", link_model=AssetClusterLink)
+
+
+def _trim_ned_id(mapper, connection, target) -> None:
+    """A driver name with a space around it matches no driver, so it is stored without."""
+    if isinstance(target.ned_id, str):
+        target.ned_id = target.ned_id.strip() or None
+
+
+for _model in (Asset, AssetCluster):
+    for _write in ("before_insert", "before_update"):
+        event.listen(_model, _write, _trim_ned_id)
 
 
 __all__ = [

@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import re
+from copy import deepcopy
 
 from acex_devkit.drivers import Transport
 from acex_devkit.exceptions import (
@@ -13,9 +14,20 @@ from acex_devkit.exceptions import (
 from acex_devkit.models.management_connection import ConnectionType
 from asyncssh import KeyExchangeFailed
 from scrapli.driver.core import AsyncIOSXEDriver
+from scrapli.driver.core.cisco_iosxe.base_driver import PRIVS
 from scrapli.exceptions import ScrapliAuthenticationFailed, ScrapliPrivilegeError, ScrapliTimeout
 
 log = logging.getLogger(__name__)
+
+
+def tolerant_privilege_levels() -> dict:
+    """scrapli's IOS-XE prompts, also accepted with one space after them. NX-OS prints `switch# `."""
+    levels = deepcopy(PRIVS)
+    for level in levels.values():
+        for end in ("#$", ">$"):
+            if level.pattern.endswith(end):
+                level.pattern = level.pattern[:-1] + r"\s?$"
+    return levels
 
 
 class CiscoIOSTransport(Transport[str]):
@@ -52,6 +64,7 @@ class CiscoIOSTransport(Transport[str]):
             timeout_ops=120,
             transport="asyncssh",
             transport_options={"asyncssh": self.LEGACY_ASYNCSSH_OPTIONS},
+            privilege_levels=tolerant_privilege_levels(),
         )
         try:
             await self.conn.open()

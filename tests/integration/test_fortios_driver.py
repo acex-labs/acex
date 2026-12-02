@@ -501,7 +501,7 @@ def test_a_session_that_ends_before_the_output_is_complete_is_an_error_that_carr
         asyncio.run(transport_on(unit).get_config())
 
     assert "ended the session before the output was complete" in str(caught.value)
-    assert "config-version" not in str(caught.value) or "--More--" in str(caught.value)
+    assert "config-version" not in str(caught.value)
 
 
 def test_a_pager_that_takes_no_keys_is_a_timeout(monkeypatch):
@@ -601,7 +601,48 @@ def test_a_configuration_the_device_rejects_is_an_error_that_carries_what_it_sai
     with pytest.raises(DriverException) as caught:
         asyncio.run(transport_on(connection).apply('config system global\n    set hostnam "x"\nend'))
 
-    assert answer in str(caught.value)
+    assert "The device rejected the configuration: " in str(caught.value)
+    assert "hostnam" not in str(caught.value)
+    assert "a b" not in str(caught.value)
+
+
+SECRET = "s3cr3t-Zx9"
+SECRET_CONFIGURATION = SHOW_FULL_CONFIGURATION.replace(
+    "config system global", f"config system global\n    set password ENC {SECRET}\n    set comments {SECRET}"
+)
+
+
+@pytest.mark.parametrize(
+    ("outputs", "options"),
+    [
+        pytest.param(SECRET_CONFIGURATION.rsplit("end", 1)[0] + f"set {SECRET}\n", {}, id="no-end"),
+        pytest.param(f"{SECRET}\n" + SECRET_CONFIGURATION, {}, id="no-header"),
+        pytest.param(SECRET_CONFIGURATION, {"page": 4, "cut_after": 1}, id="session-ended"),
+        pytest.param(f"{SECRET}\n--More--\n{SECRET}\n", {"pager": False}, id="pager-marker"),
+    ],
+)
+def test_no_error_about_a_read_quotes_what_the_device_printed(outputs, options):
+    unit = FakeFortiOS({"show full-configuration": outputs}, **options)
+
+    with pytest.raises(DriverException) as caught:
+        asyncio.run(transport_on(unit).get_config())
+
+    said = str(caught.value)
+    assert SECRET not in said
+    assert "config-version" not in said or "does not begin with its header (#config-version=)" in said
+    assert "characters received" in said
+
+
+def test_a_rejection_that_quotes_a_value_is_not_repeated():
+    answer = f"value parse error before '{SECRET}'\nCommand fail. Return code -651"
+    connection = FakeConnection({None: f"FGT-1 # set password {SECRET}\n{answer}"})
+
+    with pytest.raises(DriverException) as caught:
+        asyncio.run(transport_on(connection).apply(f"set password {SECRET}"))
+
+    assert (
+        str(caught.value) == "The device rejected the configuration: value parse error; Command fail; Return code -651"
+    )
 
 
 def test_a_configuration_that_does_not_finish_is_a_connection_timeout(monkeypatch):
