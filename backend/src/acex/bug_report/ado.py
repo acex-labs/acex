@@ -25,10 +25,22 @@ def _parent_url(org: str, project: str, feature_id: int) -> str:
     return f"https://dev.azure.com/{org}/{project}/_apis/wit/workitems/{feature_id}"
 
 
+def _refusal(response: httpx.Response) -> str:
+    # An expired or revoked token is answered 401, one that was never valid with a redirect to the sign-in page.
+    if response.status_code == 401 or response.is_redirect:
+        return "the token is not accepted (wrong, expired or revoked)"
+    try:
+        said = response.json().get("message")
+    except (ValueError, AttributeError):
+        said = None
+    return str(said)[:300] if said else "no reason given"
+
+
 def _build_patch(
     payload: BugReportCreate,
     reporter: str,
     parent_url: str,
+    area_path: str | None = None,
 ) -> list[dict]:
     description_html = (
         f"<b>Reporter:</b> {reporter}<br>"
@@ -40,7 +52,7 @@ def _build_patch(
     if payload.page_url:
         description_html += f"<br><br><b>Page:</b> {payload.page_url}"
 
-    return [
+    patch = [
         {"op": "add", "path": "/fields/System.Title", "value": f"Bug: {payload.title}"},
         {"op": "add", "path": "/fields/System.Description", "value": description_html},
         {
@@ -58,6 +70,9 @@ def _build_patch(
             },
         },
     ]
+    if area_path:
+        patch.append({"op": "add", "path": "/fields/System.AreaPath", "value": area_path})
+    return patch
 
 
 async def dispatch(
@@ -73,7 +88,12 @@ async def dispatch(
         return False
 
     reporter = reporter_email or reporter_id
-    patch = _build_patch(payload, reporter, _parent_url(settings.org, settings.project, settings.feature_id))
+    patch = _build_patch(
+        payload,
+        reporter,
+        _parent_url(settings.org, settings.project, settings.feature_id),
+        settings.area_path,
+    )
 
     async with httpx.AsyncClient(timeout=15) as client:
         resp = await client.post(
@@ -84,6 +104,8 @@ async def dispatch(
                 "Content-Type": "application/json-patch+json",
             },
         )
+        if not resp.is_success:
+            logger.warning(f"ADO refused the work item ({resp.status_code}): {_refusal(resp)}")
         resp.raise_for_status()
 
     created_id = resp.json().get("id")
