@@ -4,9 +4,18 @@
   "name": "ACEX client",
   "releases": [
     {
-      "version": "4.15.0",
-      "date": "2026-11-30",
+      "version": "5.0.0",
+      "date": "2026-12-02",
       "entries": [
+        {
+          "id": "20261202-operations-lldp-topology-and-run-ping-are-removed",
+          "kind": "removed",
+          "title": "operations.lldp.topology and operations.actions.run_ping are removed",
+          "description": "`client.operations.lldp.topology()` is gone with the route it called. Read the topology with `client.topology.graph()`, which answers a `TopologyGraph`.\n\n`client.operations.actions.run_ping(payload)` is gone. `client.operations.actions.ping(node_ids, ...)` orders a ping as before, and `client.operations.actions.run(\"ping\", node_ids, ...)` orders any action by its name.",
+          "breaking": true,
+          "audience": "developer",
+          "refs": []
+        },
         {
           "id": "20261126-order-any-action-with-client-operations",
           "kind": "added",

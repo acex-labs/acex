@@ -5,7 +5,7 @@
   "releases": [
     {
       "version": "8.0.0",
-      "date": "2026-11-30",
+      "date": "2026-12-02",
       "entries": [
         {
           "id": "20261125-use-azure-openai-that-signs-in-with",
@@ -71,10 +71,28 @@
           "refs": []
         },
         {
+          "id": "20261202-bug-reports-can-be-placed-in-a-chosen",
+          "kind": "added",
+          "title": "Bug reports can be placed in a chosen area in Azure DevOps",
+          "description": "A bug report that is sent to Azure DevOps was created in the root of the project, where the board and the queries of a team do not show it. Set `ACEX_BUG_REPORT_ADO_AREA_PATH` to the area as Azure DevOps writes it (`Project\\Team`) and the reports are created there. Without the setting they land in the root as before.\n\nWhen Azure DevOps refuses a report, the backend log now says why: its own message, such as an area or a project that does not exist, or that the token is not accepted.",
+          "breaking": false,
+          "audience": "admin",
+          "refs": []
+        },
+        {
           "id": "20261124-inventory-lists-can-be-searched-with-one",
           "kind": "added",
           "title": "Inventory lists can be searched with one text, q",
           "description": "The lists of node instances, logical nodes, sites, regions and contacts take a `q` parameter, as the lists of assets and of software compliance already did. One text is looked for in several fields at once, whatever its case, and a row is listed when any of them contains it:\n\n- Node instances (`GET /api/v1/inventory/node_instances?q=`): hostname, site and role of the logical node, management IP, and the serial number, hardware model and vendor of the asset.\n- Logical nodes (`/inventory/logical_nodes?q=`): hostname, site and role.\n- Sites (`/inventory/sites?q=`): name, display name, city, country and address.\n- Regions (`/inventory/regions?q=`): name and display name.\n- Contacts (`/inventory/contacts?q=`): name, display name, first and family name, email and phone.\n\nA text made only of digits also finds the node instance or logical node with that id. A typed `%` or `_` is that character, not a wildcard. `q` narrows the list together with every other filter, `region` included, and the `total` of the page counts the rows it matches.\n\n`q` on assets now also looks in the operating system and its version. The filters that name one field (`hostname`, `site`, `city` and the rest) work as before.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        },
+        {
+          "id": "20261130-see-which-merge-requests-wait-for-each-site",
+          "kind": "added",
+          "title": "See which merge requests wait to be merged, for each site (GitLab)",
+          "description": "`GET /api/v1/git_repositories/merge_requests` lists the merge requests that are open into the branch each git repository follows, the newest first, with the repository and the site each belongs to and a link to it on GitLab. Those sent from ACEX name the user who sent them, and those opened on GitLab by hand are listed too. The enabled repositories that have a merge request token are asked. A repository whose GitLab could not be asked, for example because the token has expired, is named with the reason and the others are answered as usual.\n\nACEX asks each GitLab at most once a minute. To see a change within seconds, tick **Merge request events** on the repository's webhook in GitLab, next to Push events: the webhook address and the secret stay the same. Without it, a merge request that is opened or closed on GitLab shows within a minute or two, and one sent from ACEX shows at once either way. The guide has the details.",
           "breaking": false,
           "audience": "user",
           "refs": []
@@ -129,6 +147,24 @@
           "kind": "changed",
           "title": "The AI assistant troubleshoots from live state and can read the running config",
           "description": "The AI assistant tests a hypothesis step by step: the LLDP topology around the\ndevice where it has been collected, live state such as interface\nstatus, ARP and routes, then the latest observed configuration, compared\nwith desired when it looks wrong. It reads the running configuration from the\ndevice when you ask for it, or when the device may have changed since the last\nsnapshot.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        },
+        {
+          "id": "20261201-a-bug-report-that-could-not-be-delivered",
+          "kind": "fixed",
+          "title": "A bug report that could not be delivered is no longer answered as sent",
+          "description": "When a bug report reached none of the places it is sent to (Slack, Azure DevOps or a folder), the web interface still said \"Report submitted! The team has been notified.\" and the report was lost. It now says that it failed, and what you wrote stays in the form.\n\nFor whoever runs ACEX: the API answers 502 when every configured target failed and 503 when none is configured, and the backend log says which. The folder is set with `ACEX_BUG_REPORT_FILE_DIR`; `BUG_REPORT_FILE_DIR` without the prefix is not read. The integrations guide lists the settings.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        },
+        {
+          "id": "20261130-a-configmap-without-a-filter-applies-to",
+          "kind": "fixed",
+          "title": "A ConfigMap without a filter applies to every node",
+          "description": "A ConfigMap that had no filter was never applied to any node, although the guide says a ConfigMap without filters applies to all of them. It now applies to every node. A ConfigMap in a git repository that belongs to a site still reaches the nodes of that site only.\n\nThe config builder, the reconcile function and the Config Translator now write `filters = None` with a comment into the ConfigMap they generate when no filter is chosen, so the code, or the merge request it is sent in, shows that it applies to every node.\n\nCheck any ConfigMap you have left without a filter: it starts to apply to every node the next time a configuration is compiled.",
           "breaking": false,
           "audience": "user",
           "refs": []

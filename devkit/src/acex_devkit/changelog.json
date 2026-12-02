@@ -4,9 +4,18 @@
   "name": "ACEX devkit",
   "releases": [
     {
-      "version": "3.5.0",
-      "date": "2026-11-30",
+      "version": "4.0.0",
+      "date": "2026-12-02",
       "entries": [
+        {
+          "id": "20261202-the-lldptopology-models-and-session-ping-are",
+          "kind": "removed",
+          "title": "The LldpTopology models and Session.ping are removed",
+          "description": "`LldpTopology`, `LldpTopologyNode` and `LldpTopologyEdge` are no longer in `acex_devkit.models`. The topology is described by `TopologyGraph`, `TopologyNode` and `TopologyLink`, which hold links from more than one protocol.\n\n`Session.ping(params)` is no longer in `acex_devkit.drivers`. Call `Session.run_action(params)` with the same `PingParams`: it runs the action the params name, ping as any other.",
+          "breaking": true,
+          "audience": "developer",
+          "refs": []
+        },
         {
           "id": "20261125-a-git-repository-can-have-a-webhook",
           "kind": "added",
@@ -30,6 +39,15 @@
           "kind": "added",
           "title": "Models for sending a file to a git repository as a merge request",
           "description": "`GitRepositoryCreate`, `GitRepositoryUpdate` and `GitRepositoryResponse` have a new optional `merge_request_credential_id`: the id of a `token` credential that merge requests are sent with. `null` in an update clears it. New models: `MergeRequestCreate` (`path`, `content`, `title`, `description`, `replace`; the path must be a `.py` file inside the repository), `MergeRequestResponse` (`url`, `number`, `source_branch`, `target_branch`, `path`) and `GitRepositoryTree` (`branch`, `directories`, `files`, `truncated`). A client that does not know the field keeps working.",
+          "breaking": false,
+          "audience": "developer",
+          "refs": []
+        },
+        {
+          "id": "20261130-models-for-the-merge-requests-that-wait",
+          "kind": "added",
+          "title": "Models for the merge requests that wait to be merged",
+          "description": "New models for `GET /api/v1/git_repositories/merge_requests`: `OpenMergeRequests` (`items`, `errors`, `truncated`), `OpenMergeRequest` (`repository_id`, `repository`, `site`, `number`, `url`, `title`, `source_branch`, `target_branch`, `author`, `sent_by`, `has_conflicts`, `created_at`) and `MergeRequestListError` (`repository_id`, `repository`, `error`).",
           "breaking": false,
           "audience": "developer",
           "refs": []
