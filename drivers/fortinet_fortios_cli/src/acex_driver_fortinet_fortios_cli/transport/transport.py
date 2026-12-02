@@ -43,6 +43,41 @@ STUCK = 2.0
 CONFIG_HEADER = "#config-version="
 VDOMS_ON = re.compile(r":vdom=1(?::|$)")
 
+# The errors below are logged by the agent and stored with the node, so none of them quotes what the device printed:
+# it can hold the configuration and its secrets. They give sizes and the kind of line instead.
+LINE_KINDS = ("config", "edit", "set", "unset", "next", "end")
+REJECTIONS = re.compile(
+    r"command parse error|value parse error|node_check_object fail|Unknown action|Command fail|Return code -\d+",
+    re.IGNORECASE,
+)
+
+
+def kind_of(line: str) -> str:
+    """What sort of line this is, without any of its content."""
+    words = line.split()
+    if not words:
+        return "a blank line"
+    if PROMPT_LINE.match(line):
+        kind = "line that looks like a prompt"
+    elif MORE in line:
+        kind = "pager marker"
+    elif words[0] in LINE_KINDS:
+        kind = f"'{words[0]}' line"
+    else:
+        kind = "other line"
+    return f"{kind} of {len(line)} characters, indented {len(line) - len(line.lstrip())}"
+
+
+def shape(text: str) -> str:
+    """The size of `text` and the kind of its first and last lines."""
+    lines = [line for line in text.split("\n") if line.strip()]
+    if not lines:
+        return "nothing was received"
+    return (
+        f"{len(lines)} lines and {len(text)} characters received, {text.count(MORE)} pager markers; "
+        f"first: {kind_of(lines[0])}; last: {kind_of(lines[-1])}"
+    )
+
 
 class FortiOSTransport(Transport[str]):
     """SSH to FortiOS over asyncssh. A command is typed into a CLI session of its own, the pager is answered with a
@@ -100,7 +135,8 @@ class FortiOSTransport(Transport[str]):
             return ""
         output = await self.session(script + "\nexit\n", self.CONFIG_TIMEOUT, "The configuration")
         if REJECTED.search(output):
-            raise DriverException(f"The device rejected the configuration:\n{output}")
+            said = "; ".join(dict.fromkeys(match.group(0) for match in REJECTIONS.finditer(output)))
+            raise DriverException(f"The device rejected the configuration: {said}")
         return output
 
     async def execute(self, request: list[str]) -> list[str]:
@@ -114,10 +150,10 @@ class FortiOSTransport(Transport[str]):
             raise ConnectionTimeout(f"{command} did not finish within {timeout:.0f} s") from e
         text = MORE_ERASED.sub("", text).replace("\r", "")
         if MORE in text:
-            raise DriverException(f"The output of {command} was cut off by the pager:\n{text[-500:]}")
+            raise DriverException(f"The output of {command} was cut off by the pager ({shape(text)})")
         lines = text.split("\n")
         if not PROMPT_LINE.match(lines[-1]):
-            raise DriverException(f"The session did not end at a prompt after {command}:\n{text[-500:]}")
+            raise DriverException(f"The session did not end at a prompt after {command} ({shape(text)})")
         return "\n".join(lines[:-1]).rstrip("\n") + "\n"
 
     async def read(self, command: str) -> str:
@@ -152,7 +188,7 @@ class FortiOSTransport(Transport[str]):
                     continue
                 return text
             if not chunk:
-                raise DriverException(f"The device ended the session before the output was complete:\n{text[-500:]}")
+                raise DriverException(f"The device ended the session before the output was complete ({shape(text)})")
             new = chunk.decode("utf-8", errors="replace")
             tail = text[-32:]
             text += new
@@ -176,9 +212,9 @@ class FortiOSTransport(Transport[str]):
         """`text` if it is a whole configuration, else a DriverException that says what is missing."""
         lines = [line for line in text.splitlines() if line.strip()]
         if not lines or not lines[0].startswith(CONFIG_HEADER):
-            raise DriverException(f"The configuration does not begin with its header ({CONFIG_HEADER}):\n{text[:300]}")
+            raise DriverException(f"The configuration does not begin with its header ({CONFIG_HEADER}): {shape(text)}")
         if lines[-1] != "end":
-            raise DriverException(f"The configuration does not end where a configuration ends:\n{text[-300:]}")
+            raise DriverException(f"The configuration does not end where a configuration ends: {shape(text)}")
         if VDOMS_ON.search(lines[0]) and "config global" not in lines:
             raise DriverException(
                 "The unit has VDOMs but the configuration read has no global part: the account sees one VDOM only. "
