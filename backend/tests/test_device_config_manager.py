@@ -10,6 +10,7 @@ from acex.device_configs.device_config_manager import DeviceConfigManager
 from acex.models import DeviceConfig, StoredDeviceConfig
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
+from sqlalchemy import event
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine, select
 
@@ -172,3 +173,38 @@ def test_the_observed_endpoints_return_last_collected_at(manager, clock):
     assert latest["last_collected_at"].startswith("2026-10-22T14:00:00")
     assert by_id["last_collected_at"] == latest["last_collected_at"]
     assert datetime.fromisoformat(history[0]["last_collected_at"]) == LATER
+
+
+def statements_of(manager, action):
+    """The SQL `action` sends to the database."""
+    sent = []
+
+    def record(conn, cursor, statement, parameters, context, executemany):
+        sent.append(statement)
+
+    event.listen(manager.db.engine, "before_cursor_execute", record)
+    try:
+        action()
+    finally:
+        event.remove(manager.db.engine, "before_cursor_execute", record)
+    return sent
+
+
+def reads_of_the_latest(statements):
+    return [s for s in statements if "FROM device_config" in s and "ORDER BY device_config.created_at DESC" in s]
+
+
+@pytest.mark.parametrize(
+    "action",
+    [
+        pytest.param(lambda manager: upload(manager, "hostname core-1 changed"), id="upload"),
+        pytest.param(lambda manager: asyncio.run(manager.get_latest_config("1")), id="read-latest"),
+    ],
+)
+def test_the_latest_version_is_asked_for_alone(manager, action):
+    """A node can have tens of thousands of versions: reading them all for one stalls the API."""
+    upload(manager, "hostname core-1")
+
+    (read,) = reads_of_the_latest(statements_of(manager, lambda: action(manager)))
+
+    assert "LIMIT" in read

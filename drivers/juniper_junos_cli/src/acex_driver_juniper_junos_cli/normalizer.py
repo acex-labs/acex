@@ -15,11 +15,26 @@ class JunosNormalizer(BaseNormalizer):
     ]
 
     rewrite_rules = [
+        # `$9$` is scrambling that anyone can reverse, and `$8$` opens with the device's master password. Either is
+        # masked wherever it stands, whatever the keyword before it. First, because a line is rewritten by one rule.
+        RewriteRule(
+            "reversible_secret",
+            re.compile(r'"\$[89]\$[^"]*"|(?<!\S)\$[89]\$[^\s;"]+'),
+            '"<REDACTED>"',
+        ),
+        # The value of an NTP key comes after its number and type: `authentication-key 1 type md5 value ...`.
+        RewriteRule(
+            "ntp_key_value",
+            re.compile(rf"^(set system ntp authentication-key \d+ type \S+ value)\s+{VALUE}(.*)$"),
+            r'\1 "<REDACTED>"\3',
+        ),
         RewriteRule(
             "secret_value",
             re.compile(
-                rf"^(set .*\b(?:encrypted-password|secret|authentication-key|md5 \d+ key|"
-                rf"pre-shared-key (?:ascii-text|hexadecimal)))\s+{VALUE}(.*)$"
+                rf"^(set .*\b(?:encrypted-password|secret|authentication-key(?! \d+ type\b)|md5 \d+ key|"
+                rf"pre-shared-key (?:ascii-text|hexadecimal)|authentication-password|privacy-password|"
+                rf"privacy-key|plain-text-password-value|"
+                rf"archive-sites \S+ password|community-name))\s+{VALUE}(.*)$"
             ),
             r'\1 "<REDACTED>"\3',
         ),
