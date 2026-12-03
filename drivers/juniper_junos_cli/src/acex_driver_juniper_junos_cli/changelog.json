@@ -4,6 +4,21 @@
   "name": "Juniper Junos CLI driver",
   "releases": [
     {
+      "version": "2.2.2",
+      "date": "2026-12-03",
+      "entries": [
+        {
+          "id": "20261203-reversible-secrets-are-masked",
+          "kind": "fixed",
+          "title": "Reversible secrets are masked in Junos configurations",
+          "description": "Some secrets were stored and returned as the device printed them, among them SNMPv3 keys and passwords, the password of the configuration archive and the value of an NTP key. They are now masked, and so is any `$9$` or `$8$` value wherever it stands.\n\nConfigurations stored before the upgrade are not changed, so change the secrets that could be read there. A node with such a line is stored as a new version at its first collection after the upgrade.",
+          "breaking": false,
+          "audience": "admin",
+          "refs": []
+        }
+      ]
+    },
+    {
       "version": "2.2.0",
       "date": "2026-11-24",
       "entries": [
