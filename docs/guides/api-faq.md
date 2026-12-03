@@ -117,7 +117,8 @@ A token that holds none of them can still read and write the inventory, so treat
 | `operations.apply` | send a patch of configuration to devices |
 | `operations.inspect` | plan a patch and run the actions, which read from devices and change nothing |
 | `operations.runs.read` | list and read runs and their reports, which hold what the devices answered |
-| `operations.jobs` | list, read, queue again, cancel, delete and purge jobs |
+| `operations.jobs` | list, read, queue again, cancel, delete and purge the jobs you started |
+| `operations.jobs.all` | list, read, queue again, cancel, delete and purge the jobs other people started |
 | `workflows.edit` | create, change and delete workflow definitions, which are stored commands |
 | `workflows.run` | start, continue, stop and delete workflow runs |
 | `workflows.runs.read` | read a workflow run and the artifacts its steps leave |
@@ -129,6 +130,15 @@ A token that holds none of them can still read and write the inventory, so treat
 A guarded route asks for one of them, and its description in the API reference names it. A token holds a permission when
 it lists it among its roles. A role with any other name counts for nothing in the API, also one called `admin`.
 `GET /api/v1/auth/permissions` lists the permissions and how the checks of this installation are set.
+
+`operations.jobs` lets a person list, read, queue again, cancel and delete the jobs they started. To do the same with
+the jobs other people started, they also need `operations.jobs.all`. Without it, the job list holds only their own jobs,
+another person's job answers 404 as if there were none, and a purge deletes only their own. A person started a job when
+its `created_by` is their user name, or their `sub` for jobs recorded that way. It follows the mode of the other checks:
+nothing changes while `ACEX_AUTHZ_OPERATIONS_MODE` is `off`, `log` writes a line for each caller that would see less, and
+`enforce` limits them. A role that holds `operations.*` or `*` already holds it. A role that lists `operations.jobs` by
+name does not, so add `operations.jobs.all` to the roles whose people should keep seeing everyone's jobs before you
+enforce. The runs under Operations and Workflows have permissions of their own, which this does not change.
 
 What the parts of ACEX call, and so what their accounts need once the checks are on:
 

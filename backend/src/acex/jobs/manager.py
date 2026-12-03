@@ -1,6 +1,6 @@
 import logging
 from collections import Counter
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 
@@ -248,13 +248,15 @@ class JobManager:
         parent_id: int | None = None,
         subject_type: JobSubjectType | None = None,
         subject_id: int | None = None,
+        created_by: Collection[str] | None = None,
         limit: int = 100,
         offset: int = 0,
     ) -> PaginatedResponse[JobSummary]:
         """Jobs, newest first: the jobs under `parent_id`, otherwise the top-level ones.
 
         A parent's state is derived from its jobs, so filtering on `state` matches only jobs that hold their
-        own state: jobs without jobs under them, and orchestrated parents.
+        own state: jobs without jobs under them, and orchestrated parents. `created_by` keeps the jobs started
+        by any of those names.
         """
         filters = [Job.parent_id == parent_id if parent_id is not None else Job.parent_id.is_(None)]
         if state is not None:
@@ -270,6 +272,8 @@ class JobManager:
             filters.append(Job.subject_type == subject_type)
         if subject_id is not None:
             filters.append(Job.subject_id == subject_id)
+        if created_by is not None:
+            filters.append(Job.created_by.in_(created_by))
 
         session = next(self.db.get_session())
         try:
@@ -426,22 +430,24 @@ class JobManager:
         finally:
             session.close()
 
-    def purge(self, state: JobState | None = None) -> int:
-        """Delete every job, or every job in `state`, and return how many were deleted.
+    def purge(self, state: JobState | None = None, *, created_by: Collection[str] | None = None) -> int:
+        """Delete every job, or every job in `state`, and return how many were deleted. With `created_by`, only the
+        jobs started by any of those names: a job and the jobs under it are started by the same one.
 
         With a state, the jobs that hold their own state go: jobs inside batches, and orchestrated parents
         with everything under them. A derived parent goes once no jobs are left under it.
         """
+        owned = [] if created_by is None else [Job.created_by.in_(created_by)]
         session = next(self.db.get_session())
         try:
             if state is None:
-                deleted = session.execute(delete(Job)).rowcount
+                deleted = session.execute(delete(Job).where(*owned)).rowcount
             else:
                 child = aliased(Job)
                 has_children = select(child.id).where(child.parent_id == Job.id).exists()
                 orchestrated = self._orchestrated_types()
-                leaves = session.exec(select(Job.id).where(Job.state == state, ~has_children)).all()
-                runs = session.exec(select(Job.id).where(Job.state == state, Job.type.in_(orchestrated))).all()
+                leaves = session.exec(select(Job.id).where(Job.state == state, ~has_children, *owned)).all()
+                runs = session.exec(select(Job.id).where(Job.state == state, Job.type.in_(orchestrated), *owned)).all()
                 doomed = set(leaves).union(*(self._subtree(session, run) for run in runs))
                 deleted = 0
                 while doomed:

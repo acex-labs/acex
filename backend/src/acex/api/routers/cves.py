@@ -79,7 +79,7 @@ def create_router(automation_engine):
             return automation_engine.jobs.enqueue(
                 "acex.cve.discover",
                 payload,
-                created_by=user.get("sub") or "anonymous",
+                created_by=user.get("preferred_username") or user.get("sub") or "anonymous",
             )
         except MessagingNotConfigured as exc:
             raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc

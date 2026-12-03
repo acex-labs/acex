@@ -5,6 +5,7 @@ from typing import Literal
 from pydantic import BaseModel, model_validator
 
 from acex_devkit.models.base import PersistedResponse
+from acex_devkit.models.pagination import PaginatedResponse
 
 
 class JobState(StrEnum):
@@ -70,11 +71,21 @@ class JobSummary(PersistedResponse):
     subject_type: JobSubjectType | None = None
     subject_id: int | None = None
     attempts: int
+    #: Who started the job, as in `JobBase.created_by`.
+    created_by: str
     claimed_by: str | None = None
     created_at: datetime
     run_at: datetime | None = None
     finished_at: datetime | None = None
     children: dict[JobState, int] | None = None
+
+
+class JobPage(PaginatedResponse[JobSummary]):
+    """A page of the job list, and whether it could have listed the jobs of everyone."""
+
+    #: False for a caller who holds `operations.jobs` but not `operations.jobs.all`: the page lists the jobs they
+    #: started, whatever they ask for, and a switch between all jobs and their own has nothing to switch.
+    sees_all: bool = True
 
 
 class JobPurge(BaseModel):

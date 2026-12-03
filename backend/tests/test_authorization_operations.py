@@ -48,6 +48,7 @@ PERSON_HOLDS = frozenset(
         "operations.inspect",
         "operations.runs.read",
         "operations.jobs",
+        "operations.jobs.all",
         "workflows.edit",
         "workflows.run",
         "workflows.runs.read",
@@ -70,6 +71,10 @@ def _keycloak(sub: str, roles: dict[str, frozenset[str]], **claims) -> dict:
 
 NO_ROLES = {"sub": "alice", "aud": "acex"}
 PERSON = _keycloak("alice", {"acex-admin": PERSON_HOLDS})
+#: A person who may order commands and look at jobs, but not at the jobs of other people.
+OWN_JOBS_ONLY = _keycloak(
+    "bob-sub", {"acex-operator": frozenset({"operations.execute", "operations.jobs"})}, preferred_username="bob"
+)
 WORKER = _keycloak("svc", {"acex-service": SERVICE_HOLDS}, azp="acex-worker")
 BOTH = _keycloak("carol", {"acex-admin": PERSON_HOLDS, "acex-service": SERVICE_HOLDS})
 #: The names of the two roles and nothing else, as a realm that has not made them of permissions gives them.
@@ -182,6 +187,17 @@ def _as(app: FastAPI, claims: dict) -> TestClient:
 def _call(client: TestClient, method: str, template: str):
     return client.request(method, re.sub(r"\{[^}]+\}", "1", template), json={})
 
+
+#: The routes that give a caller who also holds `operations.jobs.all` the jobs of other people, where the others are
+#: given only their own. Spelled out apart from the routers, like POLICY, so that a change there is a decision here.
+WIDER_WITH = {
+    ("GET", f"{API}/workers/jobs"),
+    ("GET", f"{API}/workers/jobs/{{job_id}}"),
+    ("POST", f"{API}/workers/jobs/{{job_id}}/requeue"),
+    ("POST", f"{API}/workers/jobs/{{job_id}}/cancel"),
+    ("DELETE", f"{API}/workers/jobs"),
+    ("DELETE", f"{API}/workers/jobs/{{job_id}}"),
+}
 
 ROUTES = sorted(POLICY.items())
 IDS = [f"{method} {path.removeprefix(API)}" for (method, path), _ in ROUTES]
@@ -483,6 +499,14 @@ class TestDocumentation:
             assert f"**Permission:** `{needed}`, to {PERMISSIONS[needed].summary}. Checked when" in description
             assert "acex-admin" not in description and "acex-service" not in description, (method, path)
 
+    def should_say_which_permission_gives_more_on_the_routes_that_have_one_and_on_no_other(self, described):
+        schema = described.openapi()["paths"]
+
+        for method, path in POLICY:
+            description = schema[path][method.lower()]["description"]
+            has_one = "**Also:** `operations.jobs.all`, to " in description
+            assert has_one == ((method, path) in WIDER_WITH), (method, path)
+
     def should_keep_what_a_route_already_said(self, described):
         description = described.openapi()["paths"][f"{API}/operations/execute"]["post"]["description"]
         assert description.startswith("Run raw commands on each node")
@@ -635,6 +659,158 @@ class TestWithRealJobs:
             ordered = _as(stack.app, NO_ROLES).post(f"{API}/operations/execute", json=EXECUTE)
         assert ordered.status_code == 202
         assert "Would be refused" in caplog.text
+
+
+class TestJobsOfOtherPeople:
+    """`operations.jobs` is for the jobs a person started; `operations.jobs.all` is for everyone's."""
+
+    @pytest.fixture
+    def runs(self, stack):
+        """A run of alice's and a run of bob's, each a batch with two jobs under it, made with the checks off."""
+        _configure("off")
+        alice = _as(stack.app, PERSON).post(f"{API}/operations/execute", json=EXECUTE).json()["id"]
+        bob = _as(stack.app, OWN_JOBS_ONLY).post(f"{API}/operations/execute", json=EXECUTE).json()["id"]
+        return SimpleNamespace(alice=alice, bob=bob)
+
+    def _list(self, stack, claims, **params):
+        return _as(stack.app, claims).get(f"{API}/workers/jobs", params=params).json()
+
+    def should_list_the_jobs_of_everyone_to_a_token_that_holds_the_permission(self, stack, runs):
+        _configure("enforce")
+
+        page = self._list(stack, PERSON)
+
+        assert {job["id"] for job in page["items"]} == {runs.alice, runs.bob}
+        assert page["sees_all"] is True
+        assert {job["created_by"] for job in page["items"]} == {"alice", "bob"}
+
+    def should_list_only_their_own_to_a_token_without_it(self, stack, runs):
+        _configure("enforce")
+
+        page = self._list(stack, OWN_JOBS_ONLY)
+
+        assert [job["id"] for job in page["items"]] == [runs.bob]
+        assert page["total"] == 1
+        assert page["sees_all"] is False
+
+    def should_not_let_a_token_without_it_ask_for_more(self, stack, runs):
+        _configure("enforce")
+
+        for params in ({"mine": False}, {"mine": True}, {"parent_id": runs.alice}, {"type": "acex.operations.execute"}):
+            page = self._list(stack, OWN_JOBS_ONLY, **params)
+            assert {job["created_by"] for job in page["items"]} <= {"bob"}, params
+
+    def should_still_let_a_token_that_holds_it_narrow_the_list_to_its_own(self, stack, runs):
+        _configure("enforce")
+
+        page = self._list(stack, PERSON, mine=True)
+
+        assert [job["id"] for job in page["items"]] == [runs.alice]
+        assert page["sees_all"] is True
+
+    def should_answer_404_for_the_job_of_somebody_else(self, stack, runs):
+        _configure("enforce")
+        bob = _as(stack.app, OWN_JOBS_ONLY)
+        child = stack.jobs.children(runs.alice)[0].id
+
+        assert bob.get(f"{API}/workers/jobs/{runs.alice}").status_code == 404
+        assert bob.get(f"{API}/workers/jobs/{child}").status_code == 404
+        assert bob.get(f"{API}/workers/jobs/{runs.bob}").status_code == 200
+        assert _as(stack.app, PERSON).get(f"{API}/workers/jobs/{runs.bob}").status_code == 200
+
+    def should_leave_the_job_of_somebody_else_as_it_is(self, stack, runs):
+        _configure("enforce")
+        bob = _as(stack.app, OWN_JOBS_ONLY)
+        child = stack.jobs.children(runs.alice)[0].id
+
+        for method, path in (
+            ("POST", f"{runs.alice}/cancel"),
+            ("POST", f"{child}/requeue"),
+            ("DELETE", f"{runs.alice}"),
+            ("DELETE", f"{child}"),
+        ):
+            assert bob.request(method, f"{API}/workers/jobs/{path}").status_code == 404, (method, path)
+
+        assert stack.jobs.get(runs.alice) is not None
+        assert stack.jobs.get(child).state == JobState.queued
+
+    def should_let_a_token_without_it_stop_and_delete_its_own_job(self, stack, runs):
+        _configure("enforce")
+        bob = _as(stack.app, OWN_JOBS_ONLY)
+
+        cancelled = bob.post(f"{API}/workers/jobs/{runs.bob}/cancel")
+        assert cancelled.status_code == 200
+        assert bob.delete(f"{API}/workers/jobs/{runs.bob}").status_code == 204
+        assert stack.jobs.get(runs.bob) is None
+        assert stack.jobs.get(runs.alice) is not None
+
+    def should_let_a_token_that_holds_it_act_on_the_job_of_somebody_else(self, stack, runs):
+        _configure("enforce")
+        alice = _as(stack.app, PERSON)
+
+        assert alice.post(f"{API}/workers/jobs/{runs.bob}/cancel").status_code == 200
+        assert alice.delete(f"{API}/workers/jobs/{runs.bob}").status_code == 204
+
+    def should_purge_only_its_own_jobs_for_a_token_without_it(self, stack, runs):
+        _configure("enforce")
+
+        purged = _as(stack.app, OWN_JOBS_ONLY).delete(f"{API}/workers/jobs")
+
+        # Bob's batch and its two jobs.
+        assert purged.json() == {"deleted": 3}
+        assert stack.jobs.get(runs.alice) is not None
+        assert stack.jobs.get(runs.bob) is None
+
+    def should_purge_only_its_own_jobs_in_a_state_for_a_token_without_it(self, stack, runs):
+        _configure("enforce")
+        for run in (runs.alice, runs.bob):
+            job = stack.jobs.children(run)[0].id
+            url = f"{API}/workers/jobs/{job}"
+            assert _as(stack.app, WORKER).patch(url, json={"state": "running"}).status_code == 200
+            assert _as(stack.app, WORKER).patch(url, json={"state": "failed", "error": "x"}).status_code == 200
+
+        purged = _as(stack.app, OWN_JOBS_ONLY).delete(f"{API}/workers/jobs", params={"state": "failed"})
+
+        assert purged.json() == {"deleted": 1}
+        assert any(job.state == JobState.failed for job in stack.jobs.children(runs.alice))
+        assert len(stack.jobs.children(runs.bob)) == 1
+
+    def should_purge_everyones_for_a_token_that_holds_it(self, stack, runs):
+        _configure("enforce")
+        assert _as(stack.app, PERSON).delete(f"{API}/workers/jobs").json() == {"deleted": 6}
+
+    def should_show_everything_while_the_checks_are_off(self, stack, runs):
+        _configure("off")
+
+        page = self._list(stack, OWN_JOBS_ONLY)
+
+        assert {job["id"] for job in page["items"]} == {runs.alice, runs.bob}
+        assert page["sees_all"] is True
+
+    def should_show_everything_and_log_who_would_see_less_in_log_mode(self, stack, runs, caplog):
+        _configure("log")
+
+        with caplog.at_level(logging.WARNING, logger="acex.auth"):
+            page = self._list(stack, OWN_JOBS_ONLY)
+
+        assert {job["id"] for job in page["items"]} == {runs.alice, runs.bob}
+        assert page["sees_all"] is True
+        assert "Would get less (GET /api/v1/workers/jobs)" in caplog.text
+        assert "does not hold the permission operations.jobs.all" in caplog.text
+
+    def should_still_refuse_a_token_without_operations_jobs(self, stack, runs):
+        _configure("enforce")
+        assert _as(stack.app, NO_ROLES).get(f"{API}/workers/jobs").status_code == 403
+
+    def should_read_the_permission_from_a_role_of_the_settings_or_a_pattern(self, stack, runs):
+        _configure(
+            "enforce", bundles={"supervisor": ["operations.jobs", "operations.jobs.all"], "ops": ["operations.*"]}
+        )
+
+        for role in ("supervisor", "ops"):
+            page = self._list(stack, _realm_role(role))
+            assert page["sees_all"] is True, role
+            assert {job["id"] for job in page["items"]} == {runs.alice, runs.bob}, role
 
 
 class TestThroughTheApp:

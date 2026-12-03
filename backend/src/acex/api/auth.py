@@ -401,9 +401,7 @@ def require_permission(name: str):
         by = f" (held by the roles {', '.join(holders)})" if holders else ""
         has = _roles_for_the_log(user)
         if mode == "log":
-            key, now = (who, request.method, route), time.monotonic()
-            if now - _logged_denials.get(key, -_LOG_EVERY) >= _LOG_EVERY:
-                _logged_denials[key] = now
+            if _due((who, request.method, route)):
                 logger.warning(
                     f"Would be refused ({request.method} {route}): '{who}' does not hold the permission {name}{by}; "
                     f"{has}. Set {_permissions.MODE_SETTINGS[permission.group]}=enforce once every caller has a role "
@@ -420,6 +418,47 @@ def require_permission(name: str):
 
     dep.permission = name  # type: ignore[attr-defined]  # read by describe_permission_rules()
     return dep
+
+
+def holds_permission(name: str):
+    """Dependency factory: whether the caller holds the permission, for a route that gives more to those who do instead
+    of refusing those who do not. It follows the mode of the permission's group as `require_permission` does: with
+    `off`, and without an OIDC issuer, everyone holds it; with `log` a caller that does not is logged as one who would
+    get less, and holds it; only with `enforce` is the answer the token's own.
+
+        sees_all: bool = Depends(holds_permission("operations.jobs.all"))
+    """
+    permission = _permissions.PERMISSIONS[name]  # a name that does not exist fails when the route is made
+
+    def dep(request: Request, user: dict = Depends(get_current_user)) -> bool:  # noqa: B008
+        mode = _mode_of(permission.group)
+        if mode == "off" or OIDC_ISSUER_URL is None or name in permissions_of(user):
+            return True
+        if mode == "log":
+            route = getattr(request.scope.get("route"), "path", request.url.path)
+            who = _UNSAFE_LOG_CHARS.sub("?", str(user.get("azp") or user.get("sub") or "unknown"))[:64]
+            if _due((who, request.method, route, name)):
+                holders = _held_by(name)
+                by = f" (held by the roles {', '.join(holders)})" if holders else ""
+                logger.warning(
+                    f"Would get less ({request.method} {route}): '{who}' does not hold the permission {name}{by}; "
+                    f"{_roles_for_the_log(user)}. Set {_permissions.MODE_SETTINGS[permission.group]}=enforce once "
+                    "every caller has a role that holds it."
+                )
+            return True
+        return False
+
+    dep.widened_by = name  # type: ignore[attr-defined]  # read by describe_permission_rules()
+    return dep
+
+
+def _due(key: tuple) -> bool:
+    """Whether a denial that is only logged has not been logged for this caller and route for a while."""
+    now = time.monotonic()
+    if now - _logged_denials.get(key, -_LOG_EVERY) >= _LOG_EVERY:
+        _logged_denials[key] = now
+        return True
+    return False
 
 
 def describe_permission_rules(router) -> None:
@@ -442,6 +481,24 @@ def describe_permission_rules(router) -> None:
                 f"`log`; `off`, the default, checks nothing."
             )
             route.description = f"{route.description}\n\n{note}" if route.description else note
+        for name in _widened_by(getattr(route, "dependant", None)):
+            permission = _permissions.PERMISSIONS[name]
+            note = (
+                f"**Also:** `{name}`, to {permission.summary}. A caller without it is not refused, but the route does "
+                "not reach those. It is checked in the same way and with the same setting as the permission above."
+            )
+            route.description = f"{route.description}\n\n{note}" if route.description else note
+
+
+def _widened_by(dependant) -> list[str]:
+    """The permissions that give a caller more from a route than the one it needs: the ones its parameters depend on
+    through `holds_permission`, however deep."""
+    found: list[str] = []
+    for sub in getattr(dependant, "dependencies", []):
+        for name in [getattr(sub.call, "widened_by", None), *_widened_by(sub)]:
+            if name and name not in found:
+                found.append(name)
+    return found
 
 
 def authorization_overview() -> dict:
