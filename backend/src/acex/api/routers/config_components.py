@@ -19,7 +19,7 @@ from typing import (
 from acex.configuration.components.base_component import ConfigComponent
 from acex.configuration.configuration import Configuration
 from acex.constants import BASE_URL
-from acex_devkit.models import AttributeValue
+from acex_devkit.models import Allowed, AttributeValue, ValueRange
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
@@ -31,7 +31,12 @@ class FieldInfo(BaseModel):
     type: str  # "string", "integer", "boolean", "list[integer]", "enum", "reference"
     required: bool = False
     description: str | None = None
+    #: The only values the field accepts. The Builder shows it as a dropdown.
     enum_values: list[str] | None = None
+    #: What the field is documented to take. Nothing enforces it, so the Builder keeps a free input.
+    allowed_values: list[str] | None = None
+    min_value: int | None = None
+    max_value: int | None = None
     is_reference: bool = False
     reference_target: str | None = None
 
@@ -406,6 +411,25 @@ def _enum_values(t) -> list[str] | None:
     return None
 
 
+def _value_hints(finfo, inner_type) -> dict[str, Any]:
+    """What a field is documented to take without being held to it: its `Allowed` and `ValueRange` marks, or
+    else the choices inside a list of a Literal or Enum (a list is no dropdown, so it is no `enum_values`)."""
+    hints: dict[str, Any] = {}
+    for mark in finfo.metadata:
+        if isinstance(mark, Allowed):
+            hints["allowed_values"] = list(mark.values)
+        elif isinstance(mark, ValueRange):
+            hints["min_value"] = mark.minimum
+            hints["max_value"] = mark.maximum
+
+    if "allowed_values" not in hints and get_origin(inner_type) is list:
+        args = get_args(inner_type)
+        choices = _enum_values(args[0]) if args else None
+        if choices:
+            hints["allowed_values"] = choices
+    return hints
+
+
 def _introspect_fields(component_cls) -> list[FieldInfo]:
     """Extract field metadata from a component's Pydantic model."""
     model_cls = getattr(component_cls, "model_cls", None)
@@ -451,6 +475,7 @@ def _introspect_fields(component_cls) -> list[FieldInfo]:
                 enum_values=_enum_values(inner_type) if label == "enum" else None,
                 is_reference=is_ref,
                 reference_target=refs[field_name]["target"] if is_ref else None,
+                **({} if is_ref else _value_hints(finfo, inner_type)),
             )
         )
 

@@ -1,5 +1,5 @@
 from enum import StrEnum
-from typing import Any, ClassVar, Literal
+from typing import Annotated, Any, ClassVar, Literal
 
 from pydantic import BaseModel, Field
 
@@ -9,6 +9,7 @@ from acex_devkit.models.augment import Augmentable
 from acex_devkit.models.augment import AugmentAttributes as AugmentAttributes
 from acex_devkit.models.config_tree import ConfigTree, ConfigTreeNode
 from acex_devkit.models.container_entry import ContainerEntry
+from acex_devkit.models.field_hints import Allowed, ValueRange
 from acex_devkit.models.logging import Console, FileLogging, LoggingConfig, LoggingEvents, RemoteServers, VtyLine
 from acex_devkit.models.reference import Metadata as Metadata
 from acex_devkit.models.reference import MetadataValueType as MetadataValueType
@@ -201,7 +202,7 @@ class InterfaceTemplateAttributes(ContainerEntry, Augmentable):
     voice_vlan: AttributeValue[int] | None = None
     mtu: AttributeValue[int] | None = None
     speed: AttributeValue[int] | None = None
-    duplex: AttributeValue[str] | None = None
+    duplex: Annotated[AttributeValue[str] | None, Allowed("full", "half", "auto")] = None
     negotiation: AttributeValue[bool] | None = None
     dtp_negotiation: AttributeValue[bool] | None = None  # False renders as "switchport nonegotiate" on Cisco
     auto_mdix: AttributeValue[bool] | None = None
@@ -301,7 +302,7 @@ class EthernetCsmacdInterface(Interface):
     module_index: AttributeValue[int] | None = None
     subinterfaces: list["SubInterface"] = Field(default_factory=list)
     speed: AttributeValue[int] | None = None
-    duplex: AttributeValue[str] | None = None
+    duplex: Annotated[AttributeValue[str] | None, Allowed("full", "half", "auto")] = None
     switchport: AttributeValue[bool] | None = None
     switchport_mode: AttributeValue[Literal["access", "trunk"]] | None = None
     trunk_allowed_vlans: AttributeValue[list[int]] | None = None
@@ -810,7 +811,9 @@ class authenticationUser(aaaBaseClass):
     privilege: AttributeValue[int] | None = None
     password: AttributeValue[str] | None = None  # clear text, hashed by the device
     password_hashed: AttributeValue[str] | None = None
-    password_hash_type: AttributeValue[int] | None = None  # the device's scheme for password_hashed, e.g. Cisco 9
+    # the device's scheme for password_hashed, e.g. Cisco 9. The hint is what the Cisco drivers write
+    # (`secret 5`, `7`, `8`, `9`).
+    password_hash_type: Annotated[AttributeValue[int] | None, Allowed(5, 7, 8, 9)] = None
     ssh_key: AttributeValue[str] | None = None
     role: AttributeValue[str] | None = None
 
@@ -1098,7 +1101,7 @@ class SflowCollectorAttributes(ContainerEntry, BaseModel):
 class SfloGlobalConfigAttributes(BaseModel):
     enabled: AttributeValue[bool] | None = None
     # version: Optional[AttributeValue[int]] = None
-    dscp: AttributeValue[int] | None = None  # range: 0..63
+    dscp: Annotated[AttributeValue[int] | None, ValueRange(0, 63)] = None
     # Sets the maximum number of bytes to be copied from a sampled packet (content within one
     # specific sample of a packet).
     sample_size: AttributeValue[int] | None = None

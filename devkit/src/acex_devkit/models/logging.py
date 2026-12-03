@@ -1,11 +1,12 @@
 from enum import StrEnum
-from typing import ClassVar
+from typing import Annotated, ClassVar
 
 from pydantic import BaseModel
 
 from acex_devkit.models.attribute_value import AttributeValue
 from acex_devkit.models.augment import Augmentable
 from acex_devkit.models.container_entry import ContainerEntry
+from acex_devkit.models.field_hints import Allowed
 from acex_devkit.models.reference import Reference
 
 
@@ -61,7 +62,7 @@ class RemoteServer(ContainerEntry, BaseModel):
     name: AttributeValue[str] | None = None
     host: AttributeValue[str] | None = None
     port: AttributeValue[int] | None = None
-    transport: AttributeValue[str] | None = None
+    transport: Annotated[AttributeValue[str] | None, Allowed("udp", "tcp")] = None
     source_address: AttributeValue[str] | None = None  # Can be an IP address or an interface reference
 
 
@@ -77,7 +78,7 @@ class VtyLine(ContainerEntry, Augmentable):
     transport_input: AttributeValue[str] | None = None  # default is SSH. Mostly used by Cisco.
     ipv4acl: Reference | None = None  # reference to an ACL object. Only used by Cisco.
     ipv6acl: Reference | None = None  # reference to an ACL object. Only used by Cisco.
-    acl_direction: AttributeValue[str] | None = None  # direction of ACL, either 'in' or 'out'
+    acl_direction: Annotated[AttributeValue[str] | None, Allowed("in", "out")] = None  # direction of ACL
     acl_network_instance: AttributeValue[str] | None = None  # network instance where ACL is
 
 

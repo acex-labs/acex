@@ -1,11 +1,12 @@
 from enum import StrEnum
 from ipaddress import IPv4Network, IPv6Network
-from typing import ClassVar, Literal
+from typing import Annotated, ClassVar, Literal
 
 from pydantic import BaseModel
 
 from acex_devkit.models.attribute_value import AttributeValue
 from acex_devkit.models.container_entry import ContainerEntry
+from acex_devkit.models.field_hints import Allowed
 
 
 class AclProtoclOptions(StrEnum):
@@ -28,7 +29,9 @@ class IpAclOptions(ContainerEntry, BaseModel):
     sequence_id: AttributeValue[int] | None = None
     log: AttributeValue[bool] | None = None  # Enable logging for matching packets.
     dscp: AttributeValue[int] | None = None  # Value of diffserv codepoint.
-    action: AttributeValue[str] | None = None  # e.g., "permit" or "deny" in Cisco or ACCEPT, DROP in Juniper
+    # e.g., "permit" or "deny" in Cisco or ACCEPT, DROP in Juniper. The hint is the Cisco pair: the Cisco drivers
+    # only write these two.
+    action: Annotated[AttributeValue[str] | None, Allowed("permit", "deny")] = None
 
 
 class Ipv4AclEntryAttributes(IpAclOptions):
