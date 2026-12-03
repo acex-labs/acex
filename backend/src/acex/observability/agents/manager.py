@@ -3,7 +3,6 @@ import logging
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import UTC, datetime
 
 from acex.models.asset import Asset
 from acex.models.logical_node import LogicalNode
@@ -19,6 +18,7 @@ from acex.observability.capability import TelemetryCapability
 from acex.observability.components.base import TelemetryComponent
 from acex.observability.registry import AgentComponents
 from acex.utils.agent_node_links import set_agent_nodes
+from acex.utils.agent_times import now_text, with_zone
 from acex_devkit.models.agent_manifest import AckResult, AgentNodeSet, AgentNodeSetResult
 from acex_devkit.models.telemetry_agent import (
     InfluxDBVersion,
@@ -52,11 +52,6 @@ class _AgentScope:
         in_explicit = node_id in self.explicit
         in_rules = node_id in self.rule_matched
         return "both" if in_explicit and in_rules else "explicit" if in_explicit else "rule"
-
-
-def _utc_now_naive() -> str:
-    # Naive UTC ISO string (no offset) — the frontend appends "Z" when parsing.
-    return datetime.now(UTC).replace(tzinfo=None).isoformat()
 
 
 def _mask(value: str | None, reveal: bool) -> str | None:
@@ -234,9 +229,9 @@ class TelemetryAgentManager:
         return TelemetryAgentResponse(
             id=agent.id,
             config_revision=agent.config_revision or 0,
-            last_config_poll=agent.last_config_poll,
+            last_config_poll=with_zone(agent.last_config_poll),
             acked_revision=agent.acked_revision or 0,
-            acked_at=agent.acked_at,
+            acked_at=with_zone(agent.acked_at),
             agent_version=agent.agent_version,
             build_id=agent.build_id,
             build_ref=agent.build_ref,
@@ -520,7 +515,7 @@ class TelemetryAgentManager:
             if not agent:
                 raise HTTPException(status_code=404, detail="TelemetryAgent not found")
             agent.acked_revision = payload.config_revision
-            agent.acked_at = _utc_now_naive()
+            agent.acked_at = now_text()
             agent.agent_version = payload.agent_version
             agent.build_id = payload.build_id
             agent.build_ref = payload.build_ref
@@ -580,7 +575,7 @@ class TelemetryAgentManager:
         try:
             agent = session.get(TelemetryAgent, id)
             if agent:
-                agent.last_config_poll = _utc_now_naive()
+                agent.last_config_poll = now_text()
                 session.commit()
         finally:
             session.close()

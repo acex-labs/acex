@@ -13,6 +13,7 @@ from acex.models.management_connections import ManagementConnection
 from acex.models.node import Node
 from acex.models.regions import SiteRegionAssignment
 from acex.utils.agent_node_links import set_agent_nodes
+from acex.utils.agent_times import now_text, with_zone
 from acex.utils.collection_state import record, summary_for
 from acex_devkit.models.agent_manifest import AckResult, AgentNodeSet, AgentNodeSetResult
 from acex_devkit.models.collection_agent import (
@@ -106,9 +107,9 @@ class CollectionAgentManager:
             interval_seconds=agent.interval_seconds,
             enabled=agent.enabled,
             config_revision=agent.config_revision or 0,
-            last_manifest_poll=agent.last_manifest_poll,
+            last_manifest_poll=with_zone(agent.last_manifest_poll),
             acked_revision=agent.acked_revision or 0,
-            acked_at=agent.acked_at,
+            acked_at=with_zone(agent.acked_at),
             agent_version=agent.agent_version,
             build_id=agent.build_id,
             build_ref=agent.build_ref,
@@ -334,7 +335,7 @@ class CollectionAgentManager:
             if not agent:
                 raise HTTPException(status_code=404, detail="CollectionAgent not found")
             agent.acked_revision = payload.config_revision
-            agent.acked_at = datetime.utcnow().isoformat()
+            agent.acked_at = now_text()
             agent.agent_version = payload.agent_version
             agent.build_id = payload.build_id
             agent.build_ref = payload.build_ref
@@ -462,7 +463,7 @@ class CollectionAgentManager:
                 )
 
             # Update poll timestamp
-            agent.last_manifest_poll = datetime.utcnow().isoformat()
+            agent.last_manifest_poll = now_text()
             session.commit()
 
             return {
