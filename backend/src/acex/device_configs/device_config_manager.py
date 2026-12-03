@@ -232,6 +232,9 @@ class DeviceConfigManager:
                 select(StoredDeviceConfig)
                 .where(StoredDeviceConfig.node_instance_id == node_instance_id)
                 .order_by(StoredDeviceConfig.created_at.desc())
+                # first() takes one row but does not ask for one: without the limit every stored version of the
+                # node, content and all, is fetched first.
+                .limit(1)
             ).first()
 
             if output == ConfigOutput.PARSED:
@@ -357,6 +360,9 @@ class DeviceConfigManager:
                 select(StoredDeviceConfig)
                 .where(StoredDeviceConfig.node_instance_id == payload.node_instance_id)
                 .order_by(StoredDeviceConfig.created_at.desc())
+                # first() takes one row but does not ask for one: without the limit every stored version of the
+                # node, content and all, is fetched first.
+                .limit(1)
             ).first()
 
             now = datetime.now(UTC)
