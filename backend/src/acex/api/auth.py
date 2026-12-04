@@ -284,6 +284,12 @@ def get_bearer_token(
     return credentials.credentials if credentials else None
 
 
+def actor_of(user: dict) -> str:
+    """Who a caller is, as the audit log and the records of who did something name them: the user name the token
+    carries, else its subject."""
+    return user.get("preferred_username") or user.get("sub") or "anonymous"
+
+
 def require_scopes(*required: str):
     """Dependency factory: reject with 403 (and log) if the token lacks any of the given scopes.
 

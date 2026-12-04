@@ -174,7 +174,7 @@ def create_router(automation_engine):
         """
         refuse_unseen(job_id, scope)
         try:
-            job = jobs.requeue(job_id)
+            job = jobs.requeue(job_id, actor=_auth.actor_of(user))
         except JobNotFound as exc:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
         except JobConflict as exc:
@@ -196,7 +196,7 @@ def create_router(automation_engine):
         refuse_unseen(job_id, scope)
         who = user.get("sub") or "anonymous"
         try:
-            job = jobs.cancel(job_id, cancelled_by=who)
+            job = jobs.cancel(job_id, cancelled_by=who, actor=_auth.actor_of(user))
         except JobNotFound as exc:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
         except JobConflict as exc:
@@ -212,7 +212,7 @@ def create_router(automation_engine):
     ):
         """Delete every job, or with `state` every job in that state, to clean up. Jobs inside batches go too. A
         caller who may see only their own jobs deletes only those."""
-        purged = JobPurge(deleted=jobs.purge(state, created_by=scope))
+        purged = JobPurge(deleted=jobs.purge(state, created_by=scope, actor=_auth.actor_of(user)))
         what = f"{state} jobs" if state else "all jobs"
         logger.info(
             f"Purged {what}{' started by the caller' if scope is not None else ''} ({purged.deleted}) "
@@ -232,7 +232,7 @@ def create_router(automation_engine):
         """
         refuse_unseen(job_id, scope)
         try:
-            jobs.delete(job_id)
+            jobs.delete(job_id, actor=_auth.actor_of(user))
         except JobNotFound as exc:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
         logger.info(f"Job {job_id} deleted by {user.get('sub') or 'anonymous'}")

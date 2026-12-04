@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING
 
 from acex.ai_ops import AIOpsManager
 from acex.api.api import Api
+from acex.audit import AuditLog
 from acex.automation_engine.integrations import Integrations
 from acex.compilers import ConfigCompiler
 from acex.credentials.credential_manager import CredentialManager
@@ -97,6 +98,7 @@ class AutomationEngine:
         self.plugin_manager = PluginManager()
         self.integrations = Integrations(self.plugin_manager)
         self.db = DatabaseManager(db_connection)
+        self.audit = AuditLog(self.db)
         self.cves = CveManager(self.db)
         self.config_compiler = ConfigCompiler(self.db)
         self.mgmt_con_manager = ManagementConnectionManager(self.db)

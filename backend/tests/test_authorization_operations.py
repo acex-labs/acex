@@ -53,6 +53,8 @@ PERSON_HOLDS = frozenset(
         "workflows.run",
         "workflows.runs.read",
         "workflows.runs.browse",
+        "audit.read",
+        "vulnerabilities.accept_risk",
     }
 )
 SERVICE_HOLDS = frozenset({"credentials.reveal", "workflows.runs.read", "workers.connect", "workers.report"})

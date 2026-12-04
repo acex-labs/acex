@@ -108,12 +108,20 @@ def read(engine, repo_id: int):
 
 #: Datetime columns that migrations after this one add. Their own migration creates them as
 #: `sa.DateTime(timezone=True)`, never as a plain `sa.DateTime()`, which is what made this migration necessary.
-LATER: set[tuple[str, str]] = {("topology_position", "updated_at")}
+LATER: set[tuple[str, str]] = {
+    ("topology_position", "updated_at"),
+    ("cve", "evaluated_at"),
+    ("cve_event", "at"),
+    ("cve_sync_state", "updated_at"),
+    ("audit_event", "at"),
+}
+#: Datetime columns that migrations after this one drop, with their table.
+DROPPED: set[tuple[str, str]] = {("sync_state", "last_sync")}
 
 
 def should_list_every_datetime_column_of_the_models():
     """The migration converts every datetime column there was. A column the models gain later is listed in LATER above,
-    which says that its own migration made it `timestamptz`."""
+    which says that its own migration made it `timestamptz`; one dropped later is listed in DROPPED."""
     from sqlalchemy import DateTime
     from sqlmodel import SQLModel
 
@@ -123,7 +131,7 @@ def should_list_every_datetime_column_of_the_models():
         for column in table.columns
         if isinstance(getattr(column.type, "impl", column.type), DateTime)
     }
-    assert in_models == set(MODULE._COLUMNS) | LATER
+    assert in_models == (set(MODULE._COLUMNS) - DROPPED) | LATER
 
 
 def should_name_only_listed_columns_as_written_in_utc_before():

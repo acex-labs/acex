@@ -1,0 +1,41 @@
+from datetime import UTC, datetime
+
+from sqlalchemy import Column, ForeignKey, Index, Integer
+from sqlmodel import Field, Relationship, SQLModel
+
+
+def utcnow():
+    return datetime.now(UTC)
+
+
+class AuditEvent(SQLModel, table=True):
+    """Who did what, and to what. Written with the action, never changed."""
+
+    __tablename__ = "audit_event"
+    __table_args__ = (Index("ix_audit_event_subject", "subject_type", "subject_id"),)
+
+    id: int | None = Field(default=None, primary_key=True)
+    at: datetime = Field(default_factory=utcnow, index=True)
+    actor: str = Field(index=True)
+    action: str = Field(index=True)
+    subject_type: str | None = None
+    subject_id: str | None = None
+    subject_label: str | None = None
+    summary: str
+
+    changes: list["AuditChange"] = Relationship(
+        sa_relationship_kwargs={"cascade": "all, delete-orphan", "lazy": "selectin"}
+    )
+
+
+class AuditChange(SQLModel, table=True):
+    """A field an audited action changed, with its value before and after as text."""
+
+    __tablename__ = "audit_change"
+
+    event_id: int = Field(
+        sa_column=Column(Integer, ForeignKey("audit_event.id", ondelete="CASCADE"), primary_key=True, nullable=False)
+    )
+    field: str = Field(primary_key=True)
+    old_value: str | None = None
+    new_value: str | None = None

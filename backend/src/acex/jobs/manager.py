@@ -4,6 +4,7 @@ from collections.abc import Callable, Collection, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 
+from acex.audit import AuditLog
 from acex.jobs.registry import JobType, JobTypeRegistry, UnknownJobType, registry
 from acex.messaging import JobProducer, MessagingNotConfigured
 from acex.models.job import Job
@@ -77,6 +78,7 @@ class JobManager:
         self.db = db_manager
         self.producer = producer
         self.job_types = job_types
+        self.audit = AuditLog(db_manager)
         #: Called with each job once it has finished: succeeded, failed, or failed to publish.
         self.on_finished: list[Callable[[JobResponse], None]] = []
 
@@ -100,6 +102,7 @@ class JobManager:
                 job.state = JobState.scheduled
                 job.run_at = run_at or datetime.now(UTC)
             session.add(job)
+            self.audit_started(session, job)
             session.commit()
             session.refresh(job)
             if job.state == JobState.scheduled:
@@ -136,7 +139,7 @@ class JobManager:
             data = request.model_dump(mode="json") if request is not None else None
             parent = Job(type=job_type, created_by=created_by, data=data, parent_id=parent_id)
             session.add(parent)
-            session.flush()
+            self.audit_started(session, parent)
             for child in children:
                 child.parent_id = parent.id
             session.add_all(children)
@@ -159,6 +162,7 @@ class JobManager:
             job = self._new_job(spec, data, created_by=created_by)
             job.state, job.started_at = JobState.running, datetime.now(UTC)
             session.add(job)
+            self.audit_started(session, job)
             session.commit()
             session.refresh(job)
             return self._response(session, job)
@@ -339,7 +343,7 @@ class JobManager:
             self._finished(response)
         return response
 
-    def requeue(self, job_id: int) -> JobResponse:
+    def requeue(self, job_id: int, *, actor: str | None = None) -> JobResponse:
         """Put the job on its queue again, under the same id.
 
         A failed or cancelled job is queued again, keeping its attempts. A
@@ -356,8 +360,9 @@ class JobManager:
                 raise JobNotFound(f"No job {job_id}.")
             if self._has_children(session, job.id):
                 raise JobConflict(self._response(session, job), "Requeue a batch's jobs one by one.")
+            resend = job.state == JobState.queued
             # Conditional, like a claim: of two requeues at once, only one resets the job.
-            session.execute(
+            requeued = session.execute(
                 update(Job)
                 .where(Job.id == job.id, Job.state.in_([JobState.failed, JobState.cancelled]))
                 .values(
@@ -370,6 +375,8 @@ class JobManager:
                     finished_at=None,
                 )
             )
+            if actor is not None and (requeued.rowcount or resend):
+                self.audit_job(session, actor, "job.requeued", job, "queued again")
             session.commit()
             session.refresh(job)
             if job.state != JobState.queued:
@@ -380,7 +387,7 @@ class JobManager:
         finally:
             session.close()
 
-    def cancel(self, job_id: int, *, cancelled_by: str) -> JobResponse:
+    def cancel(self, job_id: int, *, cancelled_by: str, actor: str | None = None) -> JobResponse:
         """Stop a queued or running job, or every such job under a parent however deep, and an orchestrated
         parent itself; the jobs stay as a record.
 
@@ -404,6 +411,8 @@ class JobManager:
                 )
                 .values(state=JobState.cancelled, cancelled_by=cancelled_by, finished_at=datetime.now(UTC))
             )
+            if cancelled.rowcount:
+                self.audit_job(session, actor or cancelled_by, "job.cancelled", job, "cancelled")
             session.commit()
             session.refresh(job)
             if not cancelled.rowcount:
@@ -413,7 +422,7 @@ class JobManager:
         finally:
             session.close()
 
-    def delete(self, job_id: int) -> None:
+    def delete(self, job_id: int, *, actor: str | None = None) -> None:
         """Delete a job in any state, with every job under it however deep.
 
         A message still on its queue, or a worker still running the job, gets
@@ -422,15 +431,20 @@ class JobManager:
         """
         session = next(self.db.get_session())
         try:
-            if session.get(Job, job_id) is None:
+            job = session.get(Job, job_id)
+            if job is None:
                 raise JobNotFound(f"No job {job_id}.")
+            if actor is not None:
+                self.audit_job(session, actor, "job.deleted", job, "deleted")
             # Every job explicitly: SQLite enforces no ON DELETE CASCADE by default.
             session.execute(delete(Job).where(Job.id.in_(self._subtree(session, job_id))))
             session.commit()
         finally:
             session.close()
 
-    def purge(self, state: JobState | None = None, *, created_by: Collection[str] | None = None) -> int:
+    def purge(
+        self, state: JobState | None = None, *, created_by: Collection[str] | None = None, actor: str | None = None
+    ) -> int:
         """Delete every job, or every job in `state`, and return how many were deleted. With `created_by`, only the
         jobs started by any of those names: a job and the jobs under it are started by the same one.
 
@@ -460,10 +474,33 @@ class JobManager:
                             select(Job.id).where(Job.id.in_(parents), ~has_children, Job.type.not_in(orchestrated))
                         ).all()
                     )
+            if actor is not None and deleted:
+                which = f"{state} jobs" if state else "jobs"
+                whose = " they started" if created_by is not None else ""
+                self.audit.record(session, actor, "jobs.purged", f"{actor} deleted {deleted} {which}{whose}")
             session.commit()
             return deleted
         finally:
             session.close()
+
+    # --- audit ----------------------------------------------------------
+    def audit_started(self, session, job: Job) -> None:
+        """A job started on its own, not under another: the one a person or the system asked for. Flushes the job
+        for its ID."""
+        session.flush()
+        if job.parent_id is None:
+            self.audit_job(session, job.created_by, "job.started", job, "started")
+
+    def audit_job(self, session, actor: str, action: str, job: Job, done: str) -> None:
+        self.audit.record(
+            session,
+            actor,
+            action,
+            f"{actor} {done} {job.type} #{job.id}",
+            subject_type="job",
+            subject_id=job.id,
+            subject_label=f"{job.type} #{job.id}",
+        )
 
     def _spec(self, job_type: str) -> JobType:
         spec = self.job_types.get(job_type)
