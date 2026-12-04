@@ -201,7 +201,7 @@ config_app.add_typer(config_diff_app, name="diff")
 def list_cmd(
     ctx: typer.Context,
     # Filters (match backend query params)
-    site: str | None = typer.Option(None, help="Filter by site (prefix match)"),
+    site: str | None = typer.Option(None, help="Filter by site (the whole site name)"),
     hostname: str | None = typer.Option(None, help="Filter by hostname (prefix match)"),
     logical_node_id: int | None = typer.Option(None, help="Filter by logical node ID"),
     asset_ref_id: int | None = typer.Option(None, help="Filter by asset ref ID"),
