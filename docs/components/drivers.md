@@ -10,6 +10,7 @@ A NED (Network Element Driver) is a Python package that knows one kind of device
 | Cisco IOS (classic) CLI | `acex-driver-cisco-ios-classic-cli` | Cisco IOS |
 | Juniper JunOS CLI | `acex-driver-juniper-junoscli` | Juniper JunOS |
 | Fortinet FortiOS CLI | `acex-driver-fortinet-fortios-cli` | Fortinet FortiOS |
+| Cisco Business CLI | `acex-driver-cisco-business-cli` | Cisco Business (Catalyst 1300, CBS250, CBS350) |
 
 ### The account a FortiGate is read with
 
@@ -18,6 +19,18 @@ The FortiOS driver reads with `get system status` and `show full-configuration` 
 - Give it an administrator that may run those two commands. Whether a profile with read access only is enough has not been tried on a real unit; the only unit it was checked on is a FortiGate-VM 7.6.8, as its administrator.
 - On a unit with VDOMs, use an administrator that sees all of them (a global one). The read then holds the global part and every VDOM. An account limited to one VDOM is refused with an error, since its read would be partial.
 - A read that is not whole is an error and is never stored: it must begin with the header comment (`#config-version=`), end with the closing line of the last block, hold no `--More--` and, with VDOMs, include `config global`.
+
+### Cisco Business switches
+
+The driver has been checked on a C1300-48T-4G with firmware 4.1.3.36. A CBS250 or CBS350, other firmware, a stack and the names of 10G ports have not been tried on a unit.
+
+- Turn on the SSH server (`ip ssh server`), which is off on a new switch, and give ACEX an account with privilege 15.
+- What the driver applies is not saved to the startup configuration, so it is gone after a reload until someone saves it. A change is not atomic: if the switch refuses a line, the lines before it stay.
+- A patch never changes or removes the address of one of the node's management connections. Nothing else on the way to the switch is protected: a changed or pruned route, uplink port or default gateway can cut ACEX off.
+- A patch never removes an interface, a user or the SSH server; they are listed as not rendered. With prune, that includes every port the configuration does not declare.
+- The switch's ports have no module in their names. Declare them with `module_index=0`, or they are listed as added in every diff.
+- A user's password declared in clear text is written on every apply. The switch refuses a password the user already has, and with it the rest of that line, so a change of privilege alone needs a new password.
+- Not understood yet: AAA with RADIUS or TACACS+, the enable password, SNMP communities with write access, SNMPv3 users and groups, the spanning tree mode and the message of the day.
 
 ## The pieces
 
