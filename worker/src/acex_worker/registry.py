@@ -5,7 +5,7 @@ class to handle the job event.
 
 from acex_devkit.models.actions import ACTIONS
 
-from acex_worker.handlers.cve_discovery import CveDiscoveryHandler
+from acex_worker.handlers.cve_sync import CveSyncHandler
 from acex_worker.handlers.execute import HandleAction, HandleExecute
 from acex_worker.handlers.patch import HandlePatchApply, HandlePatchRender
 from acex_worker.handlers.workflow import (
@@ -34,5 +34,5 @@ HANDLERS = {
     "acex.operations.workflow.compute": HandleWorkflowCompute,
     "acex.operations.workflow.assert": HandleWorkflowAssert,
     "acex.operations.workflow.condition": HandleWorkflowCondition,
-    "acex.cve.discover": CveDiscoveryHandler,
+    "acex.cve.sync": CveSyncHandler,
 }

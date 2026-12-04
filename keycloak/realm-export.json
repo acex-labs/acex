@@ -23,7 +23,9 @@
               "workflows.edit",
               "workflows.run",
               "workflows.runs.read",
-              "workflows.runs.browse"
+              "workflows.runs.browse",
+              "audit.read",
+              "vulnerabilities.accept_risk"
             ]
           }
         }
@@ -97,6 +99,14 @@
         {
           "name": "workers.report",
           "description": "Allows to report the state and the result of a job."
+        },
+        {
+          "name": "audit.read",
+          "description": "Allows to read the audit log: who did what, and when."
+        },
+        {
+          "name": "vulnerabilities.accept_risk",
+          "description": "Allows to accept the risk of a vulnerability, or grant it an exception until a review date."
         }
       ]
     }

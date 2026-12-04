@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterator
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 import pytest
 import respx
@@ -25,7 +25,16 @@ from acex_devkit.models.collection_agent import (
     CollectionAgentAck,
     CollectionAgentResponse,
 )
-from acex_devkit.models.cve import CveApiKeyUpdate, CveCreate, CveDiscoverData, CveResponse
+from acex_devkit.models.cve import (
+    CveApiKeyUpdate,
+    CveCreate,
+    CveEventResponse,
+    CveListItem,
+    CveResponse,
+    CveStateUpdate,
+    CveSyncData,
+    CveTargetSynced,
+)
 from httpx import Response
 from pydantic import BaseModel
 
@@ -97,138 +106,102 @@ def test_action_with_path_substitution(rest):
     assert result.targets == []
 
 
+LIST_ITEM = {
+    "id": 3,
+    "cve_id": "CVE-2026-1234",
+    "applicability": "affected",
+    "affected_assets": 2,
+    "state": {"status": "new"},
+}
+
+
 @respx.mock
-def test_cve_discovery_and_bulk_create_actions(rest):
-    discover = respx.post("http://test/api/v1/cves/discover").mock(
+def test_cve_sync_and_bulk_create_actions(rest):
+    sync = respx.post("http://test/api/v1/cves/sync").mock(
         return_value=Response(
             202,
             json={
                 "id": 18,
-                "type": "acex.cve.discover",
-                "data": {"vendor": "Cisco", "start": None, "end": None},
+                "type": "acex.cve.sync",
+                "data": {"targets": None},
                 "state": "queued",
                 "created_by": "alice",
                 "created_at": "2026-01-01T00:00:00Z",
             },
         )
     )
-    bulk_create = respx.post("http://test/api/v1/cves/bulk").mock(
+    bulk_create = respx.post("http://test/api/v1/cves/bulk").mock(return_value=Response(200, json=[LIST_ITEM]))
+    cves = Cves(rest)
+
+    published = datetime(2026, 1, 1, tzinfo=UTC)
+    last_modified = datetime(2026, 1, 2, tzinfo=UTC)
+    job = cves.sync(payload=CveSyncData(targets=["cpe:2.3:o:cisco:ios_xe"]))
+    synced = respx.put("http://test/api/v1/cves/targets/synced").mock(return_value=Response(204))
+    cves.target_synced(payload=CveTargetSynced(cpe="cpe:2.3:o:cisco:ios_xe", synced_at=last_modified))
+    created = cves.bulk_create(
+        payload=[CveCreate(cve_id="CVE-2026-1234", published=published, last_modified=last_modified)]
+    )
+
+    assert json.loads(sync.calls.last.request.content) == {"targets": ["cpe:2.3:o:cisco:ios_xe"]}
+    assert job.type == "acex.cve.sync"
+    assert json.loads(synced.calls.last.request.content) == {
+        "cpe": "cpe:2.3:o:cisco:ios_xe",
+        "synced_at": "2026-01-02T00:00:00+00:00",
+    }
+    sent = json.loads(bulk_create.calls.last.request.content)[0]
+    assert (sent["published"], sent["last_modified"]) == ("2026-01-01T00:00:00+00:00", "2026-01-02T00:00:00+00:00")
+    assert isinstance(created[0], CveListItem)
+    assert created[0].affected_assets == 2
+
+
+@respx.mock
+def test_cve_query_returns_a_paginated_result(rest):
+    route = respx.get("http://test/api/v1/cves").mock(
+        return_value=Response(200, json={"items": [LIST_ITEM], "total": 7, "limit": 1, "offset": 2})
+    )
+
+    result = Cves(rest).query(limit=1, offset=2, applicability="affected")
+
+    assert dict(route.calls.last.request.url.params) == {"applicability": "affected", "limit": "1", "offset": "2"}
+    assert isinstance(result.items[0], CveListItem)
+    assert (result.total, result.limit, result.offset) == (7, 1, 2)
+
+
+@respx.mock
+def test_cve_state_targets_and_events_actions(rest):
+    response = {**LIST_ITEM, "created_at": "2026-01-01T00:00:00Z", "state": {"status": "acknowledged"}}
+    state = respx.put("http://test/api/v1/cves/3/state").mock(return_value=Response(200, json=response))
+    respx.get("http://test/api/v1/cves/targets").mock(
+        return_value=Response(200, json=[{"cpe": "cpe:2.3:o:cisco:ios_xe", "vendor": "cisco", "os": "cisco_iosxe"}])
+    )
+    respx.get("http://test/api/v1/cves/3/events").mock(
         return_value=Response(
             200,
             json=[
                 {
-                    "id": 3,
-                    "cve_id": "CVE-2026-1234",
-                    "raw": {"id": "CVE-2026-1234"},
-                    "published": None,
-                    "last_modified": None,
-                    "description": None,
-                    "cvss_score": None,
-                    "created_at": "2026-01-01T00:00:00Z",
-                    "updated_at": None,
+                    "id": 1,
+                    "source": "audit",
+                    "at": "2026-01-01T00:00:00Z",
+                    "actor": "alice",
+                    "kind": "cve.state.set",
+                    "message": "set",
                 }
             ],
         )
     )
     cves = Cves(rest)
 
-    published = datetime(2026, 1, 1, tzinfo=UTC)
-    last_modified = datetime(2026, 1, 2, tzinfo=UTC)
-    job = cves.discover(payload=CveDiscoverData(vendor="Cisco", start=published, end=last_modified))
-    created = cves.bulk_create(
-        payload=[
-            CveCreate(
-                cve_id="CVE-2026-1234",
-                published=published,
-                last_modified=last_modified,
-                raw={"id": "CVE-2026-1234"},
-            )
-        ]
-    )
+    update = CveStateUpdate(status="acknowledged", assessment="exception", review_by=date(2027, 1, 1))
+    updated = cves.set_state(cve_id=3, payload=update)
 
-    assert discover.called
-    assert json.loads(discover.calls.last.request.content) == {
-        "vendor": "Cisco",
-        "start": "2026-01-01T00:00:00+00:00",
-        "end": "2026-01-02T00:00:00+00:00",
+    assert json.loads(state.calls.last.request.content) == {
+        "status": "acknowledged",
+        "assessment": "exception",
+        "review_by": "2027-01-01",
     }
-    assert job.type == "acex.cve.discover"
-    assert bulk_create.called
-    assert json.loads(bulk_create.calls.last.request.content) == [
-        {
-            "cve_id": "CVE-2026-1234",
-            "published": "2026-01-01T00:00:00+00:00",
-            "last_modified": "2026-01-02T00:00:00+00:00",
-            "raw": {"id": "CVE-2026-1234"},
-        }
-    ]
-    assert len(created) == 1
-    assert isinstance(created[0], CveResponse)
-    assert created[0].cve_id == "CVE-2026-1234"
-
-
-@respx.mock
-def test_cve_query_returns_a_paginated_result(rest):
-    route = respx.get("http://test/api/v1/cves").mock(
-        return_value=Response(
-            200,
-            json={
-                "items": [
-                    {
-                        "id": 3,
-                        "cve_id": "CVE-2026-1234",
-                        "raw": {"id": "CVE-2026-1234"},
-                        "created_at": "2026-01-01T00:00:00Z",
-                    }
-                ],
-                "total": 7,
-                "limit": 1,
-                "offset": 2,
-            },
-        )
-    )
-
-    page = Cves(rest).query(limit=1, offset=2)
-
-    assert dict(route.calls.last.request.url.params) == {"limit": "1", "offset": "2"}
-    assert (page.total, page.limit, page.offset) == (7, 1, 2)
-    assert isinstance(page.items[0], CveResponse)
-
-
-@respx.mock
-@pytest.mark.parametrize("method", ["create", "update", "bulk_create"])
-def test_cve_mutations_serialize_datetime_fields(rest, method):
-    published = datetime(2026, 1, 1, tzinfo=UTC)
-    payload = CveCreate(
-        cve_id="CVE-2026-1234",
-        published=published,
-        last_modified=published,
-        raw={"id": "CVE-2026-1234"},
-    )
-    body = {
-        "cve_id": "CVE-2026-1234",
-        "published": "2026-01-01T00:00:00+00:00",
-        "last_modified": "2026-01-01T00:00:00+00:00",
-        "raw": {"id": "CVE-2026-1234"},
-    }
-    response = {**body, "id": 3, "created_at": "2026-01-01T00:00:00Z"}
-    cves = Cves(rest)
-    if method == "bulk_create":
-        route = respx.post("http://test/api/v1/cves/bulk").mock(return_value=Response(200, json=[response]))
-        result = cves.bulk_create(payload=[payload])[0]
-        expected_body = [body]
-    elif method == "update":
-        route = respx.patch("http://test/api/v1/cves/3").mock(return_value=Response(200, json=response))
-        result = cves.update(cve_id=3, payload=payload)
-        expected_body = body
-    else:
-        route = respx.post("http://test/api/v1/cves").mock(return_value=Response(200, json=response))
-        result = cves.create(payload=payload)
-        expected_body = body
-
-    assert json.loads(route.calls.last.request.content) == expected_body
-    assert result.published == published
-    assert result.last_modified == published
+    assert isinstance(updated, CveResponse)
+    assert [t.cpe for t in cves.targets()] == ["cpe:2.3:o:cisco:ios_xe"]
+    assert isinstance(cves.events(cve_id=3)[0], CveEventResponse)
 
 
 @respx.mock

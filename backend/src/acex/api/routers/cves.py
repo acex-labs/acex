@@ -1,16 +1,33 @@
+from typing import Literal
+
 from acex.api import auth as _auth
 from acex.constants import BASE_URL
 from acex.cve.cve_manager import CveManager
 from acex.jobs import JobPublishError
 from acex.messaging import MessagingNotConfigured
 from acex_devkit.models.credential import CredentialCreate, CredentialResponse, CredentialUpdate
-from acex_devkit.models.cve import CveApiKeyUpdate, CveCreate, CveDiscoverData, CveResponse, CveUpdate
-from acex_devkit.models.job import JobResponse
-from acex_devkit.models.pagination import PaginatedResponse
+from acex_devkit.models.cve import (
+    CveApiKeyUpdate,
+    CveApplicability,
+    CveAssessment,
+    CveCreate,
+    CveEventResponse,
+    CveList,
+    CveListItem,
+    CveResponse,
+    CveStateUpdate,
+    CveStatus,
+    CveSyncData,
+    CveTarget,
+    CveTargetSynced,
+)
+from acex_devkit.models.job import JobResponse, JobState
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy.exc import IntegrityError
 
 _NVD_CREDENTIAL_NAME = "acex.cve.nvd"
+#: Decisions to live with a vulnerability, which need the permission to accept risk.
+_ACCEPTING = (CveAssessment.risk_accepted, CveAssessment.exception)
 
 
 def create_router(automation_engine):
@@ -70,25 +87,70 @@ def create_router(automation_engine):
             automation_engine.credential_manager.delete(credential.id)
         return Response(status_code=status.HTTP_204_NO_CONTENT, headers={"Cache-Control": "no-store"})
 
-    @router.post("/discover", response_model=JobResponse, status_code=status.HTTP_202_ACCEPTED)
-    def discover(
-        payload: CveDiscoverData,
+    @router.post("/sync", response_model=JobResponse, status_code=status.HTTP_202_ACCEPTED)
+    def sync(
+        response: Response,
+        payload: CveSyncData | None = None,
         user: dict = Depends(_auth.get_current_user),  # noqa: B008
     ):
+        """Bring the CVEs up to date with NVD: the products given, or every one the inventory runs. While a sync is
+        waiting or running, that sync is answered (200) instead of starting another."""
+        jobs = automation_engine.jobs
+        for state in (JobState.running, JobState.queued, JobState.scheduled):
+            active = jobs.list_jobs(type="acex.cve.sync", state=state, limit=1).items
+            if active:
+                response.status_code = status.HTTP_200_OK
+                return jobs.get(active[0].id)
         try:
-            return automation_engine.jobs.enqueue(
-                "acex.cve.discover",
-                payload,
-                created_by=user.get("preferred_username") or user.get("sub") or "anonymous",
-            )
+            return jobs.enqueue("acex.cve.sync", payload or CveSyncData(), created_by=_auth.actor_of(user))
         except MessagingNotConfigured as exc:
             raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
         except JobPublishError as exc:
             raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
 
-    @router.post("/bulk", response_model=list[CveResponse])
+    @router.get("/targets", response_model=list[CveTarget])
+    def targets():
+        """The platform products of the inventory, which a sync fetches CVEs for when given none, each with when it
+        was last synced."""
+        return cves.targets()
+
+    @router.put("/targets/synced", status_code=status.HTTP_204_NO_CONTENT)
+    def target_synced(payload: CveTargetSynced) -> Response:
+        """A sync reports a product brought up to date."""
+        cves.target_synced(payload)
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+    @router.post("/bulk", response_model=list[CveListItem])
     def bulk_create(payload: list[CveCreate]):
         return cves.bulk_create(payload)
+
+    @router.get("", response_model=CveList)
+    def query(
+        applicability: list[CveApplicability] | None = Query(default=None),  # noqa: B008
+        status: list[CveStatus] | None = Query(default=None),  # noqa: B008
+        assessment: list[CveAssessment] | None = Query(default=None),  # noqa: B008
+        resolved: bool | None = None,
+        kev: bool | None = None,
+        q: str | None = None,
+        sort: str = "applicability",
+        order: Literal["asc", "desc"] = "asc",
+        limit: int = Query(default=100, ge=1, le=1000),
+        offset: int = Query(default=0, ge=0),
+    ):
+        """CVEs filtered, searched and sorted, a page of them. `applicability`, `status` and `assessment` may be
+        given more than once. Without a `sort` the affected come first, the most severe first."""
+        return cves.query(
+            applicability=applicability,
+            status=status,
+            assessment=assessment,
+            resolved=resolved,
+            kev=kev,
+            q=q,
+            sort=sort,
+            order=order,
+            limit=limit,
+            offset=offset,
+        )
 
     @router.get("/{cve_id}", response_model=CveResponse)
     def get(cve_id: int):
@@ -97,31 +159,31 @@ def create_router(automation_engine):
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"No CVE {cve_id}")
         return cve
 
-    @router.get("", response_model=PaginatedResponse[CveResponse])
-    def query(limit: int = Query(default=100, ge=1, le=1000), offset: int = Query(default=0, ge=0)):
-        return cves.query(limit=limit, offset=offset)
-
-    @router.post("", response_model=CveResponse, status_code=status.HTTP_201_CREATED)
-    def create(payload: CveCreate):
-        try:
-            return cves.create(payload)
-        except IntegrityError as exc:
+    @router.put("/{cve_id}/state", response_model=CveResponse)
+    def set_state(
+        cve_id: int,
+        payload: CveStateUpdate,
+        user: dict = Depends(_auth.get_current_user),  # noqa: B008
+        may_accept: bool = Depends(_auth.holds_permission("vulnerabilities.accept_risk")),  # noqa: B008
+    ):
+        """Set what was decided about the CVE; the change is written to the audit log. Accepting the risk, or granting
+        an exception, needs the permission `vulnerabilities.accept_risk`."""
+        if payload.assessment in _ACCEPTING and not may_accept:
             raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail=f"CVE {payload.cve_id} already exists",
-            ) from exc
-
-    @router.patch("/{cve_id}", response_model=CveResponse)
-    def update(cve_id: int, payload: CveUpdate):
-        try:
-            cve = cves.update(cve_id, payload)
-        except IntegrityError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail=f"CVE {cve_id} already exists",
-            ) from exc
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Assessing a CVE as {payload.assessment} needs the permission vulnerabilities.accept_risk",
+            )
+        cve = cves.set_state(cve_id, payload, _auth.actor_of(user))
         if cve is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"No CVE {cve_id}")
         return cve
+
+    @router.get("/{cve_id}/events", response_model=list[CveEventResponse])
+    def events(cve_id: int):
+        """The CVE's history, the latest first."""
+        found = cves.events(cve_id)
+        if found is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"No CVE {cve_id}")
+        return found
 
     return router
