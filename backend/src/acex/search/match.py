@@ -1,4 +1,4 @@
-from sqlalchemy import String, cast, or_
+from sqlalchemy import String, cast, func, or_
 
 # A Postgres integer holds at most ten digits and the largest nine-digit number always fits. A longer
 # number is not an id, and comparing it to an id column would be refused by the database.
@@ -27,3 +27,23 @@ def quick_match(text: str, columns, id_column=None):
     if by_id is not None:
         conditions.append(by_id)
     return or_(*conditions)
+
+
+def as_list(value) -> list:
+    """The values a filter was given: none, one, or several. A blank value is no value, as it was for a single one.
+
+    A list filter arrives from the API as a list. Code that calls a service directly may still pass the one value
+    the filter took before it accepted several, and that keeps working.
+    """
+    values = list(value) if isinstance(value, (list, tuple, set)) else [value]
+    return [v for v in values if v is not None and v != ""]
+
+
+def exact_any(column, values):
+    """The condition that the column holds any of the values, as a whole value and ignoring case.
+
+    This is the filter for a name picked from a list of names: `hq` is not also `hq-2`, which a contains match
+    would make it. Both sides are lowered by the database, so the same text matches on every database, whatever
+    it does with non-ASCII letters. The column is cast to text, so an enum column (an asset's vendor) works too.
+    """
+    return func.lower(cast(column, String)).in_([func.lower(str(value)) for value in values])
