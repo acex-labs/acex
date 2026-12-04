@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "component": "acex-driver-cisco-business-cli",
+  "name": "Cisco Business CLI driver",
+  "releases": [],
+  "coming": [],
+  "highlights": []
+}
