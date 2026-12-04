@@ -125,6 +125,8 @@ A token that holds none of them can still read and write the inventory, so treat
 | `workflows.runs.browse` | list workflow runs and read what the nodes answered in a step |
 | `workers.connect` | receive the login to the message broker |
 | `workers.report` | report the state and the result of a job |
+| `audit.read` | read the audit log: who did what, and when |
+| `vulnerabilities.accept_risk` | accept the risk of a vulnerability, or grant it an exception until a review date |
 <!-- permissions:end -->
 
 A guarded route asks for one of them, and its description in the API reference names it. A token holds a permission when
@@ -140,13 +142,18 @@ nothing changes while `ACEX_AUTHZ_OPERATIONS_MODE` is `off`, `log` writes a line
 name does not, so add `operations.jobs.all` to the roles whose people should keep seeing everyone's jobs before you
 enforce. The runs under Operations and Workflows have permissions of their own, which this does not change.
 
+`audit.read` lets a person read the audit log under Activity, which records who started, queued again, cancelled and
+deleted jobs, and who decided what about a vulnerability. `vulnerabilities.accept_risk` lets a person assess a
+vulnerability as an accepted risk, or grant it an exception until a review date; anyone may mark one seen, or
+acknowledge it for remediation or as not applicable. Both follow `ACEX_AUTHZ_MODE`.
+
 What the parts of ACEX call, and so what their accounts need once the checks are on:
 
 | Part | Needs |
 |---|---|
 | The collection agent | `credentials.reveal` |
 | The worker | `credentials.reveal`, `workers.connect`, `workers.report` and `workflows.runs.read` |
-| The web interface | `credentials.reveal` when someone reveals a login, and the permissions that begin with `operations.` and `workflows.` for what someone orders and reads under Operations |
+| The web interface | `credentials.reveal` when someone reveals a login, the permissions that begin with `operations.` and `workflows.` for what someone orders and reads under Operations, `audit.read` for the audit log and `vulnerabilities.accept_risk` to accept the risk of a vulnerability |
 
 The telemetry agent and the Grafana sync need none. A person does not need `workers.connect` and `workers.report`, and a
 worker needs nothing that orders commands.

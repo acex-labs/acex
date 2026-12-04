@@ -2,7 +2,17 @@
 
 from __future__ import annotations
 
-from acex_devkit.models.cve import CveApiKeyUpdate, CveCreate, CveDiscoverData, CveResponse
+from acex_devkit.models.cve import (
+    CveApiKeyUpdate,
+    CveCreate,
+    CveEventResponse,
+    CveListItem,
+    CveResponse,
+    CveStateUpdate,
+    CveSyncData,
+    CveTarget,
+    CveTargetSynced,
+)
 from acex_devkit.models.job import JobResponse
 
 from acex_client.http import RestClient
@@ -31,27 +41,37 @@ class Cves(Resource, ListMixin, ActionMixin):
     """CVE resources — `/cves`."""
 
     path = "/cves"
-    list_model = CveResponse
+    list_model = CveListItem
 
     def __init__(self, rest: RestClient):
         super().__init__(rest)
         self.api_key = CveApiKey(rest)
 
-    @action("POST", "discover")
-    def discover(self, payload: CveDiscoverData) -> JobResponse:
-        """Queue a CVE discovery job."""
+    @action("POST", "sync")
+    def sync(self, payload: CveSyncData) -> JobResponse:
+        """Bring the CVEs up to date with NVD, or get the sync already under way. Without targets it syncs every
+        CPE product the inventory runs."""
+
+    @action("PUT", "targets/synced")
+    def target_synced(self, payload: CveTargetSynced) -> None:
+        """Report a product's CVEs brought up to date with NVD."""
+
+    @action("GET", "targets")
+    def targets(self) -> list[CveTarget]:
+        """The CPE products of the inventory, each with when it was last synced."""
 
     @action("GET", "{cve_id}")
-    def get(self, cve_id: int) -> CveResponse: ...
-
-    @action("POST", "")
-    def create(self, payload: CveCreate) -> CveResponse:
-        """Create a CVE from NVD data."""
+    def get(self, cve_id: int) -> CveResponse:
+        """A CVE in full, with the assets whose platform it names."""
 
     @action("POST", "bulk")
-    def bulk_create(self, payload: list[CveCreate]) -> list[CveResponse]:
+    def bulk_create(self, payload: list[CveCreate]) -> list[CveListItem]:
         """Create or refresh CVEs in one request."""
 
-    @action("PATCH", "{cve_id}")
-    def update(self, cve_id: int, payload: CveCreate) -> CveResponse:
-        """Update a CVE's NVD data."""
+    @action("PUT", "{cve_id}/state")
+    def set_state(self, cve_id: int, payload: CveStateUpdate) -> CveResponse:
+        """Set what was decided about a CVE."""
+
+    @action("GET", "{cve_id}/events")
+    def events(self, cve_id: int) -> list[CveEventResponse]:
+        """A CVE's history, the latest first."""

@@ -36,9 +36,17 @@ queues that carry the job types it has code for.
 | `ACEX_BROKER_TLS_CA_FILE` | CA bundle that the broker's certificate is checked against, when the API says to use TLS. Default: the system's trusted roots. |
 | `ACEX_BROKER_TLS_CERT_FILE`, `ACEX_BROKER_TLS_KEY_FILE` | Client certificate and key to present to the broker, for a broker or gateway that requires one. Set both or neither. They are read at every reconnect, so a renewed certificate is used without a restart. |
 
+## CVE sync
+
+A sync job (`acex.cve.sync`) brings the CVEs of CPE products, e.g. `cpe:2.3:o:cisco:ios_xe`, up to date with NVD.
+Without `targets` it asks the backend (`GET /api/v1/cves/targets`) for the OS products the inventory's nodes run. A
+product never synced is fetched whole; after that, only what NVD changed since its last sync. Each product is
+reported synced (`PUT /api/v1/cves/targets/synced`) when it is done, so a job that stops halfway starts over on that
+product only. The backend works out which CVEs affect which assets.
+
 ## NVD API key
 
-The worker fetches the optional NVD key from the backend once per discovery job.
+The worker fetches the optional NVD key from the backend once per sync job.
 Without a key, it uses NVD's lower request rate. The worker does not read
 `NVD_API_KEY` from its environment.
 

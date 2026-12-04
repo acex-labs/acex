@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 
 import requests
 from acex_client import Acex
-from acex_devkit.models.cve import CveCreate, CveDiscoverData, CveDiscoverResult
+from acex_devkit.models.cve import CveCreate, CveSyncData, CveSyncResult, CveTargetSynced
 from acex_devkit.models.job import JobResponse
 
 from acex_worker.handlers.base_handler import Handler
@@ -19,8 +19,8 @@ ENDPOINTS = {
 }
 
 MAX_WINDOW = timedelta(days=119)  # NVD rejects date ranges longer than 120 days
+OVERLAP = timedelta(hours=1)  # fetched again on each sync, for changes NVD indexes late
 RETRY_STATUS = (429, 500, 502, 503, 504)  # HTTP status codes that trigger a retry
-PARTS = ("o", "a", "h")  # OS, applications, hardware
 log = logging.getLogger("acex_worker")
 
 
@@ -38,39 +38,60 @@ def iso(dt):
     return as_utc(dt).strftime("%Y-%m-%dT%H:%M:%S.000+00:00")
 
 
-def nvd_item_to_cve(item: dict) -> CveCreate:
-    cve = item["cve"]
-    # Extract the English description only
-    description = next(
-        (entry["value"] for entry in cve.get("descriptions", []) if entry["lang"] == "en"),
-        None,
-    )
-    score = None
-    base_severity = None
-    for key in ("cvssMetricV40", "cvssMetricV31", "cvssMetricV30", "cvssMetricV2"):
-        metrics = cve.get("metrics", {}).get(key)
-        if metrics:
-            metric = metrics[0]
-            cvss_data = metric["cvssData"]
-            score = cvss_data["baseScore"]
-            base_severity = cvss_data.get("baseSeverity") or metric.get("baseSeverity")
-            break
+class NvdCve:
+    """What ACEX keeps of one NVD CVE record."""
 
-    def parse_date(value: str) -> datetime:
-        return as_utc(datetime.fromisoformat(value))
+    #: Newest CVSS first; within a version the primary (NVD's own) score before a secondary one.
+    METRICS = ("cvssMetricV40", "cvssMetricV31", "cvssMetricV30", "cvssMetricV2")
 
-    return CveCreate(
-        cve_id=cve["id"],
-        published=parse_date(cve["published"]),
-        last_modified=parse_date(cve["lastModified"]),
-        description=description,
-        cvss_score=score,
-        base_severity=base_severity,
-        raw=cve,
-    )
+    def __init__(self, item: dict):
+        self.cve = item["cve"]
+
+    def to_create(self) -> CveCreate:
+        cve = self.cve
+        metric = self.metric()
+        cvss = metric.get("cvssData", {})
+        return CveCreate(
+            cve_id=cve["id"],
+            published=self.moment(cve.get("published")),
+            last_modified=self.moment(cve.get("lastModified")),
+            vuln_status=cve.get("vulnStatus"),
+            description=self.english(cve.get("descriptions", [])),
+            cvss_version=cvss.get("version"),
+            cvss_score=cvss.get("baseScore"),
+            base_severity=cvss.get("baseSeverity") or metric.get("baseSeverity"),
+            cvss_vector=cvss.get("vectorString"),
+            cwes=[
+                d["value"] for w in cve.get("weaknesses", []) for d in w.get("description", []) if d.get("lang") == "en"
+            ],
+            references=[{"url": r["url"], "tags": r.get("tags", [])} for r in cve.get("references", [])],
+            kev_added=cve.get("cisaExploitAdd"),
+            kev_due=cve.get("cisaActionDue"),
+            kev_action=cve.get("cisaRequiredAction"),
+            configurations=cve.get("configurations", []),
+        )
+
+    def metric(self) -> dict:
+        for key in self.METRICS:
+            metrics = self.cve.get("metrics", {}).get(key)
+            if metrics:
+                return next((m for m in metrics if m.get("type") == "Primary"), metrics[0])
+        return {}
+
+    @staticmethod
+    def english(descriptions: list[dict]) -> str | None:
+        return next((d["value"] for d in descriptions if d.get("lang") == "en"), None)
+
+    @staticmethod
+    def moment(value: str | None) -> datetime | None:
+        return as_utc(datetime.fromisoformat(value)) if value else None
 
 
-class CveDiscoveryHandler(Handler):
+class CveSyncHandler(Handler):
+    """Bring the CVEs of CPE products up to date with NVD: a product never synced whole, after that what NVD changed
+    since the last sync. Each product is reported synced when it is done, so a job that stops halfway loses only
+    the product it was on."""
+
     def _request(self, link: str, query: dict, api_key: str | None, attempts: int = 5) -> dict:
         """GET one NVD page, retrying on stalls and 429/5xx with exponential backoff."""
         headers = {"apiKey": api_key} if api_key else {}
@@ -122,41 +143,39 @@ class CveDiscoveryHandler(Handler):
             else:
                 time.sleep(0.6)  # NVD limit with a key: 50 requests per 30s
 
-    def handle(self, client: Acex, job: JobResponse) -> CveDiscoverResult:
-        """Fetch a vendor's CVEs from NVD and batch-store each page in ACE-X."""
-        data = CveDiscoverData.model_validate(job.data)
-        end = as_utc(data.end) if data.end else utcnow()
-        start = as_utc(data.start) if data.start else end - MAX_WINDOW
-        if start > end:
-            log.error("CVE discovery start must be before or equal to end")
-            raise ValueError("CVE discovery start must be before or equal to end")
-
+    def handle(self, client: Acex, job: JobResponse) -> CveSyncResult:
+        """Sync the products given, or every one the inventory runs."""
+        data = CveSyncData.model_validate(job.data)
         api_key = client.cves.api_key.get()
-        vendor = data.vendor  # or "Cisco"
-        if vendor is None:
-            log.error("Vendor must be specified")
-            raise ValueError("Vendor must be specified")
-        discovered_cves: set[str] = set()
-        window_start = start
-        for part in PARTS:
-            window_start = start
-            while window_start < end:
-                window_end = min(window_start + MAX_WINDOW, end)
-                log.info(f"{vendor}:{part}: {iso(window_start)} -> {iso(window_end)}")
-                params = {
-                    "virtualMatchString": f"cpe:2.3:{part}:{vendor}",
-                    "pubStartDate": iso(window_start),
-                    "pubEndDate": iso(window_end),
-                }
-                for page in self._pages("cve", params, api_key):
-                    cves = [nvd_item_to_cve(item) for item in page]
-                    client.cves.bulk_create(payload=cves)
-                    discovered_cves.update(cve.cve_id for cve in cves)
-                window_start = window_end
+        known = {target.cpe: target for target in client.cves.targets()}
+        targets = data.targets if data.targets is not None else list(known)
+        if not targets:
+            log.info("No CPE products to sync CVEs for: the inventory runs none NVD knows")
+        fetched = 0
+        for cpe in targets:
+            since = known[cpe].last_synced if cpe in known else None
+            until = utcnow()
+            fetched += self.sync(client, cpe, since, until, api_key)
+            client.cves.target_synced(payload=CveTargetSynced(cpe=cpe, synced_at=until))
+        return CveSyncResult(targets=targets, fetched=fetched)
 
-        return CveDiscoverResult(
-            vendor=vendor,
-            start=start,
-            end=end,
-            discovered_cves=sorted(discovered_cves),
-        )
+    def sync(self, client: Acex, cpe: str, since: datetime | None, until: datetime, api_key: str | None) -> int:
+        """Fetch one product's CVEs, all of them or those NVD changed since `since`, and store them page by page."""
+        windows = [{}] if since is None else self.windows(as_utc(since) - OVERLAP, until)
+        log.info(f"{cpe}: {'every CVE' if since is None else f'changes since {iso(since)}'}")
+        fetched = 0
+        for window in windows:
+            for page in self._pages("cve", {"virtualMatchString": cpe, **window}, api_key):
+                client.cves.bulk_create(payload=[NvdCve(item).to_create() for item in page])
+                fetched += len(page)
+        return fetched
+
+    @staticmethod
+    def windows(start: datetime, end: datetime) -> list[dict]:
+        """NVD's last-modified ranges from `start` to `end`, none longer than NVD accepts."""
+        windows = []
+        while start < end:
+            stop = min(start + MAX_WINDOW, end)
+            windows.append({"lastModStartDate": iso(start), "lastModEndDate": iso(stop)})
+            start = stop
+        return windows

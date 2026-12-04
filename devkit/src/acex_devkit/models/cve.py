@@ -1,11 +1,45 @@
-from datetime import UTC, datetime
-from typing import Annotated
+"""CVEs: what NVD says about a vulnerability, whether the inventory is affected, and how it is being handled.
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_serializer
+Three things are kept apart. The NVD data is refreshed on every scan. Applicability is worked out by ACEX against the
+inventory, and changes by itself when a device is upgraded or added. The state is what people decided, and only
+people change it, except that a decision is reopened when it no longer covers what is affected or its review date
+has passed.
+"""
+
+from datetime import date, datetime
+from enum import StrEnum
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_serializer, model_validator
+
+from acex_devkit.models.base import PersistedResponse
+from acex_devkit.models.cpe import CpeConfiguration
+from acex_devkit.models.pagination import PaginatedResponse
 
 
-def utcnow():
-    return datetime.now(UTC)
+class CveApplicability(StrEnum):
+    """Whether the inventory runs what the CVE describes, as ACEX works it out."""
+
+    affected = "affected"  # at least one asset matches a vulnerable configuration
+    unknown = "unknown"  # nothing matches for certain: an asset's version is not known, or NVD has not analysed it
+    not_applicable = "not_applicable"  # the CVE is for a platform in the inventory, but no asset's version or model
+
+
+class CveStatus(StrEnum):
+    """Where people are with the CVE."""
+
+    new = "new"
+    seen = "seen"
+    acknowledged = "acknowledged"
+
+
+class CveAssessment(StrEnum):
+    """What was decided when the CVE was acknowledged."""
+
+    remediate = "remediate"  # to be fixed; resolved once nothing is affected any more
+    not_applicable = "not_applicable"  # matches on paper but does not concern us, e.g. the feature is not used
+    risk_accepted = "risk_accepted"  # a lasting decision to live with it
+    exception = "exception"  # knowingly left as it is for a limited time; has a review date
 
 
 class CveApiKeyUpdate(BaseModel):
@@ -14,61 +48,187 @@ class CveApiKeyUpdate(BaseModel):
     api_key: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)] = Field(repr=False)
 
 
-class CveCreate(BaseModel):
-    """NVD data sent for ingestion; database IDs and timestamps are server-managed."""
+class CveReference(BaseModel):
+    url: str
+    tags: list[str] = Field(default_factory=list)
+
+
+class CveBase(BaseModel):
+    """What a scan keeps of an NVD record."""
 
     cve_id: str
     published: datetime | None = None
     last_modified: datetime | None = None
+    #: NVD's analysis status: Received, Awaiting Analysis, Analyzed, Modified, ...
+    vuln_status: str | None = None
     description: str | None = None
+    cvss_version: str | None = None
     cvss_score: float | None = None
     base_severity: str | None = None
-    raw: dict
+    cvss_vector: str | None = None
+    cwes: list[str] = Field(default_factory=list)
+    references: list[CveReference] = Field(default_factory=list)
+    #: Set when CISA lists the CVE as exploited in the wild (Known Exploited Vulnerabilities).
+    kev_added: date | None = None
+    kev_due: date | None = None
+    kev_action: str | None = None
+    #: The vulnerable configurations, which applicability is worked out from.
+    configurations: list[CpeConfiguration] = Field(default_factory=list)
 
-    @field_serializer("published", "last_modified")
-    def serialize_date(self, value: datetime | None) -> str | None:
+    @field_serializer("published", "last_modified", "kev_added", "kev_due")
+    def serialize_date(self, value: date | None) -> str | None:
         return value.isoformat() if value is not None else None
 
 
-class CveUpdate(BaseModel):
-    """Update fields for an existing CVE."""
+class CveCreate(CveBase):
+    """NVD data sent for ingestion; database IDs, applicability, state and timestamps are server-managed."""
 
+
+class CveStateUpdate(BaseModel):
+    """The whole state of a CVE as a person sets it. An assessment belongs to an acknowledgement, and an exception
+    always has a review date."""
+
+    status: CveStatus
+    assessment: CveAssessment | None = None
+    comment: str | None = None
+    review_by: date | None = None
+
+    @model_validator(mode="after")
+    def _consistent(self):
+        if self.status == CveStatus.acknowledged and self.assessment is None:
+            raise ValueError("an acknowledged CVE needs an assessment")
+        if self.status != CveStatus.acknowledged and (self.assessment is not None or self.review_by is not None):
+            raise ValueError("assessment and review_by are set when acknowledging")
+        if self.assessment == CveAssessment.exception and self.review_by is None:
+            raise ValueError("an exception needs a review_by date")
+        return self
+
+    @field_serializer("review_by")
+    def serialize_date(self, value: date | None) -> str | None:
+        return value.isoformat() if value is not None else None
+
+
+class CveStateResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    status: CveStatus = CveStatus.new
+    assessment: CveAssessment | None = None
+    comment: str | None = None
+    review_by: date | None = None
+    #: Assets affected when the assessment was made. More than this reopens it.
+    assessed_assets: int | None = None
+    updated_by: str | None = None
+    updated_at: datetime | None = None
+
+
+class CveListItem(PersistedResponse):
+    """A CVE as a list shows it."""
+
+    cve_id: str
+    published: datetime | None = None
+    last_modified: datetime | None = None
+    vuln_status: str | None = None
     description: str | None = None
     cvss_score: float | None = None
     base_severity: str | None = None
-    raw: dict | None = None
+    kev_added: date | None = None
+    applicability: CveApplicability
+    affected_assets: int = 0
+    state: CveStateResponse
+    #: Acknowledged for remediation and no longer affecting anything.
+    resolved: bool = False
 
 
-class CveResponse(CveCreate):
-    """The response model for a CVE, including its database ID and ingestion timestamps."""
+class CveAffectedAsset(BaseModel):
+    """An asset of a node, as the CVE's applicability sees it."""
 
-    model_config = ConfigDict(from_attributes=True)
+    asset_id: int
+    node_id: int
+    hostname: str | None = None
+    site: str | None = None
+    vendor: str
+    os: str
+    os_version: str | None = None
+    hardware_model: str
+    applicability: CveApplicability
 
-    id: int
+
+class CveResponse(PersistedResponse, CveBase):
+    """A CVE in full, with the assets it was matched against."""
+
+    applicability: CveApplicability
+    affected_assets: int = 0
+    evaluated_at: datetime | None = None
+    state: CveStateResponse
+    resolved: bool = False
+    #: Every asset whose platform the CVE names, affected or not.
+    assets: list[CveAffectedAsset] = Field(default_factory=list)
     created_at: datetime
     updated_at: datetime | None = None
 
 
-class CveDiscoverResult(BaseModel):
-    """The result of a CVE discovery job."""
+class CveList(PaginatedResponse[CveListItem]):
+    """A page of CVEs. `total` is of those matching every filter."""
+
+    #: CVEs per applicability among those matching every filter except applicability. Every value is present.
+    applicability_counts: dict[CveApplicability, int] = {}
+    #: CVEs per status among those matching every filter except status. Every value is present.
+    status_counts: dict[CveStatus, int] = {}
+
+
+class CveEventResponse(BaseModel):
+    """Something that happened to a CVE: a decision, from the audit log, or a change ACEX observed in NVD's data or
+    in what the CVE affects."""
+
+    id: int
+    source: Literal["audit", "observation"]
+    at: datetime
+    #: A user name, or "system" for what ACEX did by itself.
+    actor: str
+    #: The audit action ("cve.state.set") or the kind of observation ("nvd", "applicability").
+    kind: str
+    message: str
+    #: The fields it changed, each as [before, after] in text.
+    changes: dict[str, list[str | None]] = Field(default_factory=dict)
+
+
+class CveTarget(BaseModel):
+    """A platform product in the inventory that CVEs are fetched for, with what of it the inventory runs."""
+
+    cpe: str
+    vendor: str
+    os: str
+    os_versions: list[str] = Field(default_factory=list)
+    hardware_models: list[str] = Field(default_factory=list)
+    assets: int = 0
+    #: NVD's changes up to this moment are in; None until the product's CVEs have been fetched once.
+    last_synced: datetime | None = None
+
+
+class CveTargetSynced(BaseModel):
+    """A product's CVEs are fetched with NVD's changes up to `synced_at`: the next sync fetches what changed after."""
+
+    cpe: str
+    synced_at: datetime
+
+    @field_serializer("synced_at")
+    def serialize_date(self, value: datetime) -> str:
+        return value.isoformat()
+
+
+class CveSyncData(BaseModel):
+    """A CVE sync: the CPE products to bring up to date with NVD, every one the inventory runs when none are given.
+    A product never synced is fetched whole; after that, what NVD changed since."""
 
     model_config = ConfigDict(from_attributes=True)
 
-    vendor: str | None = None
-    start: datetime | None = None
-    end: datetime | None = None
-    discovered_cves: list[str] = Field(default_factory=list)
+    targets: list[str] | None = None
 
 
-class CveDiscoverData(BaseModel):
-    """The data required to initiate a CVE discovery job."""
+class CveSyncResult(BaseModel):
+    """The products a CVE sync brought up to date, and how many CVE records it fetched."""
 
     model_config = ConfigDict(from_attributes=True)
 
-    vendor: str | None = "Cisco"
-    start: datetime | None = None
-    end: datetime | None = None
-
-    @field_serializer("start", "end")
-    def serialize_date(self, value: datetime | None) -> str | None:
-        return value.isoformat() if value is not None else None
+    targets: list[str] = Field(default_factory=list)
+    fetched: int = 0
