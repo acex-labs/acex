@@ -56,7 +56,8 @@ acex/
 │   ├── cisco_ios_classic_cli/   # acex-driver-cisco-ios-classic-cli
 │   ├── juniper_junos_cli/   # acex-driver-juniper-junoscli
 │   ├── fortinet_fortios_cli/   # acex-driver-fortinet-fortios-cli
-│   └── cisco_business_cli/   # acex-driver-cisco-business-cli
+│   ├── cisco_business_cli/   # acex-driver-cisco-business-cli
+│   └── waystream_ibos_cli/   # acex-driver-waystream-ibos-cli
 ├── mock-device/         # SSH mock devices for the local stack
 ├── keycloak/            # realm for the local stack
 ├── scripts/             # dev-setup.sh, changelog.py, seed scripts

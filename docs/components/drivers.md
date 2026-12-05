@@ -11,6 +11,7 @@ A NED (Network Element Driver) is a Python package that knows one kind of device
 | Juniper JunOS CLI | `acex-driver-juniper-junoscli` | Juniper JunOS |
 | Fortinet FortiOS CLI | `acex-driver-fortinet-fortios-cli` | Fortinet FortiOS |
 | Cisco Business CLI | `acex-driver-cisco-business-cli` | Cisco Business (Catalyst 1300, CBS250, CBS350) |
+| Waystream iBOS CLI | `acex-driver-waystream-ibos-cli` | Waystream iBOS |
 
 ### The account a FortiGate is read with
 
@@ -31,6 +32,21 @@ The driver has been checked on a C1300-48T-4G with firmware 4.1.3.36. A CBS250 o
 - The switch's ports have no module in their names. Declare them with `module_index=0`, or they are listed as added in every diff.
 - A user's password declared in clear text is written on every apply. The switch refuses a password the user already has, and with it the rest of that line, so a change of privilege alone needs a new password.
 - Not understood yet: AAA with RADIUS or TACACS+, the enable password, SNMP communities with write access, SNMPv3 users and groups, the spanning tree mode and the message of the day.
+
+### Waystream switches
+
+The driver has been checked on an ASR7348-AC with iBOS 7.7.21-ED-R. Other models and releases have not been tried, and switches that name their ports `gigabitethernetN` are not handled.
+
+- Give ACEX an account that can enter admin mode. If `enable` asks for a secret, store it as a `privilege_escalation` credential.
+- Changes are live at once and are not saved to the startup configuration, so they are gone after a reload until someone saves them. A change is not atomic: if the switch refuses a line, the lines before it stay.
+- A patch never changes the address, speed, VLANs or aggregator of the interface that holds one of the node's management connections, never shuts it down, and never removes the default route. Nothing else on the way to the switch is protected, access lists that restrict management included.
+- A patch never removes a physical port, a user, a whole access list or an aggregator that still has member ports. They are listed as not rendered.
+- The access ports are `ethernet1/N` (module 0 in ACEX) and the uplinks `ethernet0/N` (module 1).
+- A VLAN exists only on the ports that are its members, and has no name. An aggregator's VLANs are declared as a trunk, also when there is one.
+- Spanning tree is off on a port until someone adds `spanning-tree enable`, which the driver does not write. The spanning tree settings are MSTP's; the region name is not handled.
+- A user's password declared in clear text is written on every apply.
+- An SNMP community is given a view of the whole MIB, named `acex-all`. A community whose stored configuration is masked cannot be removed by a patch.
+- Not understood yet: AAA with RADIUS or TACACS+, SNMP communities with write access, named SNMP groups, SNMPv3, DHCP snooping, and which interface an access list is attached to.
 
 ## The pieces
 

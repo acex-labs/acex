@@ -82,6 +82,9 @@ pip install acex-driver-fortinet-fortios-cli
 
 # Cisco Business CLI driver (Catalyst 1300, CBS250, CBS350)
 pip install acex-driver-cisco-business-cli
+
+# Waystream iBOS CLI driver
+pip install acex-driver-waystream-ibos-cli
 ```
 
 Drivers are discovered automatically at startup via the `acex.neds` setuptools entry point group. Collection agents download and install missing NEDs automatically on startup.

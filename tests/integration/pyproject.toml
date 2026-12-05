@@ -16,6 +16,7 @@ acex-driver-cisco-ios-classic-cli = { path = "../../drivers/cisco_ios_classic_cl
 acex-driver-juniper-junoscli = { path = "../../drivers/juniper_junos_cli", develop = true }
 acex-driver-fortinet-fortios-cli = { path = "../../drivers/fortinet_fortios_cli", develop = true }
 acex-driver-cisco-business-cli = { path = "../../drivers/cisco_business_cli", develop = true }
+acex-driver-waystream-ibos-cli = { path = "../../drivers/waystream_ibos_cli", develop = true }
 
 [tool.poetry.group.dev.dependencies]
 pytest = "^8.0.0"
