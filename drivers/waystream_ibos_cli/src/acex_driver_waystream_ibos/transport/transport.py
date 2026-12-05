@@ -10,6 +10,7 @@ from acex_devkit.exceptions import (
     HostUnreachable,
     SshAlgorithmMismatch,
 )
+from acex_devkit.exceptions import ConnectionError as DeviceConnectionError
 from acex_devkit.models.management_connection import ConnectionType
 
 # `ibos> `, `ibos# `, `ibos(config)# `, `ibos(config-if-eth)# `. The name follows the hostname.
@@ -60,6 +61,9 @@ class WaystreamIBOSTransport(Transport[str]):
         except TimeoutError as e:
             await self.close()
             raise ConnectionTimeout(f"{self.address} did not finish the login") from e
+        except (OSError, asyncssh.Error) as e:
+            await self.close()
+            raise HostUnreachable(f"Could not open a session on the device: {e}") from e
         except BaseException:
             await self.close()
             raise
@@ -76,25 +80,34 @@ class WaystreamIBOSTransport(Transport[str]):
         await self.run("terminal no pager", self.COMMAND_TIMEOUT)
 
     async def enable(self) -> re.Match:
-        self.process.stdin.write(b"enable\r")
+        self.send("enable")
         text = await self.read_until(PROMPT, PASSWORD)
         if PASSWORD.search(text):
             secret = self.credential("privilege_escalation", required=False)
             if secret is None:
                 raise AuthenticationFailed(f"{self.address} asks for an enable password: add a privilege_escalation")
-            self.process.stdin.write(secret.fields["password"].encode() + b"\r")
+            self.send(secret.fields["password"])
             text = await self.read_until(PROMPT, PASSWORD)
         found = PROMPT.search(text)
         if found is None or found.group(3) != "#":
             raise AuthenticationFailed(f"{self.address} did not accept the enable password")
         return found
 
+    def send(self, line: str) -> None:
+        try:
+            self.process.stdin.write(line.encode() + b"\r")
+        except (OSError, asyncssh.Error) as e:
+            raise DeviceConnectionError(f"The connection to {self.address} was lost: {e}") from e
+
     async def read_until(self, *patterns: re.Pattern) -> str:
         text = ""
         while not any(pattern.search(text) for pattern in patterns):
-            chunk = await self.process.stdout.read(65536)
+            try:
+                chunk = await self.process.stdout.read(65536)
+            except (OSError, asyncssh.Error) as e:
+                raise DeviceConnectionError(f"The connection to {self.address} was lost: {e}") from e
             if not chunk:
-                raise DriverException(f"The device ended the session after {len(text)} characters")
+                raise DeviceConnectionError(f"The device ended the session after {len(text)} characters")
             text += chunk.decode("utf-8", errors="replace")
         return text
 
@@ -107,7 +120,7 @@ class WaystreamIBOSTransport(Transport[str]):
 
     async def run(self, command: str, timeout: float) -> str:
         """The output of one command, without its echo and the prompt after it, and with plain line feeds."""
-        self.process.stdin.write(command.encode() + b"\r")
+        self.send(command)
         end = re.compile(rf"[\r\n]{re.escape(self.name)}[>#] ?$")
         try:
             text = await asyncio.wait_for(self.read_until(end), timeout)
@@ -154,7 +167,7 @@ class WaystreamIBOSTransport(Transport[str]):
     async def configure(self, line: str) -> tuple[str, str | None]:
         """What the switch answered to one line, and the configuration context it is in afterwards: `(config)`,
         `(config-if-eth)`, or None outside configuration mode."""
-        self.process.stdin.write(line.encode() + b"\r")
+        self.send(line)
         try:
             text = await asyncio.wait_for(self.read_until(PROMPT), self.COMMAND_TIMEOUT)
         except TimeoutError as e:

@@ -18,6 +18,7 @@ from acex.configuration.components.vlan.vlan import Vlan
 from acex.configuration.configuration import Configuration
 from acex_devkit.configdiffer import ConfigDiffer
 from acex_devkit.exceptions import AuthenticationFailed, DriverException
+from acex_devkit.exceptions import ConnectionError as DeviceConnectionError
 from acex_devkit.models.asset import Asset
 from acex_devkit.models.credential import CredentialSecret
 from acex_devkit.models.platform import OS, Vendor
@@ -278,7 +279,10 @@ class Switch:
         self.say(f"{line}\r\n{said}{self.prompt()}")
 
     async def read(self, size):
-        return await self.out.get()
+        said = await self.out.get()
+        if isinstance(said, Exception):
+            raise said
+        return said
 
 
 def connect(monkeypatch, switch, *extra):
@@ -339,6 +343,30 @@ async def test_a_configuration_cut_short_is_refused(monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("lost", [module.asyncssh.ConnectionLost("Connection lost"), b""])
+async def test_a_connection_lost_while_reading_is_a_connection_error(monkeypatch, lost):
+    switch = Switch()
+
+    async with connect(monkeypatch, switch) as session:
+        switch.write = lambda data: switch.out.put_nowait(lost)
+        with pytest.raises(DeviceConnectionError):
+            await session.get_config()
+
+
+@pytest.mark.asyncio
+async def test_a_line_that_cannot_be_sent_is_a_connection_error(monkeypatch):
+    def closed(data):
+        raise BrokenPipeError("Channel not open for sending")
+
+    switch = Switch()
+
+    async with connect(monkeypatch, switch) as session:
+        switch.write = closed
+        with pytest.raises(DeviceConnectionError):
+            await session.get_config()
+
+
+@pytest.mark.asyncio
 async def test_apply_stops_at_the_first_line_the_switch_answers(monkeypatch):
     switch = Switch(replies={"bad line": "%-ERR: bad line\r\n       ^^^ Invalid command\r\n"})
 
@@ -377,6 +405,26 @@ async def test_facts(monkeypatch):
         "ASR7348-AC",
         "ABC00000000000000",
     )
+
+
+@pytest.mark.asyncio
+async def test_a_lone_serial_number_without_a_mac_address_is_read(monkeypatch):
+    switch = Switch(replies={"show version": "Serial number/Base MAC address: 001122334455\r\n"})
+
+    async with connect(monkeypatch, switch) as session:
+        facts = await session.get_facts()
+
+    assert facts.serial_number == "001122334455"
+
+
+@pytest.mark.asyncio
+async def test_an_error_answer_is_not_facts(monkeypatch):
+    error = "%-ERR: show version\r\n       ^^^^^^^ Invalid command\r\n"
+    switch = Switch(replies={"show version": error})
+
+    async with connect(monkeypatch, switch) as session:
+        with pytest.raises(DriverException):
+            await session.get_facts()
 
 
 TWO_ADDRESSES = CONFIG.replace(
