@@ -7,7 +7,8 @@ lines that say the same in the model's words:
 - one VLAN, and that one untagged: an access port in it
 - anything else: a trunk allowing the member VLANs, the untagged one as its native VLAN
 
-A VLAN that is untagged without being a member is left as it is, and so reported as unmatched."""
+A VLAN that is untagged without being a member is left as it is, and so reported as unmatched. So is every
+address of an interface after the first: iBOS adds an address next to the one there, and the model holds one."""
 
 import re
 from dataclasses import dataclass
@@ -21,6 +22,9 @@ MODE = " switchport mode "
 ACCESS = " switchport access vlan "
 ALLOWED = " switchport trunk allowed vlan "
 NATIVE = " switchport trunk native vlan "
+ADDRESS = " ip address "
+# Read by no syntax, so the line it stands for is reported as unmatched.
+SECONDARY = " secondary ip address "
 
 
 @dataclass
@@ -76,10 +80,14 @@ def read(text: str) -> Read:
                 untagged, untagged_at = int(found.group(1)), n
         members = sorted(set(members))
         native = untagged if untagged in members else None
+        addressed = False
         for line_, n in body:
             if MEMBER.fullmatch(line_):
                 if n == first[1]:
                     out += [(said, n, line_) for said in switchport(members, native)]
+            elif line_.startswith(ADDRESS):
+                out.append((line_.replace(ADDRESS, SECONDARY) if addressed else line_, n, line_))
+                addressed = True
             elif not (n == untagged_at and native is not None):
                 out.append((line_, n, line_))
     return Read([o[0] for o in out], [o[1] for o in out], [o[2] for o in out])

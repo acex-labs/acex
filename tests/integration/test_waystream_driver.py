@@ -7,10 +7,11 @@ import asyncio
 from types import SimpleNamespace
 
 import pytest
-from acex.configuration.components.interfaces.interfaces import FrontpanelPort
+from acex.configuration.components.interfaces.interfaces import FrontpanelPort, Svi
 from acex.configuration.components.routing.routing import StaticRoute, StaticRouteNextHop
 from acex.configuration.components.system.ntp import NtpServer
 from acex.configuration.components.system.system import HostName, Location
+from acex.configuration.components.vlan.vlan import Vlan
 from acex.configuration.configuration import Configuration
 from acex_devkit.configdiffer import ConfigDiffer
 from acex_devkit.exceptions import AuthenticationFailed, DriverException
@@ -373,3 +374,48 @@ async def test_facts(monkeypatch):
         "ASR7348-AC",
         "ABC00000000000000",
     )
+
+
+TWO_ADDRESSES = CONFIG.replace(
+    "interface downstream0",
+    "interface vlan30\r\n ip address 198.51.100.1 255.255.255.128\r\n ip address 198.51.100.2 255.255.255.128\r\n"
+    " no shutdown\r\n exit\r\n\r\ninterface downstream0",
+)
+
+
+def test_the_first_address_is_the_interface_s_and_the_others_are_unmatched():
+    result = parse(TWO_ADDRESSES)
+
+    assert result.configuration.interfaces["vlan30"].ipv4.value == "198.51.100.1/25"
+    assert " ip address 198.51.100.2 255.255.255.128" in [u.line for u in result.metadata.unmatched]
+
+
+def vlan_interface(**kwargs):
+    vlan = Vlan(name="v30", vlan_id=30)
+    return Svi(name="svi30", index=0, vlan=vlan, **kwargs)
+
+
+def test_a_new_address_is_added_before_the_old_one_is_removed():
+    result = patch(vlan_interface(ipv4="198.51.100.9/25"), observed=TWO_ADDRESSES)
+
+    assert lines(result) == [
+        "interface vlan30",
+        " ip address 198.51.100.9 255.255.255.128",
+        " no ip address 198.51.100.1 255.255.255.128",
+        " exit",
+    ]
+
+
+def test_pruning_removes_a_vlan_interface():
+    result = patch(HostName(name="h", value="sw1"), prune=True, observed=TWO_ADDRESSES)
+
+    assert "no interface vlan30" in lines(result)
+
+
+def test_a_route_the_switch_already_has_is_not_sent_again():
+    route = StaticRoute(name="default", prefix="0.0.0.0/0")
+
+    result = patch(route, StaticRouteNextHop(name="nh", static_route=route, next_hop="192.0.2.9"))
+
+    assert result.payload == ""
+    assert result.metadata.unrendered == []
