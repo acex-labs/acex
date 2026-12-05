@@ -7,9 +7,12 @@ import asyncio
 from types import SimpleNamespace
 
 import pytest
-from acex.configuration.components.interfaces.interfaces import FrontpanelPort, Svi
+from acex.configuration.components.acl.acl import Ipv4Acl, Ipv4AclEntry
+from acex.configuration.components.interfaces.interfaces import FrontpanelPort, LagInterface, Svi
 from acex.configuration.components.routing.routing import StaticRoute, StaticRouteNextHop
+from acex.configuration.components.spanning_tree.spanning_tree import SpanningTreeMSTP, SpanningTreeMstpInstance
 from acex.configuration.components.system.ntp import NtpServer
+from acex.configuration.components.system.snmp import SnmpCommunity, SnmpServer
 from acex.configuration.components.system.system import HostName, Location
 from acex.configuration.components.vlan.vlan import Vlan
 from acex.configuration.configuration import Configuration
@@ -419,3 +422,267 @@ def test_a_route_the_switch_already_has_is_not_sent_again():
 
     assert result.payload == ""
     assert result.metadata.unrendered == []
+
+
+FEATURE_PORTS = """interface ethernet1/9
+ spanning-tree enable
+ spanning-tree instance default priority 64 path-cost 20000
+ spanning-tree edgeport
+ spanning-tree edgeport bpdu-guard enable
+ exit
+
+interface ethernet1/10
+ port aggregator join aggregator1
+ exit
+
+interface aggregator1
+ vlan member 10,20
+ vlan untagged 10
+ no shutdown
+ exit
+
+interface downstream0"""
+
+FEATURE_GLOBALS = """snmp-group version 2c
+ notify 192.0.2.30 community watch trap
+ notify 192.0.2.31 community watch trap udp-port 1162
+ community watch read-only view acex-all
+ community change read-write view acex-all
+ exit
+
+snmp view acex-all include .1
+
+access-list mgmt
+ description who may in
+ seq 10 permit tcp any host 192.0.2.1 22
+ seq 20 permit udp 198.51.100.0/24 any range 1000 2000 log
+ seq 30 deny icmp 198.51.100.0/24 any echo
+ seq 40 permit ip any any protocol 89
+ exit
+
+spanning-tree mst
+ instance 1 vlan 10-12,20
+ instance 1 priority 8192
+ region lab
+ revision 3
+ exit
+
+logging console debugging"""
+
+FEATURES = CONFIG.replace("\r\n", "\n").replace("interface downstream0", FEATURE_PORTS)
+FEATURES = FEATURES.replace("logging console debugging", FEATURE_GLOBALS)
+
+
+def community(name):
+    return SnmpCommunity(name=name, community=name)
+
+
+def receiver(address, **kwargs):
+    return SnmpServer(name=address, address=address, version="v2c", community="watch", **kwargs)
+
+
+def access_list(*entries):
+    acl = Ipv4Acl(name="mgmt")
+    return [acl, *(Ipv4AclEntry(name=f"e{e['sequence_id']}", ipv4_acl=acl, **e) for e in entries)]
+
+
+SSH_ENTRY = {
+    "sequence_id": 10,
+    "action": "permit",
+    "protocol": "tcp",
+    "source_address": "any",
+    "destination_address": "192.0.2.1/32",
+    "destination_port": "22",
+}
+
+
+def mst(**kwargs):
+    return SpanningTreeMstpInstance(name="one", instance_id=1, **kwargs)
+
+
+def test_snmp_acls_aggregation_and_spanning_tree_are_read():
+    result = parse(FEATURES)
+    config = result.configuration
+
+    assert sorted(config.system.snmp.trap_servers) == ["192.0.2.30", "192.0.2.31"]
+    assert config.system.snmp.trap_servers["192.0.2.31"].port.value == 1162
+    assert len(config.system.snmp.communities) == 1
+    entries = config.acl.ipv4_acls["mgmt"].acl_entries
+    assert sorted(entries) == ["10", "20", "40"]
+    assert entries["20"].destination_port.value == "1000-2000"
+    assert entries["40"].protocol.value == "ospf"
+    assert config.stp.mstp.mst_instances["1"].vlan.value == [10, 11, 12, 20]
+    assert config.stp.mstp.config.revision.value == 3
+    interfaces = config.interfaces
+    assert values(interfaces["ethernet1/9"], "stp_portfast", "stp_bpdu_guard", "stp_cost", "stp_port_priority") == {
+        "stp_portfast": True,
+        "stp_bpdu_guard": True,
+        "stp_cost": 20000,
+        "stp_port_priority": 64,
+    }
+    assert values(interfaces["ethernet1/10"], "aggregate_id", "lacp_mode") == {
+        "aggregate_id": 1,
+        "lacp_mode": "active",
+    }
+    assert values(interfaces["aggregator1"], "aggregate_id", *SWITCHPORT) == {
+        "aggregate_id": 1,
+        "switchport_mode": "trunk",
+        "trunk_allowed_vlans": [10, 20],
+        "native_vlan": 10,
+    }
+    unmatched = [u.line for u in result.metadata.unmatched]
+    for line in (
+        " community <REDACTED> read-write view acex-all",
+        " description who may in",
+        " seq 30 deny icmp 198.51.100.0/24 any echo",
+        " region lab",
+        " spanning-tree enable",
+    ):
+        assert line in unmatched
+
+
+def test_declared_features_read_back_as_declared():
+    wanted = declared(
+        community("watch"),
+        receiver("192.0.2.30"),
+        receiver("192.0.2.31", port=1162),
+        *access_list(SSH_ENTRY),
+        SpanningTreeMSTP(
+            name="mst",
+            revision=3,
+            max_hop=25,
+            bridge_priority=8192,
+            hello_time=3,
+            forward_delay=20,
+            max_age=25,
+            hold_count=5,
+        ),
+        SpanningTreeMstpInstance(name="1", instance_id=1, vlan=[10, 11, 12], bridge_priority=8192),
+        LagInterface(
+            name="lag1",
+            index=0,
+            aggregate_id=1,
+            enabled=True,
+            switchport_mode="trunk",
+            trunk_allowed_vlans=[10],
+            native_vlan=10,
+        ),
+        port(8, stp_portfast=True, stp_bpdu_guard=True, stp_cost=20000, stp_port_priority=64),
+        port(9, aggregate_id=1, lacp_mode="active"),
+    )
+
+    read_back = driver.parse(driver.render(wanted, NODE).payload, NODE)
+
+    diff = ConfigDiffer().diff(desired_config=wanted, observed_config=read_back.configuration)
+    # A network instance's list of interfaces has no line of its own.
+    assert [c.path for c in diff.added + diff.changed if c.path[0] != "network_instances"] == []
+    assert read_back.metadata.unmatched == []
+
+
+def test_snmp_lines_are_written_in_their_group_with_a_view():
+    result = patch(community("public1"), receiver("192.0.2.30"))
+
+    assert lines(result) == [
+        "snmp view acex-all include .1",
+        "snmp-group version 2c",
+        " community public1 read-only view acex-all",
+        " notify 192.0.2.30 community watch trap",
+        " exit",
+    ]
+
+
+def test_an_access_list_entry_is_replaced_in_place_and_the_extra_ones_are_pruned():
+    result = patch(*access_list({**SSH_ENTRY, "destination_port": "443"}), prune=True, observed=FEATURES)
+
+    written = lines(result)
+    assert " seq 10 permit tcp any host 192.0.2.1 443" in written
+    assert " no seq 20" in written and " no seq 40" in written
+    assert " no seq 10" not in written
+    assert written[written.index(" no seq 20") - 1] == "access-list mgmt"
+    assert "no access-list mgmt" not in written
+
+
+def test_an_access_list_nobody_declares_is_left_alone():
+    result = patch(HostName(name="h", value="sw1"), prune=True, observed=FEATURES)
+
+    assert "seq" not in result.payload and "access-list" not in result.payload
+    assert ["acl", "ipv4_acls", "mgmt"] in result.metadata.unrendered
+
+
+def test_pruned_snmp_goes_by_address_and_a_masked_community_is_never_typed():
+    result = patch(HostName(name="h", value="sw1"), prune=True, observed=FEATURES)
+
+    written = lines(result)
+    assert " no notify 192.0.2.30" in written and " no notify 192.0.2.31" in written
+    assert "<REDACTED>" not in result.payload
+
+
+def test_an_mst_instance_loses_the_vlans_it_no_longer_has():
+    result = patch(mst(vlan=[10, 11, 12, 30]), observed=FEATURES)
+
+    assert lines(result) == ["spanning-tree mst", " no instance 1 vlan 20", " instance 1 vlan 10-12,30", " exit"]
+
+
+def test_taking_bpdu_guard_away_keeps_the_edge_port():
+    result = patch(port(8, stp_bpdu_guard=False), observed=FEATURES)
+
+    assert lines(result) == [
+        "interface ethernet1/9",
+        " no spanning-tree edgeport bpdu-guard enable",
+        " spanning-tree edgeport",
+        " exit",
+    ]
+
+
+def test_a_port_leaves_its_vlans_before_it_joins_an_aggregator():
+    result = patch(port(0, aggregate_id=2))
+
+    assert lines(result) == [
+        "interface ethernet1/1",
+        " no vlan untagged 10",
+        " no vlan member 10",
+        " port aggregator join aggregator2",
+        " exit",
+    ]
+
+
+def test_the_management_port_joins_no_aggregator():
+    result = patch(port(47, aggregate_id=2))
+
+    assert result.payload == ""
+    assert ["interfaces", "p47"] in result.metadata.unrendered
+
+
+def test_an_aggregator_with_member_ports_is_not_removed():
+    result = patch(HostName(name="h", value="sw1"), prune=True, observed=FEATURES)
+
+    assert "no interface aggregator1" not in lines(result)
+    assert ["interfaces", "aggregator1"] in result.metadata.unrendered
+
+
+def test_a_changed_acl_entry_is_closed_with_its_list():
+    result = patch(*access_list({**SSH_ENTRY, "destination_port": "443"}), observed=FEATURES)
+
+    assert lines(result) == ["access-list mgmt", " seq 10 permit tcp any host 192.0.2.1 443", " exit"]
+
+
+def test_speed_and_duplex_share_a_line():
+    observed = CONFIG.replace("interface ethernet1/1\r\n", "interface ethernet1/1\r\n media 100-full\r\n")
+
+    assert values(parse(observed).configuration.interfaces["ethernet1/1"], "speed", "duplex") == {
+        "speed": 100000,
+        "duplex": "full",
+    }
+    assert lines(patch(port(0, duplex="half", speed=100000), observed=observed)) == [
+        "interface ethernet1/1",
+        " media 100-half",
+        " exit",
+    ]
+    assert lines(patch(port(0, speed=1000000))) == ["interface ethernet1/1", " media 1000-full", " exit"]
+
+
+def test_the_management_port_keeps_its_speed():
+    result = patch(port(47, speed=100000))
+
+    assert result.payload == ""
+    assert ["interfaces", "p47"] in result.metadata.unrendered
