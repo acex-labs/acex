@@ -1,0 +1,31 @@
+[tool.poetry]
+name = "acex-driver-cisco-business-cli"
+version = "0.1.0"
+description = "ACE-X Driver: Cisco Business CLI SSH (Catalyst 1300, CBS250, CBS350)"
+authors = ["Isak Ljunggren <Isak.Ljunggren@Acebit.se>"]
+license = "AGPL-3.0"
+homepage = "https://github.com/acex-labs/acex"
+repository = "https://github.com/acex-labs/acex"
+
+packages = [
+    { include = "acex_driver_cisco_business_cli", from="src" }
+]
+
+[tool.poetry.dependencies]
+python = "^3.13"
+asyncssh = "^2.14"
+acex-devkit = { path = "../../devkit", develop = true }
+
+[build-system]
+requires = ["poetry-core>=2.0.0,<3.0.0"]
+build-backend = "poetry.core.masonry.api"
+
+[tool.poetry.plugins."acex.neds"]
+cisco_business_cli = "acex_driver_cisco_business_cli.business_cli:CiscoBusinessCLIDriver"
+
+[tool.poetry.plugins."acex.changelog"]
+acex-driver-cisco-business-cli = "acex_driver_cisco_business_cli"
+
+# Shown as the component's name in Settings > What's new.
+[tool.acex.changelog]
+name = "Cisco Business CLI driver"
