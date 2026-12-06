@@ -13,6 +13,18 @@ writes the draft, a person or an assistant. `python scripts/changelog.py validat
 Nothing is compiled: an edit that is merged is live in the next image.
 -->
 
+## 2026-12-06 See which vulnerabilities affect you
+
+ACEX loads the CVEs of the operating systems your nodes run and says for each whether it affects you, with the number of assets, or does not apply to your versions and models. Mark a CVE as seen or acknowledge it with an assessment: remediate, not applicable, risk accepted or exception.
+
+## 2026-12-06 Cisco Business switches
+
+ACEX can reach a Cisco Business switch (Catalyst 1300, CBS250, CBS350) over SSH, read its configuration, compare it with the one you declare and apply the difference. Secrets are masked before a configuration is stored.
+
+## 2026-12-06 An audit log of who did what
+
+The audit log lists who started, queued again, cancelled and deleted jobs, and who decided what about a vulnerability, filtered by person, action, subject and time. Reading it and accepting a risk each need a permission of their own.
+
 ## 2026-12-02 See the merge requests that wait
 
 ACEX shows a notice when a merge request is opened into the branch that a site's git repository follows, and a count in the sidebar lists the ones that wait, site by site, with a link to GitLab. It covers the merge requests sent from ACEX and the ones opened by hand.

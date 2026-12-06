@@ -4,6 +4,21 @@
   "name": "ACEX client",
   "releases": [
     {
+      "version": "5.1.0",
+      "date": "2026-12-06",
+      "entries": [
+        {
+          "id": "20261203-handle-cves-from-the-python-client",
+          "kind": "changed",
+          "title": "Handle CVEs from the Python client",
+          "description": "`client.cves` gains `sync()`, `targets()`, `target_synced()`, `set_state()`\nand `events()`, and lists CVEs with their applicability and state.\n`discover()`, `create()` and `update()` are gone: CVEs come from a sync\nthrough `bulk_create()`.",
+          "breaking": false,
+          "audience": "developer",
+          "refs": []
+        }
+      ]
+    },
+    {
       "version": "5.0.0",
       "date": "2026-12-02",
       "entries": [

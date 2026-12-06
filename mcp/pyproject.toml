@@ -1,6 +1,6 @@
 [tool.poetry]
 name = "acex-mcp"
-version = "2.1.0"
+version = "2.1.1"
 description = "ACE-X MCP Server - Model Context Protocol server for ACE-X"
 authors = ["Johan Lahti <johan.lahti@acebit.se>"]
 readme = "README.md"
