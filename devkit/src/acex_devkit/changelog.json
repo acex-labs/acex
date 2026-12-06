@@ -4,6 +4,48 @@
   "name": "ACEX devkit",
   "releases": [
     {
+      "version": "5.0.0",
+      "date": "2026-12-06",
+      "entries": [
+        {
+          "id": "20261203-cve-models-for-applicability-and-handling",
+          "kind": "changed",
+          "title": "CVE models carry applicability, state and the platform CPE names",
+          "description": "`acex_devkit.models.cve` drops `raw` and `CveUpdate`: `CveCreate` has the NVD\nfields ACEX keeps (CVSS, CWEs, references, CISA KEV, configurations), and new\nmodels describe applicability, state updates, events and sync targets.\n`CveDiscoverData` and `CveDiscoverResult` are replaced by `CveSyncData`\n(`targets`, CPE match strings) and `CveSyncResult`.\n`acex_devkit.models.cpe` names the CPE product of each OS.",
+          "breaking": true,
+          "audience": "developer",
+          "refs": []
+        },
+        {
+          "id": "20261130-allowed-and-valuerange-say-what-a-model",
+          "kind": "added",
+          "title": "Allowed and ValueRange say what a model field takes, for the docs",
+          "description": "Mark a field with `Annotated[AttributeValue[str] | None, Allowed(\"udp\", \"tcp\")]` or `ValueRange(1, 10)` to have the component catalog document its values, without validating them. Use a `Literal` or an `Enum` when the field should reject other values. The spanning tree mode, the hold count, MST instance id and max hops, the direction of an ACL on a line, the transport of a log server, the ACL action, duplex, the password hash type and the sFlow DSCP are marked.",
+          "breaking": false,
+          "audience": "developer",
+          "refs": []
+        },
+        {
+          "id": "20261203-audit-log-models",
+          "kind": "added",
+          "title": "Models of the audit log",
+          "description": "`acex_devkit.models.audit` has `AuditEventResponse` and `AuditList`. A CVE's\n`CveEventResponse` now says whether it comes from the audit log or is a change\nACEX observed (`source`).",
+          "breaking": false,
+          "audience": "developer",
+          "refs": []
+        },
+        {
+          "id": "20261201-the-job-list-rows-say-who-started-each",
+          "kind": "added",
+          "title": "The job list rows say who started each job",
+          "description": "`JobSummary`, the rows of `GET /api/v1/workers/jobs`, has a new required field `created_by`, the same value as on `JobResponse`. Code that builds a `JobSummary` by hand has to set it.\n\nThe job list is answered with the new `JobPage`, a `PaginatedResponse[JobSummary]` with `sees_all`, which is false for a caller who may see only the jobs they started. Code that reads the list as a `PaginatedResponse` keeps working.",
+          "breaking": false,
+          "audience": "developer",
+          "refs": []
+        }
+      ]
+    },
+    {
       "version": "4.0.0",
       "date": "2026-12-02",
       "entries": [
