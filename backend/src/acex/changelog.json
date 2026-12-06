@@ -67,6 +67,15 @@
           "refs": []
         },
         {
+          "id": "20261205-the-waystream-driver-is-served-to",
+          "kind": "added",
+          "title": "The Waystream iBOS driver is served to the collection agents",
+          "description": "`GET /api/v1/neds` now lists the Waystream iBOS driver, so a collection agent installs it for an asset of vendor Waystream and OS Waystream iBOS.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        },
+        {
           "id": "20261130-the-configmap-docs-show-the-values-a",
           "kind": "changed",
           "title": "The ConfigMap docs show the values a field takes, such as the STP mode",

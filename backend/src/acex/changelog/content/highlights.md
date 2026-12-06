@@ -17,6 +17,10 @@ Nothing is compiled: an edit that is merged is live in the next image.
 
 ACEX loads the CVEs of the operating systems your nodes run and says for each whether it affects you, with the number of assets, or does not apply to your versions and models. Mark a CVE as seen or acknowledge it with an assessment: remediate, not applicable, risk accepted or exception.
 
+## 2026-12-06 Waystream switches
+
+ACEX can reach a Waystream iBOS switch over SSH, read its configuration, compare it with the one you declare and apply the difference. Secrets are masked before a configuration is stored. It is checked on one ASR7348-AC; the other models are declared but not tried.
+
 ## 2026-12-06 Cisco Business switches
 
 ACEX can reach a Cisco Business switch (Catalyst 1300, CBS250, CBS350) over SSH, read its configuration, compare it with the one you declare and apply the difference. Secrets are masked before a configuration is stored.
