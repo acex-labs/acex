@@ -1,8 +1,10 @@
-"""The filters of the site, logical node and asset lists: several values for a field, whole values, and every filter
-narrowing together. The node list has the same filters, tested in ``test_node_filters.py``.
+"""The filters of the node, site, logical node and asset lists: several values for a field, whole values, and every
+filter narrowing together.
 
-The real services run over SQLite, as in ``test_list_quick_search.py``; the last tests go through the real routers to
-check that FastAPI reads a repeated query parameter as a list and that ``filter_options`` is not taken for an id.
+The real services run over SQLite, as in ``test_list_quick_search.py``. Most tests are a table with a row for each list
+and field, so a behaviour is written down once; what only nodes have (the statuses, clusters, the page total) is tested
+on its own. The last tests go through the real routers to check that FastAPI reads a repeated query parameter as a list
+and that ``filter_options`` is not taken for an id.
 """
 
 import asyncio
@@ -11,19 +13,25 @@ from types import SimpleNamespace
 import pytest
 from acex.api.routers import assets as assets_router
 from acex.api.routers import logical_nodes as logical_nodes_router
+from acex.api.routers import node_instances as nodes_router
 from acex.api.routers import sites as sites_router
 from acex.database import Connection, DatabaseManager
 from acex.inventory.asset_service import AssetService
 from acex.inventory.logical_node_service import LogicalNodeService
+from acex.inventory.node_service import NodeService
 from acex.inventory.region_assignment_manager import RegionAssignmentManager, site_names_allowed
 from acex.inventory.region_service import RegionService
 from acex.inventory.site_service import SiteService
 from acex.models import Asset, LogicalNode, Node, Region, Site
+from acex.models.collection_state import NodeCollectionState
 from acex.models.regions import RegionAssignmentCreate, RegionBase
 from acex.plugins.adaptors import RegionAdapter, SiteAdapter
 from acex.plugins.adaptors.asset_adapter import AssetAdapter
 from acex.plugins.adaptors.logical_node_adapter import LogicalNodeAdapter
+from acex.plugins.adaptors.node_adapter import NodeAdapter
 from acex.plugins.integrations.database import DatabasePlugin
+from acex.search.match import as_list, distinct_values
+from acex_devkit.models.node_response import AssetRefType, NodeAdminStatus, NodeProvisionStatus
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlmodel import Session
@@ -47,6 +55,7 @@ def inventory(tmp_path, monkeypatch):
     )
     # ``query`` never touches the hardware model registry.
     inventory.assets = AssetService(AssetAdapter(DatabasePlugin(db, Asset)), hardware_models=SimpleNamespace())
+    inventory.nodes = NodeService(NodeAdapter(DatabasePlugin(db, Node)), inventory)
     return inventory
 
 
@@ -55,6 +64,21 @@ def add_rows(inventory, *rows):
         session.add_all(rows)
         session.commit()
         return [row.id for row in rows]
+
+
+def add_node(inventory, hostname, site, role, vendor, os, admin, provision):
+    """A node with its own logical node and asset."""
+    with Session(inventory.db.connection.engine) as session:
+        logical_node = LogicalNode(hostname=hostname, role=role, site=site, sequence=1)
+        asset = Asset(vendor=vendor, hardware_model="M", serial_number=f"SN-{hostname}", os=os, os_version="1.0")
+        session.add_all([logical_node, asset])
+        session.flush()
+        node = Node(
+            asset_ref_id=asset.id, logical_node_id=logical_node.id, admin_status=admin, provision_status=provision
+        )
+        session.add(node)
+        session.commit()
+        return node.id
 
 
 def add_regions(inventory, regions):
@@ -69,33 +93,29 @@ def add_regions(inventory, regions):
             )
 
 
-def sorted_names(result, field):
-    return sorted(getattr(item, field) for item in result.items)
+# ── the data ──────────────────────────────────────────────────────────────────────────────────────────────────
 
 
-# ── the rule for a region and a site together ─────────────────────────────────────────────────────────────────
+@pytest.fixture
+def nodes(inventory):
+    """Four nodes. `hq` and `hq-2` are two sites, and `Oslo` is written with a capital."""
+    add = lambda *args: add_node(inventory, *args)  # noqa: E731
+    active, planned, decommissioned = NodeAdminStatus.active, NodeAdminStatus.planned, NodeAdminStatus.decommissioned
+    provisioned, failed = NodeProvisionStatus.provisioned, NodeProvisionStatus.failed
+    inventory.core_a = add("core-a", "hq", "core", "cisco", "cisco_iosxe", active, provisioned)
+    inventory.edge_b = add("edge-b", "hq-2", "edge", "juniper", "juniper_junos", planned, failed)
+    inventory.dist_c = add("dist-c", "Oslo", "dist", "arista", "arista_eos", active, provisioned)
+    inventory.core_d = add("core-d", "lund", "core", "cisco", "cisco_nxos", decommissioned, failed)
+    return inventory
 
 
-def test_no_region_and_no_site_allows_every_site():
-    assert site_names_allowed(lambda region: [], [], []) is None
-
-
-def test_sites_alone_are_the_sites_allowed_and_a_region_alone_is_its_sites():
-    in_region = {"north": ["hq", "Oslo"], "south": ["lund"]}.__getitem__
-
-    assert site_names_allowed(in_region, [], ["hq", "lund"]) == ["hq", "lund"]
-    assert site_names_allowed(in_region, ["north"], []) == ["Oslo", "hq"]
-    assert site_names_allowed(in_region, ["north", "south"], []) == ["Oslo", "hq", "lund"]
-
-
-def test_a_region_and_sites_together_allow_the_sites_in_both_ignoring_case():
-    in_region = {"north": ["hq", "Oslo"]}.__getitem__
-
-    assert site_names_allowed(in_region, ["north"], ["oslo", "lund"]) == ["Oslo"]
-    assert site_names_allowed(in_region, ["north"], ["lund"]) == []
-
-
-# ── sites ──────────────────────────────────────────────────────────────────────────────────────────────────────
+@pytest.fixture
+def nodes_in_regions(nodes):
+    """`north` has hq and Oslo, `south` has lund; hq-2 is in no region."""
+    for site in ("hq", "hq-2", "Oslo", "lund"):
+        run(nodes.sites.create(Site(name=site)))
+    add_regions(nodes, {"north": ["hq", "Oslo"], "south": ["lund"]})
+    return nodes
 
 
 @pytest.fixture
@@ -114,85 +134,18 @@ def sites(inventory):
     return inventory
 
 
-def site_names(inventory, **filters):
-    return sorted_names(run(inventory.sites.query(**filters)), "name")
-
-
-def test_a_city_matches_the_whole_name_ignoring_case(sites):
-    assert site_names(sites, city=["Stockholm"]) == ["hq-2", "kista", "stockholm-hq"]
-    assert site_names(sites, city=["oslo"]) == ["oslo-dc"]
-
-
-def test_a_part_of_a_city_or_a_country_finds_nothing(sites):
-    assert site_names(sites, city=["Stock"]) == []
-    assert site_names(sites, country=["Nor"]) == []
-
-
-def test_a_site_in_any_of_several_cities_or_countries_is_listed(sites):
-    assert site_names(sites, city=["Oslo", "Paris"]) == ["oslo-dc", "paris"]
-    assert site_names(sites, country=["Norway", "France"]) == ["bergen", "oslo-dc", "paris"]
-
-
-def test_a_single_value_is_still_accepted(sites):
-    assert site_names(sites, country="Norway") == ["bergen", "oslo-dc"]
-
-
-def test_blank_values_are_no_filter(sites):
-    assert len(site_names(sites, city=[""], country=[])) == 6
-
-
-def test_the_filters_of_a_site_narrow_each_other_and_q(sites):
-    assert site_names(sites, country=["Sweden"], city=["Stockholm"], q="hq") == ["hq-2", "stockholm-hq"]
-    assert site_names(sites, country=["Norway"], city=["Paris"]) == []
-
-
-def test_a_region_is_its_sites_and_several_regions_are_all_of_them(sites):
-    assert site_names(sites, region=["north"]) == ["bergen", "oslo-dc", "stockholm-hq"]
-    assert site_names(sites, region=["north", "south"]) == ["bergen", "oslo-dc", "paris", "stockholm-hq"]
-
-
-def test_a_region_and_the_other_filters_narrow_each_other(sites):
-    assert site_names(sites, region=["north"], country=["Norway"]) == ["bergen", "oslo-dc"]
-    # `name` is a part of the name, and used to be dropped when a region was given.
-    assert site_names(sites, region=["north"], name="oslo") == ["oslo-dc"]
-    assert site_names(sites, region=["south"], name="oslo") == []
-
-
-def test_a_region_with_no_sites_lists_nothing(sites):
-    run(sites.regions.create(RegionBase(name="empty")))
-
-    assert site_names(sites, region=["empty"]) == []
-
-
-def test_the_site_filter_options_are_the_countries_and_cities_sites_have(sites):
-    options = run(sites.sites.filter_options())
-
-    assert options.country == ["France", "Norway", "Sweden"]
-    # `stockholm` and `Stockholm` are one city to the filter, so it is offered once.
-    assert options.city == ["Bergen", "Oslo", "Paris", "Stockholm"]
-
-
-def test_there_are_no_filter_options_without_sites(inventory):
-    options = run(inventory.sites.filter_options())
-
-    assert (options.country, options.city) == ([], [])
-
-
-# ── logical nodes ──────────────────────────────────────────────────────────────────────────────────────────────
-
-
 @pytest.fixture
 def logical_nodes(inventory):
-    """`hq` and `hq-2` are two sites, `Oslo` is written with a capital, and `core-d` has a node."""
+    """The sites and roles of the nodes, with `Oslo` written with a capital, and `core-d` has a node."""
     for name in ("hq", "hq-2", "Oslo", "lund"):
         run(inventory.sites.create(Site(name=name)))
-    rows = [
+    ids = add_rows(
+        inventory,
         LogicalNode(hostname="core-a", role="core", site="hq", sequence=1),
         LogicalNode(hostname="edge-b", role="edge", site="hq-2", sequence=1),
         LogicalNode(hostname="dist-c", role="dist", site="Oslo", sequence=1),
         LogicalNode(hostname="core-d", role="core", site="lund", sequence=1),
-    ]
-    ids = add_rows(inventory, *rows)
+    )
     # A node needs an asset. It repeats values the asset fixture has, so that the router tests, which fill one
     # inventory with all three fixtures, see the same assets and the same options as the asset tests do.
     asset_id = add_rows(
@@ -203,144 +156,206 @@ def logical_nodes(inventory):
     return inventory
 
 
-def logical_node_names(inventory, **filters):
-    return sorted_names(run(inventory.logical_nodes.query(**filters)), "hostname")
-
-
-def test_a_logical_nodes_site_matches_the_whole_name_and_not_a_part_of_another(logical_nodes):
-    assert logical_node_names(logical_nodes, site=["hq"]) == ["core-a"]
-    assert logical_node_names(logical_nodes, site=["hq-2"]) == ["edge-b"]
-    assert logical_node_names(logical_nodes, site=["h"]) == []
-
-
-def test_a_logical_nodes_site_and_role_ignore_case(logical_nodes):
-    assert logical_node_names(logical_nodes, site=["oslo"]) == ["dist-c"]
-    assert logical_node_names(logical_nodes, role=["CORE"]) == ["core-a", "core-d"]
-
-
-def test_a_part_of_a_role_finds_nothing(logical_nodes):
-    assert logical_node_names(logical_nodes, role=["cor"]) == []
-
-
-def test_a_logical_node_with_any_of_several_roles_or_sites_is_listed(logical_nodes):
-    assert logical_node_names(logical_nodes, role=["core", "edge"]) == ["core-a", "core-d", "edge-b"]
-    assert logical_node_names(logical_nodes, site=["hq", "lund"]) == ["core-a", "core-d"]
-
-
-def test_a_single_value_is_still_accepted_by_a_logical_node_list(logical_nodes):
-    assert logical_node_names(logical_nodes, site="hq") == ["core-a"]
-    assert logical_node_names(logical_nodes, role="edge") == ["edge-b"]
-
-
-def test_the_filters_of_a_logical_node_narrow_each_other_and_q(logical_nodes):
-    assert logical_node_names(logical_nodes, role=["core"], site=["lund"]) == ["core-d"]
-    assert logical_node_names(logical_nodes, role=["core"], site=["Oslo"]) == []
-    assert logical_node_names(logical_nodes, role=["core", "dist"], q="oslo") == ["dist-c"]
-    assert logical_node_names(logical_nodes, role=["core"], hostname="core-a") == ["core-a"]
-    assert logical_node_names(logical_nodes, role=["core"], assigned=True) == ["core-d"]
-    assert logical_node_names(logical_nodes, role=["core"], assigned=False) == ["core-a"]
-
-
-def test_a_regions_logical_nodes_are_those_at_its_sites(logical_nodes):
-    assert logical_node_names(logical_nodes, region=["north"]) == ["core-a", "dist-c"]
-    assert logical_node_names(logical_nodes, region=["north", "south"]) == ["core-a", "core-d", "dist-c"]
-
-
-def test_a_region_and_a_site_narrow_each_other_for_logical_nodes(logical_nodes):
-    # A region used to replace the site filter; now the node has to be at the site and the site in the region.
-    assert logical_node_names(logical_nodes, region=["north"], site=["oslo", "lund"]) == ["dist-c"]
-    assert logical_node_names(logical_nodes, region=["south"], site=["hq"]) == []
-
-
-def test_a_region_with_no_sites_lists_no_logical_nodes(logical_nodes):
-    run(logical_nodes.regions.create(RegionBase(name="empty")))
-
-    assert logical_node_names(logical_nodes, region=["empty"]) == []
-
-
-def test_the_logical_node_filter_options_are_the_roles_logical_nodes_have(logical_nodes):
-    assert run(logical_nodes.logical_nodes.filter_options()).role == ["core", "dist", "edge"]
-
-
-# ── assets ─────────────────────────────────────────────────────────────────────────────────────────────────────
-
-
 @pytest.fixture
 def assets(inventory):
     """`C9300` and `C9300-48P` are two models, and one asset has no driver."""
+    cisco = {"vendor": "cisco", "os": "cisco_iosxe", "ned_id": "CiscoIOSCLIDriver"}
+    juniper = {"vendor": "juniper", "os": "juniper_junos", "ned_id": "JuniperJunosCLIDriver"}
     ids = add_rows(
         inventory,
-        Asset(
-            vendor="cisco",
-            hardware_model="C9300",
-            serial_number="FOC1111",
-            os="cisco_iosxe",
-            ned_id="CiscoIOSCLIDriver",
-        ),
-        Asset(
-            vendor="cisco",
-            hardware_model="C9300-48P",
-            serial_number="FOC2222",
-            os="cisco_iosxe",
-            ned_id="CiscoIOSCLIDriver",
-        ),
-        Asset(
-            vendor="juniper",
-            hardware_model="EX4300",
-            serial_number="JN3333",
-            os="juniper_junos",
-            ned_id="JuniperJunosCLIDriver",
-        ),
+        Asset(hardware_model="C9300", serial_number="FOC1111", **cisco),
+        Asset(hardware_model="C9300-48P", serial_number="FOC2222", **cisco),
+        Asset(hardware_model="EX4300", serial_number="JN3333", **juniper),
         Asset(vendor="arista", hardware_model="DCS-7050", serial_number="AR4444", os="arista_eos"),
     )
-    inventory.asset_ids = dict(zip(("c9300", "c9300_48p", "ex4300", "dcs7050"), ids, strict=True))
     # A node needs a logical node, one at a site no other fixture has, for the reason given in `logical_nodes`.
     logical_node_id = add_rows(inventory, LogicalNode(hostname="ln", role="core", site="depot", sequence=1))[0]
     add_rows(inventory, Node(asset_ref_id=ids[0], logical_node_id=logical_node_id))
     return inventory
 
 
+def sorted_names(result, field):
+    return sorted(getattr(item, field) for item in result.items)
+
+
+def node_names(inventory, **filters):
+    return sorted_names(run(inventory.nodes.query(**filters)), "hostname")
+
+
+def site_names(inventory, **filters):
+    return sorted_names(run(inventory.sites.query(**filters)), "name")
+
+
+def logical_node_names(inventory, **filters):
+    return sorted_names(run(inventory.logical_nodes.query(**filters)), "hostname")
+
+
 def serials(inventory, **filters):
     return sorted_names(run(inventory.assets.query(**filters)), "serial_number")
 
 
-def test_an_assets_model_matches_the_whole_name_and_not_a_part_of_another(assets):
-    assert serials(assets, hardware_model=["C9300"]) == ["FOC1111"]
-    assert serials(assets, hardware_model=["c9300-48p"]) == ["FOC2222"]
-    assert serials(assets, hardware_model=["C93"]) == []
+# ── one value or several, whole values ────────────────────────────────────────────────────────────────────────
 
 
-def test_vendor_os_and_driver_match_whole_values_ignoring_case(assets):
-    assert serials(assets, vendor=["JUNIPER"]) == ["JN3333"]
-    assert serials(assets, vendor=["cis"]) == []
-    assert serials(assets, os=["cisco_iosxe"]) == ["FOC1111", "FOC2222"]
-    assert serials(assets, os=["cisco"]) == []
-    assert serials(assets, ned_id=["ciscoioscli"]) == []
-    assert serials(assets, ned_id=["ciscoioscLIdriver"]) == ["FOC1111", "FOC2222"]
+@pytest.mark.parametrize(
+    ("given", "expected"),
+    [
+        pytest.param(None, [], id="nothing"),
+        pytest.param("hq", ["hq"], id="one value"),
+        pytest.param(["hq", "lund"], ["hq", "lund"], id="several"),
+        pytest.param([""], [], id="a blank one"),
+        pytest.param("", [], id="a blank single value"),
+        pytest.param(["hq", ""], ["hq"], id="a blank among others"),
+    ],
+)
+def test_as_list_gives_the_values_that_a_filter_was_given(given, expected):
+    assert as_list(given) == expected
 
 
-def test_an_asset_with_any_of_several_values_is_listed(assets):
-    assert serials(assets, vendor=["juniper", "arista"]) == ["AR4444", "JN3333"]
-    assert serials(assets, hardware_model=["C9300", "EX4300"]) == ["FOC1111", "JN3333"]
-    assert serials(assets, os=["juniper_junos", "arista_eos"]) == ["AR4444", "JN3333"]
+@pytest.mark.parametrize(
+    ("fixture", "names", "field", "whole", "other_case", "part", "expected"),
+    [
+        # `h` is a part of `hq-2` as much as of `hq`; a contains match would list edge-b too.
+        ("nodes", node_names, "site", "hq", "HQ", "h", ["core-a"]),
+        ("nodes", node_names, "role", "core", "CORE", "cor", ["core-a", "core-d"]),
+        ("nodes", node_names, "vendor", "cisco", "CISCO", "cis", ["core-a", "core-d"]),
+        # `cisco` is a part of both cisco os and the whole value of none.
+        ("nodes", node_names, "os", "cisco_nxos", "CISCO_NXOS", "cisco", ["core-d"]),
+        # `Stock` is a part of `Stockholm` and `stockholm`; a contains match would find them.
+        ("sites", site_names, "city", "Stockholm", "STOCKHOLM", "Stock", ["hq-2", "kista", "stockholm-hq"]),
+        ("sites", site_names, "country", "Norway", "norway", "Nor", ["bergen", "oslo-dc"]),
+        ("logical_nodes", logical_node_names, "site", "hq", "HQ", "h", ["core-a"]),
+        ("logical_nodes", logical_node_names, "role", "core", "CORE", "cor", ["core-a", "core-d"]),
+        ("assets", serials, "vendor", "juniper", "JUNIPER", "jun", ["JN3333"]),
+        ("assets", serials, "os", "cisco_iosxe", "CISCO_IOSXE", "cisco", ["FOC1111", "FOC2222"]),
+        # `C9300` is the start of `C9300-48P` and still is not that model.
+        ("assets", serials, "hardware_model", "C9300", "c9300", "C93", ["FOC1111"]),
+        ("assets", serials, "ned_id", "CiscoIOSCLIDriver", "ciscoiosclidriver", "CiscoIOS", ["FOC1111", "FOC2222"]),
+    ],
+)
+def test_a_filter_matches_the_whole_value_ignoring_case_and_not_a_part_of_it(
+    request, fixture, names, field, whole, other_case, part, expected
+):
+    inventory = request.getfixturevalue(fixture)
+
+    assert names(inventory, **{field: [whole]}) == expected
+    assert names(inventory, **{field: [other_case]}) == expected
+    assert names(inventory, **{field: [part]}) == []
 
 
-def test_a_single_value_is_still_accepted_by_the_asset_list(assets):
-    assert serials(assets, vendor="juniper") == ["JN3333"]
-    assert serials(assets, os="arista_eos") == ["AR4444"]
+@pytest.mark.parametrize(
+    ("fixture", "names", "filters", "expected"),
+    [
+        # `Oslo` is written with a capital, and asked for without.
+        ("nodes", node_names, {"site": ["hq", "lund", "oslo"]}, ["core-a", "core-d", "dist-c"]),
+        ("nodes", node_names, {"role": ["edge", "DIST"]}, ["dist-c", "edge-b"]),
+        ("nodes", node_names, {"vendor": ["juniper", "arista"]}, ["dist-c", "edge-b"]),
+        ("nodes", node_names, {"os": ["cisco_nxos", "arista_eos"]}, ["core-d", "dist-c"]),
+        (
+            "nodes",
+            node_names,
+            {"admin_status": [NodeAdminStatus.planned, NodeAdminStatus.decommissioned]},
+            ["core-d", "edge-b"],
+        ),
+        ("nodes", node_names, {"provision_status": [NodeProvisionStatus.failed]}, ["core-d", "edge-b"]),
+        ("sites", site_names, {"city": ["Oslo", "Paris"]}, ["oslo-dc", "paris"]),
+        ("sites", site_names, {"country": ["Norway", "France"]}, ["bergen", "oslo-dc", "paris"]),
+        ("logical_nodes", logical_node_names, {"role": ["core", "edge"]}, ["core-a", "core-d", "edge-b"]),
+        ("logical_nodes", logical_node_names, {"site": ["hq", "lund"]}, ["core-a", "core-d"]),
+        ("assets", serials, {"vendor": ["juniper", "arista"]}, ["AR4444", "JN3333"]),
+        ("assets", serials, {"hardware_model": ["C9300", "EX4300"]}, ["FOC1111", "JN3333"]),
+        ("assets", serials, {"os": ["juniper_junos", "arista_eos"]}, ["AR4444", "JN3333"]),
+        # One value, not in a list, as a caller had to give it before a filter took several.
+        ("nodes", node_names, {"site": "hq"}, ["core-a"]),
+        ("nodes", node_names, {"admin_status": NodeAdminStatus.active}, ["core-a", "dist-c"]),
+        ("sites", site_names, {"country": "Norway"}, ["bergen", "oslo-dc"]),
+        ("logical_nodes", logical_node_names, {"site": "hq"}, ["core-a"]),
+        ("assets", serials, {"vendor": "juniper"}, ["JN3333"]),
+    ],
+)
+def test_a_row_with_any_of_several_values_is_listed_and_one_value_is_still_accepted(
+    request, fixture, names, filters, expected
+):
+    assert names(request.getfixturevalue(fixture), **filters) == expected
 
 
-def test_a_serial_number_is_still_matched_as_a_part_of_it(assets):
-    assert serials(assets, serial_number="FOC") == ["FOC1111", "FOC2222"]
+@pytest.mark.parametrize(
+    ("fixture", "names", "filters", "total"),
+    [
+        ("nodes", node_names, {"site": [""], "role": [], "vendor": [""], "os": [], "region": [""]}, 4),
+        ("sites", site_names, {"city": [""], "country": [], "region": [""]}, 6),
+        ("logical_nodes", logical_node_names, {"site": [""], "role": [], "region": [""]}, 4),
+        ("assets", serials, {"vendor": [""], "os": [], "hardware_model": [""], "ned_id": []}, 4),
+    ],
+)
+def test_a_blank_value_is_no_filter(request, fixture, names, filters, total):
+    assert len(names(request.getfixturevalue(fixture), **filters)) == total
 
 
-def test_the_filters_of_an_asset_narrow_each_other_q_and_assigned(assets):
-    assert serials(assets, vendor=["cisco"], hardware_model=["C9300-48P"]) == ["FOC2222"]
-    assert serials(assets, vendor=["cisco"], hardware_model=["EX4300"]) == []
-    assert serials(assets, vendor=["cisco", "juniper"], q="focus") == []
-    assert serials(assets, vendor=["cisco", "juniper"], q="foc") == ["FOC1111", "FOC2222"]
-    assert serials(assets, vendor=["cisco"], assigned=True) == ["FOC1111"]
-    assert serials(assets, vendor=["cisco"], assigned=False) == ["FOC2222"]
+@pytest.mark.parametrize(
+    ("fixture", "names", "filters", "expected"),
+    [
+        ("nodes", node_names, {"role": ["core"], "site": ["hq", "hq-2"]}, ["core-a"]),
+        ("nodes", node_names, {"role": ["core"], "admin_status": NodeAdminStatus.decommissioned}, ["core-d"]),
+        ("nodes", node_names, {"vendor": ["cisco"], "provision_status": [NodeProvisionStatus.failed]}, ["core-d"]),
+        ("nodes", node_names, {"vendor": ["cisco"], "os": ["cisco_nxos"]}, ["core-d"]),
+        ("nodes", node_names, {"vendor": ["juniper"], "os": ["cisco_nxos"]}, []),
+        ("nodes", node_names, {"q": "core"}, ["core-a", "core-d"]),
+        ("nodes", node_names, {"q": "core", "site": ["hq"]}, ["core-a"]),
+        ("nodes", node_names, {"q": "core", "role": ["edge"]}, []),
+        ("sites", site_names, {"country": ["Sweden"], "city": ["Stockholm"], "q": "hq"}, ["hq-2", "stockholm-hq"]),
+        ("sites", site_names, {"country": ["Norway"], "city": ["Paris"]}, []),
+        ("logical_nodes", logical_node_names, {"role": ["core"], "site": ["lund"]}, ["core-d"]),
+        ("logical_nodes", logical_node_names, {"role": ["core"], "site": ["Oslo"]}, []),
+        ("logical_nodes", logical_node_names, {"role": ["core", "dist"], "q": "oslo"}, ["dist-c"]),
+        ("logical_nodes", logical_node_names, {"role": ["core"], "hostname": "core-a"}, ["core-a"]),
+        ("logical_nodes", logical_node_names, {"role": ["core"], "assigned": True}, ["core-d"]),
+        ("logical_nodes", logical_node_names, {"role": ["core"], "assigned": False}, ["core-a"]),
+        ("assets", serials, {"vendor": ["cisco"], "hardware_model": ["C9300-48P"]}, ["FOC2222"]),
+        ("assets", serials, {"vendor": ["cisco"], "hardware_model": ["EX4300"]}, []),
+        ("assets", serials, {"vendor": ["cisco", "juniper"], "q": "foc"}, ["FOC1111", "FOC2222"]),
+        ("assets", serials, {"vendor": ["cisco", "juniper"], "q": "focus"}, []),
+        ("assets", serials, {"vendor": ["cisco"], "assigned": True}, ["FOC1111"]),
+        ("assets", serials, {"vendor": ["cisco"], "assigned": False}, ["FOC2222"]),
+        # A name or a number is still found as a part of it.
+        ("nodes", node_names, {"hostname": "ore"}, ["core-a", "core-d"]),
+        ("assets", serials, {"serial_number": "FOC"}, ["FOC1111", "FOC2222"]),
+    ],
+)
+def test_the_filters_of_a_list_narrow_each_other_and_q(request, fixture, names, filters, expected):
+    assert names(request.getfixturevalue(fixture), **filters) == expected
+
+
+# ── what only a list of nodes has ─────────────────────────────────────────────────────────────────────────────
+
+
+def test_a_node_on_a_cluster_has_no_vendor_to_match(nodes):
+    # asset_ref_id counts assets and clusters apart, so the cluster numbered like core-d's asset is not that asset.
+    with Session(nodes.db.connection.engine) as session:
+        node = session.get(Node, nodes.core_d)
+        node.asset_ref_type = AssetRefType.asset_cluster
+        session.add(node)
+        session.commit()
+
+    assert node_names(nodes, vendor=["cisco"]) == ["core-a"]
+
+
+def test_several_collection_statuses_are_any_of_them(nodes):
+    with Session(nodes.db.connection.engine) as session:
+        session.add(NodeCollectionState(node_id=nodes.core_a, consecutive_failures=0))
+        session.add(NodeCollectionState(node_id=nodes.edge_b, consecutive_failures=3))
+        session.commit()
+
+    assert node_names(nodes, collection_status=["ok"]) == ["core-a"]
+    assert node_names(nodes, collection_status=["ok", "failing"]) == ["core-a", "edge-b"]
+    assert node_names(nodes, collection_status=["failing", "unknown"]) == ["core-d", "dist-c", "edge-b"]
+
+
+def test_the_total_counts_every_match_and_not_just_the_page(nodes):
+    first = run(nodes.nodes.query(role=["core"], limit=1))
+
+    assert first.total == 2
+    assert len(first.items) == 1
 
 
 def test_filtered_assets_can_still_be_sorted_and_paged(assets):
@@ -350,17 +365,91 @@ def test_filtered_assets_can_still_be_sorted_and_paged(assets):
     assert result.total == 3
 
 
-def test_the_asset_filter_options_are_the_values_assets_have(assets):
-    options = run(assets.assets.filter_options())
+# ── regions ───────────────────────────────────────────────────────────────────────────────────────────────────
 
+IN_REGION = {"north": ["hq", "Oslo"], "south": ["lund"]}.__getitem__
+
+
+@pytest.mark.parametrize(
+    ("regions", "sites", "expected"),
+    [
+        pytest.param([], [], None, id="neither allows every site"),
+        pytest.param([], ["hq", "lund"], ["hq", "lund"], id="sites alone"),
+        pytest.param(["north"], [], ["Oslo", "hq"], id="a region is its sites"),
+        pytest.param(["north", "south"], [], ["Oslo", "hq", "lund"], id="several regions are all their sites"),
+        pytest.param(["north"], ["oslo", "lund"], ["Oslo"], id="both: the sites in the region, ignoring case"),
+        pytest.param(["north"], ["lund"], [], id="both: a site outside the region is not allowed"),
+    ],
+)
+def test_a_region_and_sites_together_allow_the_sites_in_both(regions, sites, expected):
+    assert site_names_allowed(IN_REGION, regions, sites) == expected
+
+
+@pytest.mark.parametrize(
+    ("fixture", "names", "filters", "expected"),
+    [
+        ("nodes_in_regions", node_names, {"region": ["north"]}, ["core-a", "dist-c"]),
+        ("nodes_in_regions", node_names, {"region": ["north", "south"]}, ["core-a", "core-d", "dist-c"]),
+        # A region used to replace the site filter; now the node has to be at the site and the site in the region.
+        ("nodes_in_regions", node_names, {"region": ["north"], "site": ["oslo", "lund"]}, ["dist-c"]),
+        ("nodes_in_regions", node_names, {"region": ["north"], "site": ["lund"]}, []),
+        ("nodes_in_regions", node_names, {"region": ["north"], "site": ["hq-2"]}, []),  # in no region at all
+        ("sites", site_names, {"region": ["north"]}, ["bergen", "oslo-dc", "stockholm-hq"]),
+        ("sites", site_names, {"region": ["north", "south"]}, ["bergen", "oslo-dc", "paris", "stockholm-hq"]),
+        ("sites", site_names, {"region": ["north"], "country": ["Norway"]}, ["bergen", "oslo-dc"]),
+        # `name` is a part of the name, and used to be dropped when a region was given.
+        ("sites", site_names, {"region": ["north"], "name": "oslo"}, ["oslo-dc"]),
+        ("sites", site_names, {"region": ["south"], "name": "oslo"}, []),
+        ("logical_nodes", logical_node_names, {"region": ["north"]}, ["core-a", "dist-c"]),
+        ("logical_nodes", logical_node_names, {"region": ["north", "south"]}, ["core-a", "core-d", "dist-c"]),
+        ("logical_nodes", logical_node_names, {"region": ["north"], "site": ["oslo", "lund"]}, ["dist-c"]),
+        ("logical_nodes", logical_node_names, {"region": ["south"], "site": ["hq"]}, []),
+    ],
+)
+def test_a_region_is_its_sites_and_narrows_together_with_the_other_filters(request, fixture, names, filters, expected):
+    assert names(request.getfixturevalue(fixture), **filters) == expected
+
+
+@pytest.mark.parametrize(
+    ("fixture", "names"),
+    [("nodes_in_regions", node_names), ("sites", site_names), ("logical_nodes", logical_node_names)],
+)
+def test_a_region_with_no_sites_lists_nothing(request, fixture, names):
+    inventory = request.getfixturevalue(fixture)
+    run(inventory.regions.create(RegionBase(name="empty")))
+
+    assert names(inventory, region=["empty"]) == []
+
+
+# ── the values to filter on ───────────────────────────────────────────────────────────────────────────────────
+
+
+def test_the_node_filter_options_are_the_values_that_nodes_have(nodes):
+    # A logical node and an asset that no node uses do not give an option: picking it would list nothing.
+    add_rows(
+        nodes,
+        LogicalNode(hostname="unused", role="spare", site="x", sequence=1),
+        Asset(vendor="fortinet", hardware_model="M", serial_number="SN-spare", os="fortinet_fortios"),
+    )
+
+    options = run(nodes.nodes.filter_options())
+
+    assert options.role == ["core", "dist", "edge"]
     assert options.vendor == ["arista", "cisco", "juniper"]
-    assert options.os == ["arista_eos", "cisco_iosxe", "juniper_junos"]
-    assert options.hardware_model == ["C9300", "C9300-48P", "DCS-7050", "EX4300"]
-    # An asset with no driver adds nothing.
-    assert options.ned_id == ["CiscoIOSCLIDriver", "JuniperJunosCLIDriver"]
+    assert options.os == ["arista_eos", "cisco_iosxe", "cisco_nxos", "juniper_junos"]
 
 
-# ── through the routers ────────────────────────────────────────────────────────────────────────────────────────
+def test_there_are_no_node_filter_options_without_nodes(inventory):
+    options = run(inventory.nodes.filter_options())
+
+    assert (options.role, options.vendor, options.os) == ([], [], [])
+
+
+def test_no_values_are_offered_when_there_is_no_database():
+    assert distinct_values(SimpleNamespace(), {"city": Site.city}) == {"city": []}
+
+
+# ── through the routers ───────────────────────────────────────────────────────────────────────────────────────
 
 
 @pytest.fixture
@@ -373,56 +462,86 @@ def api(sites, logical_nodes, assets):
     return TestClient(app)
 
 
+@pytest.fixture
+def node_api(nodes_in_regions):
+    """The node router has its own inventory: the node fixtures share sites and logical nodes with the others."""
+    engine = SimpleNamespace(
+        inventory=SimpleNamespace(node_instances=nodes_in_regions.nodes), device_config_manager=SimpleNamespace()
+    )
+    app = FastAPI()
+    app.include_router(nodes_router.create_router(engine))
+    return TestClient(app)
+
+
 BASE = "/api/v1/inventory"
 
 
-def listed(response, field):
+@pytest.mark.parametrize(
+    ("client", "path", "params", "field", "expected"),
+    [
+        ("node_api", "node_instances", {"site": ["hq", "lund"]}, "hostname", ["core-a", "core-d"]),
+        (
+            "node_api",
+            "node_instances",
+            {"role": ["core", "edge"], "admin_status": ["active", "planned"]},
+            "hostname",
+            ["core-a", "edge-b"],
+        ),
+        (
+            "node_api",
+            "node_instances",
+            {"region": ["north", "south"], "site": "oslo"},
+            "hostname",
+            ["dist-c"],
+        ),
+        (
+            "node_api",
+            "node_instances",
+            {"collection_status": ["unknown"]},
+            "hostname",
+            ["core-a", "core-d", "dist-c", "edge-b"],
+        ),
+        ("api", "sites", {"country": ["Norway", "France"]}, "name", ["bergen", "oslo-dc", "paris"]),
+        ("api", "sites", {"region": ["north", "south"], "city": "Paris"}, "name", ["paris"]),
+        ("api", "logical_nodes", {"site": ["hq", "lund"]}, "hostname", ["core-a", "core-d"]),
+        ("api", "logical_nodes", {"role": ["core", "edge"], "assigned": "false"}, "hostname", ["core-a", "edge-b"]),
+        ("api", "assets", {"vendor": ["juniper", "arista"]}, "serial_number", ["AR4444", "JN3333"]),
+        ("api", "assets", {"hardware_model": "C9300", "os": ["cisco_iosxe"]}, "serial_number", ["FOC1111"]),
+    ],
+)
+def test_a_repeated_query_parameter_is_a_list_of_values(request, client, path, params, field, expected):
+    response = request.getfixturevalue(client).get(f"{BASE}/{path}", params=params)
+
     assert response.status_code == 200, response.text
-    return sorted(item[field] for item in response.json()["items"])
+    assert sorted(item[field] for item in response.json()["items"]) == expected
 
 
-def test_a_repeated_query_parameter_is_a_list_on_the_site_list(api):
-    assert listed(api.get(f"{BASE}/sites", params={"country": ["Norway", "France"]}), "name") == [
-        "bergen",
-        "oslo-dc",
-        "paris",
-    ]
-    assert listed(api.get(f"{BASE}/sites", params={"region": ["north", "south"], "city": "Paris"}), "name") == ["paris"]
-
-
-def test_a_repeated_query_parameter_is_a_list_on_the_logical_node_list(api):
-    assert listed(api.get(f"{BASE}/logical_nodes", params={"site": ["hq", "lund"]}), "hostname") == [
-        "core-a",
-        "core-d",
-    ]
-    assert listed(
-        api.get(f"{BASE}/logical_nodes", params={"role": ["core", "edge"], "assigned": "false"}), "hostname"
-    ) == [
-        "core-a",
-        "edge-b",
-    ]
-
-
-def test_a_repeated_query_parameter_is_a_list_on_the_asset_list(api):
-    assert listed(api.get(f"{BASE}/assets", params={"vendor": ["juniper", "arista"]}), "serial_number") == [
-        "AR4444",
-        "JN3333",
-    ]
-    assert listed(
-        api.get(f"{BASE}/assets", params={"hardware_model": "C9300", "os": ["cisco_iosxe"]}), "serial_number"
-    ) == ["FOC1111"]
+def test_a_status_that_does_not_exist_is_refused(node_api):
+    assert node_api.get(f"{BASE}/node_instances", params={"admin_status": ["active", "sleeping"]}).status_code == 422
 
 
 @pytest.mark.parametrize(
-    ("path", "expected"),
+    ("client", "path", "expected"),
     [
-        pytest.param(
+        (
+            "node_api",
+            "node_instances",
+            {
+                "role": ["core", "dist", "edge"],
+                "vendor": ["arista", "cisco", "juniper"],
+                "os": ["arista_eos", "cisco_iosxe", "cisco_nxos", "juniper_junos"],
+            },
+        ),
+        # `stockholm` and `Stockholm` are one city to the filter, so it is offered once.
+        (
+            "api",
             "sites",
             {"country": ["France", "Norway", "Sweden"], "city": ["Bergen", "Oslo", "Paris", "Stockholm"]},
-            id="sites",
         ),
-        pytest.param("logical_nodes", {"role": ["core", "dist", "edge"]}, id="logical nodes"),
-        pytest.param(
+        ("api", "logical_nodes", {"role": ["core", "dist", "edge"]}),
+        (
+            # An asset with no driver adds nothing to the drivers.
+            "api",
             "assets",
             {
                 "vendor": ["arista", "cisco", "juniper"],
@@ -430,12 +549,11 @@ def test_a_repeated_query_parameter_is_a_list_on_the_asset_list(api):
                 "hardware_model": ["C9300", "C9300-48P", "DCS-7050", "EX4300"],
                 "ned_id": ["CiscoIOSCLIDriver", "JuniperJunosCLIDriver"],
             },
-            id="assets",
         ),
     ],
 )
-def test_the_filter_options_are_served_and_are_not_taken_for_an_id(api, path, expected):
-    response = api.get(f"{BASE}/{path}/filter_options")
+def test_the_filter_options_are_served_and_are_not_taken_for_an_id(request, client, path, expected):
+    response = request.getfixturevalue(client).get(f"{BASE}/{path}/filter_options")
 
     assert response.status_code == 200, response.text
     assert response.json() == expected
