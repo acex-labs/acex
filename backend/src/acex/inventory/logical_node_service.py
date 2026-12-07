@@ -1,16 +1,24 @@
 import inspect
+from typing import Annotated
 
-from acex.inventory.region_assignment_manager import site_names_in_region
+from acex.inventory.region_assignment_manager import site_names_allowed, site_names_in_region
 from acex.inventory.uniqueness import LOGICAL_NODE_HOSTNAME, as_id, require_text, unique
 from acex.models import LogicalNode
 from acex.models.node import Node
 from acex.models.regions import SiteRegionAssignment
-from acex.search.match import quick_match
+from acex.search.match import as_list, distinct_values, exact_any, quick_match
 from acex.utils.identity import key_of
 from acex_devkit.models.logical_node import LogicalNodeConfigResponse, LogicalNodeListResponse, LogicalNodeResponse
 from acex_devkit.models.pagination import PaginatedResponse
-from fastapi import HTTPException
+from fastapi import HTTPException, Query
+from pydantic import BaseModel
 from sqlmodel import select
+
+
+class LogicalNodeFilterOptions(BaseModel):
+    """The values the logical node list can be filtered on that are not a fixed set: the ones logical nodes have."""
+
+    role: list[str]
 
 
 class LogicalNodeService:
@@ -80,9 +88,9 @@ class LogicalNodeService:
 
     async def query(
         self,
-        role: str = None,
-        site: str = None,
-        region: str = None,
+        role: Annotated[list[str] | None, Query()] = None,
+        site: Annotated[list[str] | None, Query()] = None,
+        region: Annotated[list[str] | None, Query()] = None,
         sequence: int = None,
         hostname: str = None,
         assigned: bool | None = None,
@@ -90,26 +98,37 @@ class LogicalNodeService:
         offset: int = 0,
         q: str | None = None,  # text found in the hostname, site or role, or the number that is the id
     ) -> PaginatedResponse[LogicalNodeListResponse]:
+        """The logical nodes, filtered and searched, a page of them.
+
+        `role`, `site` and `region` may each be given more than once: a logical node matches a filter when it has any
+        of its values. `role` and `site` match a whole value, ignoring case (`hq` is not also `hq-2`). A `region` is
+        every site in it, and with `site` too a logical node has to be at one of those sites and in one of those
+        regions. `hostname` is matched as a part of the name. Every filter narrows the result together with the
+        others, and with `q`.
+        """
 
         query_filters = {
             k: v
             for k, v in {
-                "role": role,
                 "sequence": sequence,
                 "hostname": hostname,
             }.items()
             if v is not None
         }
 
-        if region and self.db_manager:
-            site_names = site_names_in_region(self.db_manager, region)
-            if not site_names:
-                return PaginatedResponse(items=[], total=0, limit=limit, offset=offset)
-            query_filters["site"] = site_names
-        elif site is not None:
-            query_filters["site"] = site
-
         extra_filters = []
+        # Regions are looked up in the database; without one a region filter says nothing, as it never did.
+        regions = as_list(region) if self.db_manager else []
+        site_names = site_names_allowed(
+            lambda name: site_names_in_region(self.db_manager, name), regions, as_list(site)
+        )
+        if site_names is not None and not site_names:
+            return PaginatedResponse(items=[], total=0, limit=limit, offset=offset)
+        if site_names:
+            extra_filters.append(exact_any(LogicalNode.site, site_names))
+        roles = as_list(role)
+        if roles:
+            extra_filters.append(exact_any(LogicalNode.role, roles))
         if assigned is not None:
             assigned_ids = select(Node.logical_node_id)
             if assigned:
@@ -149,6 +168,14 @@ class LogicalNodeService:
             items.append(LogicalNodeListResponse(**ln_data))
 
         return PaginatedResponse(items=items, total=result["total"], limit=limit, offset=offset)
+
+    async def filter_options(self) -> LogicalNodeFilterOptions:
+        """The roles that logical nodes have, for the list's filters to offer.
+
+        Roles are free text, which is why the logical nodes are asked; the sets of sites and regions come from their
+        own lists.
+        """
+        return LogicalNodeFilterOptions(**distinct_values(self.adapter, {"role": LogicalNode.role}))
 
     def _node_ids(self, logical_node_id: str) -> list[int]:
         # External plugins may use non-integer IDs; those never link to Node rows.

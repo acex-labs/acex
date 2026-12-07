@@ -11,10 +11,10 @@ app = typer.Typer(help="Asset resource commands")
 def list_cmd(
     ctx: typer.Context,
     # Filters (match backend query params)
-    vendor: str | None = typer.Option(None, help="Filter by vendor (prefix match)"),
-    os: str | None = typer.Option(None, "--os", help="Filter by OS"),
-    hardware_model: str | None = typer.Option(None, help="Filter by hardware model"),
-    ned_id: str | None = typer.Option(None, help="Filter by NED ID"),
+    vendor: str | None = typer.Option(None, help="Filter by vendor (the whole vendor name)"),
+    os: str | None = typer.Option(None, "--os", help="Filter by OS (the whole name, e.g. cisco_iosxe)"),
+    hardware_model: str | None = typer.Option(None, help="Filter by hardware model (the whole model name)"),
+    ned_id: str | None = typer.Option(None, help="Filter by NED ID (the whole name)"),
     serial_number: str | None = typer.Option(None, help="Filter by serial number"),
     assigned: bool | None = typer.Option(None, help="Filter assigned/unassigned"),
     # Pagination

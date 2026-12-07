@@ -11,8 +11,8 @@ app = typer.Typer(help="Logical node resource commands")
 def list_cmd(
     ctx: typer.Context,
     # Filters (match backend query params)
-    role: str | None = typer.Option(None, help="Filter by role (prefix match)"),
-    site: str | None = typer.Option(None, help="Filter by site (prefix match)"),
+    role: str | None = typer.Option(None, help="Filter by role (the whole role)"),
+    site: str | None = typer.Option(None, help="Filter by site (the whole site name)"),
     hostname: str | None = typer.Option(None, help="Filter by hostname (prefix match)"),
     sequence: int | None = typer.Option(None, help="Filter by sequence number"),
     assigned: bool | None = typer.Option(None, help="Filter assigned/unassigned"),
