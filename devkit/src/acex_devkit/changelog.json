@@ -5,8 +5,17 @@
   "releases": [
     {
       "version": "5.0.0",
-      "date": "2026-12-06",
+      "date": "2026-12-07",
       "entries": [
+        {
+          "id": "20261207-cisco-business-firmware-is-the-os-cisco-smb",
+          "kind": "changed",
+          "title": "Cisco Business firmware is the OS cisco_smb",
+          "description": "`OS.cisco_business` is `OS.cisco_smb`, `CiscoBusinessDevice` is `CiscoSMBDevice` and `CiscoBusinessVersions` is `CiscoSMBVersions`, to match the driver's NED id `cisco-smb-cli`.",
+          "breaking": true,
+          "audience": "developer",
+          "refs": []
+        },
         {
           "id": "20261203-cve-models-for-applicability-and-handling",
           "kind": "changed",
@@ -17,10 +26,55 @@
           "refs": []
         },
         {
+          "id": "20261207-a-sessions-entries-can-be-clicks",
+          "kind": "added",
+          "title": "A session's entries can be steps of the click trail",
+          "description": "`AuditSessionEntry` has `kind` (`call`, `page`, `click` or `error`) and `label`, and its `method` and `status` are `None`\nfor a step of the trail. `AuditTrailEvent`, `AuditTrailBatch` and `AuditTrailSettings` are what the web interface sends\nto `POST /api/v1/audit/trail` and asks of `GET /api/v1/audit/trail`.",
+          "breaking": false,
+          "audience": "developer",
+          "refs": []
+        },
+        {
           "id": "20261130-allowed-and-valuerange-say-what-a-model",
           "kind": "added",
           "title": "Allowed and ValueRange say what a model field takes, for the docs",
           "description": "Mark a field with `Annotated[AttributeValue[str] | None, Allowed(\"udp\", \"tcp\")]` or `ValueRange(1, 10)` to have the component catalog document its values, without validating them. Use a `Literal` or an `Enum` when the field should reject other values. The spanning tree mode, the hold count, MST instance id and max hops, the direction of an ACL on a line, the transport of a log server, the ACL action, duplex, the password hash type and the sFlow DSCP are marked.",
+          "breaking": false,
+          "audience": "developer",
+          "refs": []
+        },
+        {
+          "id": "20261207-audit-entries-can-be-calls-to-the-api",
+          "kind": "added",
+          "title": "An audit entry can be a call to the API, and a session's calls can be listed",
+          "description": "`AuditEventResponse` has `method`, `route`, `path_params`, `status`, `session_id`, `last_at` and `count`, which are set\nonly for a recorded call to the API and are `None` for the entries of actions. `AuditSessionEntry` and\n`AuditSessionList` hold the calls of one session without who made them.",
+          "breaking": false,
+          "audience": "developer",
+          "refs": []
+        },
+        {
+          "id": "20261206-cve-targets-people-add",
+          "kind": "added",
+          "title": "CVE targets people add",
+          "description": "`CveTarget` has `source` (`inventory` or `manual`), `added_by` and `added_at`,\nand `os` is optional. `CveTargetCreate` takes a CPE product as an NVD match\nstring and refuses one with a version.",
+          "breaking": false,
+          "audience": "developer",
+          "refs": []
+        },
+        {
+          "id": "20261206-cve-overdue",
+          "kind": "added",
+          "title": "CVEs say when a decision is overdue",
+          "description": "`CveListItem` and `CveResponse` have `overdue`: acknowledged with a review date\nthat has passed.",
+          "breaking": false,
+          "audience": "developer",
+          "refs": []
+        },
+        {
+          "id": "20261207-usage-statistics-of-the-audit-log",
+          "kind": "added",
+          "title": "Models for the usage statistics of the audit log",
+          "description": "`AuditUsage`, with `AuditActiveUsers`, `AuditPageViews` and `AuditFunctionUse`, is what `GET /api/v1/audit/usage`\nanswers, and `AuditUsageAccess` what `GET /api/v1/audit/usage/access` answers.",
           "breaking": false,
           "audience": "developer",
           "refs": []
@@ -39,6 +93,15 @@
           "kind": "added",
           "title": "The job list rows say who started each job",
           "description": "`JobSummary`, the rows of `GET /api/v1/workers/jobs`, has a new required field `created_by`, the same value as on `JobResponse`. Code that builds a `JobSummary` by hand has to set it.\n\nThe job list is answered with the new `JobPage`, a `PaginatedResponse[JobSummary]` with `sees_all`, which is false for a caller who may see only the jobs they started. Code that reads the list as a `PaginatedResponse` keeps working.",
+          "breaking": false,
+          "audience": "developer",
+          "refs": []
+        },
+        {
+          "id": "20261205-the-waystream-asr7348-ac-and-its-ports",
+          "kind": "added",
+          "title": "The Waystream ASR7348-AC is a hardware model, with its ports",
+          "description": "`device_types.get(\"ASR7348-AC\")` has 48 ports in module 0 (1G and 2.5G copper) and 4 uplinks in module 1 (10G and 25G).",
           "breaking": false,
           "audience": "developer",
           "refs": []

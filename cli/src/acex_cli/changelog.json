@@ -4,6 +4,30 @@
   "name": "ACEX CLI",
   "releases": [
     {
+      "version": "5.1.0",
+      "date": "2026-12-07",
+      "entries": [
+        {
+          "id": "20261207-acex-asset-list-and-logical-node-list",
+          "kind": "changed",
+          "title": "acex asset list and logical-node list match whole values",
+          "description": "`acex asset list` now matches `--vendor`, `--os`, `--hardware-model` and `--ned-id`, and `acex logical-node list` matches `--role` and `--site`, by the whole value, ignoring case. `--os cisco_iosxe` finds those assets, but `--os ios` no longer does, and `--site hq` no longer also lists `hq-2`. Give the full value; a part of it finds nothing.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        },
+        {
+          "id": "20261204-acex-node-list-site-matches-the-whole",
+          "kind": "changed",
+          "title": "acex node list --site matches the whole site name",
+          "description": "The node list now matches a site by its whole name, ignoring case, so `--site hq` no longer also lists the nodes at `hq-2`. Give the full name of the site; a part of it finds nothing.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        }
+      ]
+    },
+    {
       "version": "5.0.0",
       "date": "2026-11-06",
       "entries": [
