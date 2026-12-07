@@ -14,7 +14,7 @@ _SEVERITY_EMOJI = {
 }
 
 
-def _build_blocks(payload: BugReportCreate, reporter: str) -> list[dict]:
+def _build_blocks(payload: BugReportCreate, reporter: str | None, session_id: str | None = None) -> list[dict]:
     emoji = _SEVERITY_EMOJI.get(payload.severity, "⚪")
     blocks: list[dict] = [
         {
@@ -25,7 +25,8 @@ def _build_blocks(payload: BugReportCreate, reporter: str) -> list[dict]:
             "type": "section",
             "fields": [
                 {"type": "mrkdwn", "text": f"*Severity:*\n{payload.severity.upper()}"},
-                {"type": "mrkdwn", "text": f"*Reporter:*\n{reporter}"},
+                *([{"type": "mrkdwn", "text": f"*Reporter:*\n{reporter}"}] if reporter else []),
+                *([{"type": "mrkdwn", "text": f"*Session:*\n{session_id}"}] if session_id else []),
             ],
         },
         {
@@ -53,9 +54,10 @@ def _build_blocks(payload: BugReportCreate, reporter: str) -> list[dict]:
 
 async def dispatch(
     payload: BugReportCreate,
-    reporter_id: str,
+    reporter_id: str | None,
     reporter_email: str | None,
     settings: SlackBugReportSettings,
+    session_id: str | None = None,
 ) -> bool:
     """Post a bug report to Slack. Returns True if sent, False if not configured."""
     if not settings.configured:
@@ -63,7 +65,7 @@ async def dispatch(
         return False
 
     reporter = reporter_email or reporter_id
-    blocks = _build_blocks(payload, reporter)
+    blocks = _build_blocks(payload, reporter, session_id)
 
     async with httpx.AsyncClient(timeout=10) as client:
         resp = await client.post(settings.webhook_url.get_secret_value(), json={"blocks": blocks})

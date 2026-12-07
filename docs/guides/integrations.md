@@ -136,4 +136,6 @@ ACEX_BUG_REPORT_FILE_DIR=/var/lib/acex/bug-reports
 
 A report is accepted (202) when at least one target took it, and the answer names them in `dispatched_to`. A report that no target took is not saved anywhere, so it is refused and the web UI says that it was not sent: 502 when every configured target failed, 503 when none is configured. Why a target failed is in the backend log.
 
+A report shows who sent it, by id and email, and the session it was sent from when the web interface sends one (the header `X-ACEX-Session`; see [the audit log](api-faq.md)). The session id is random, one for each browser tab, and with the audit log recording calls it leads to what the person did and ran before the problem. To keep a report from naming the reporter, set `ACEX_BUG_REPORT_INCLUDE_REPORTER=false`: the report then carries the session id and neither the id nor the email. The default is `true`.
+
 The names carry the `ACEX_` prefix, like every other setting. A variable without it, such as `BUG_REPORT_FILE_DIR`, is not read.

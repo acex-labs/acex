@@ -20,9 +20,16 @@ request_log = logging.getLogger("acex.audit.requests")
 
 #: The methods of a call that changes or runs something.
 CHANGING = frozenset({"POST", "PUT", "PATCH", "DELETE"})
-SESSION_HEADER = b"x-acex-session"
+SESSION_HEADER = "x-acex-session"
 #: A session id is made by a program, so a value that is not one is dropped instead of kept.
 _SESSION_ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+
+
+def session_id_from(text: str | None) -> str | None:
+    """The session id the header carried, or None when there was none or it is not one."""
+    return text if text and _SESSION_ID.match(text) else None
+
+
 #: How many calls wait to be written. A call that finds the queue full is not recorded, and the log says so.
 QUEUE_SIZE = 10_000
 BATCH_SIZE = 500
@@ -217,9 +224,8 @@ class RequestRecorder:
             return
         session = None
         for name, value in scope.get("headers", []):
-            if name == SESSION_HEADER:
-                text = value.decode("latin-1")
-                session = text if _SESSION_ID.match(text) else None
+            if name == SESSION_HEADER.encode():
+                session = session_id_from(value.decode("latin-1"))
                 break
         record = RequestRecord(
             at=datetime.now(UTC),

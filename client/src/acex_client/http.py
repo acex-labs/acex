@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from collections.abc import Iterator
+import re
+import uuid
+from collections.abc import Callable, Iterator
 from typing import Any
 
 import httpx
@@ -25,6 +27,16 @@ _STATUS_MAP: dict[int, type[AcexHTTPError]] = {
     409: AcexConflictError,
     422: AcexValidationError,
 }
+
+
+SESSION_HEADER = "X-ACEX-Session"
+_SESSION_ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+
+
+def is_session_id(value: object) -> bool:
+    """Whether `value` is something the API accepts as a session id: 1 to 64 letters, digits, dots, dashes and
+    underscores."""
+    return isinstance(value, str) and _SESSION_ID.match(value) is not None
 
 
 class _BearerAuth(httpx.Auth):
@@ -55,17 +67,40 @@ class RestClient:
         *,
         verify: bool = True,
         timeout: float = 30.0,
+        session_id: str | Callable[[], str | None] | None = None,
     ):
         self.base_url = base_url
         self.auth = auth
         self.verify = verify
+        if session_id is None:
+            session_id = "c-" + uuid.uuid4().hex[:16]
+        if isinstance(session_id, str) and not is_session_id(session_id):
+            raise ValueError(f"session_id must be 1 to 64 letters, digits, dots, dashes or underscores: {session_id!r}")
+        self._session_id = session_id
+        self._host = httpx.URL(base_url).host
         self._client = httpx.Client(
             base_url=base_url,
             auth=_BearerAuth(auth),
             verify=verify,
             timeout=timeout,
             follow_redirects=True,
+            event_hooks={"request": [self._add_session_id]},
         )
+
+    @property
+    def session_id(self) -> str | None:
+        """The session id that is sent now: the one given or made for this client, or what the function gives."""
+        value = self._session_id() if callable(self._session_id) else self._session_id
+        return value if is_session_id(value) else None
+
+    def _add_session_id(self, request: httpx.Request) -> None:
+        # Only to the API: a redirect carries the headers of the call on to its next hop, so they are taken off there.
+        if request.url.host != self._host:
+            request.headers.pop(SESSION_HEADER, None)
+            return
+        session_id = self.session_id
+        if session_id:
+            request.headers[SESSION_HEADER] = session_id
 
     def close(self) -> None:
         self._client.close()
@@ -154,4 +189,4 @@ class RestClient:
         raise exc_class(status_code, body)
 
 
-__all__ = ["RestClient"]
+__all__ = ["SESSION_HEADER", "RestClient", "is_session_id"]

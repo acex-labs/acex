@@ -42,6 +42,9 @@ class FileBugReportSettings(Section, name="bug_report.file"):
 
 
 class BugReportSettings(Section, name="bug_report"):
+    #: Whether a report names who sent it, by id and email. Off, a report carries the session id and nothing that names
+    #: the reporter.
+    include_reporter: bool = True
     ado: AdoBugReportSettings = Field(default_factory=AdoBugReportSettings)
     slack: SlackBugReportSettings = Field(default_factory=SlackBugReportSettings)
     file: FileBugReportSettings = Field(default_factory=FileBugReportSettings)
