@@ -2,8 +2,9 @@
 the action itself, and is never changed or removed by the API."""
 
 from datetime import datetime
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from acex_devkit.models.pagination import PaginatedResponse
 
@@ -40,16 +41,47 @@ class AuditList(PaginatedResponse[AuditEventResponse]):
 
 
 class AuditSessionEntry(BaseModel):
-    """A call made in one session, without who made it."""
+    """What happened in one session, without who it was: a call to the API, or a step of the click trail."""
 
     at: datetime
+    kind: Literal["call", "page", "click", "error"] = "call"
+    #: For a call, the route as declared; for a step of the trail, the page it was taken on.
+    route: str
+    #: What was clicked, or what the error said. None for a call and a page.
+    label: str | None = None
+    method: str | None = None
+    path_params: dict[str, str] = Field(default_factory=dict)
+    status: int | None = None
     last_at: datetime | None = None
     count: int = 1
-    method: str
-    route: str
-    path_params: dict[str, str] = Field(default_factory=dict)
-    status: int
 
 
 class AuditSessionList(PaginatedResponse[AuditSessionEntry]):
-    """The calls of one session, the first first."""
+    """The calls and the click trail of one session, the first first."""
+
+
+class AuditTrailEvent(BaseModel):
+    """A step in the web interface: a page that was opened, something that was clicked, or an error of the page."""
+
+    kind: Literal["page", "click", "error"]
+    #: The path of the page. A query or a fragment is cut off, since it can hold what someone typed.
+    path: str = Field(min_length=1, max_length=500)
+    label: str | None = Field(default=None, max_length=200)
+    #: How long before the batch was sent it happened. The time is counted from the server's clock, so that the trail
+    #: and the calls are in the same order whatever the clock of the browser says.
+    age_ms: int = Field(default=0, ge=0, le=3_600_000)
+
+    @field_validator("path")
+    @classmethod
+    def _without_query(cls, value: str) -> str:
+        return value.split("?", 1)[0].split("#", 1)[0]
+
+
+class AuditTrailBatch(BaseModel):
+    events: list[AuditTrailEvent] = Field(min_length=1, max_length=100)
+
+
+class AuditTrailSettings(BaseModel):
+    """Whether the web interface should send its click trail."""
+
+    enabled: bool

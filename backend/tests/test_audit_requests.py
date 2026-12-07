@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from acex.api import auth
-from acex.audit import RequestRecord
+from acex.audit import AuditLog, RequestRecord
 from acex.audit.requests import DatabaseTarget, ReadCollapser, pseudonym
 from acex.automation_engine.automationengine import AutomationEngine
 from acex.database import Connection
@@ -178,7 +178,7 @@ def test_a_session_id_that_is_not_one_is_dropped(make):
 
 def test_the_api_does_not_start_on_settings_that_would_record_nothing(make):
     build, _, _ = make
-    with pytest.raises(ValueError, match="where to keep the calls"):
+    with pytest.raises(ValueError, match="where to keep what is recorded"):
         build({"changes": True, "pseudonym_key": "k"}).create_app()
     with pytest.raises(ValueError, match="ACEX_AUDIT_PSEUDONYM_KEY"):
         build({"changes": True, "database": {"enabled": True}}).create_app()
@@ -350,3 +350,127 @@ def test_a_joined_row_is_written_when_its_time_is_up_and_not_only_when_the_api_s
             client.get(CREDENTIALS, headers=headers())
         time.sleep(1.6)
         assert [r.count for r in calls(engine)] == [2]
+
+
+TRAIL = "/api/v1/audit/trail"
+CLICKS = {"clicks": True, "pseudonym_key": "a-secret-key", "database": {"enabled": True}}
+
+
+def step(kind="click", path="/inventory/nodes", **more) -> dict:
+    return {"kind": kind, "path": path, **more}
+
+
+def trail_rows(engine) -> list[AuditEvent]:
+    session = next(engine.db.get_session())
+    try:
+        found = select(AuditEvent).where(AuditEvent.action.startswith("ui.")).order_by(AuditEvent.at)
+        return list(session.exec(found))
+    finally:
+        session.close()
+
+
+def test_the_trail_is_not_taken_unless_asked_for(make):
+    build, headers, _ = make
+    engine = build(ON)
+    with TestClient(engine.create_app()) as client:
+        assert client.get(TRAIL, headers=headers()).json() == {"enabled": False}
+        refused = client.post(TRAIL, json={"events": [step()]}, headers={**headers(), "X-ACEX-Session": "tab-1"})
+        assert refused.status_code == 404
+    assert trail_rows(engine) == []
+
+
+def test_a_step_is_recorded_with_who_as_a_pseudonym_the_session_and_the_page_without_its_query(make):
+    build, headers, calls = make
+    engine = build({**CLICKS, "changes": True, "reads": True, "collapse_seconds": 0})
+    with TestClient(engine.create_app()) as client:
+        sent = {**headers(sub="alice"), "X-ACEX-Session": "tab-1"}
+        assert client.get(TRAIL, headers=sent).json() == {"enabled": True}
+        added = client.post(
+            TRAIL, json={"events": [step(path="/inventory/nodes?search=typed#x", label="Save")]}, headers=sent
+        )
+        assert added.status_code == 204
+    (row,) = trail_rows(engine)
+    assert (row.action, row.route, row.subject_label, row.session_id) == (
+        "ui.click",
+        "/inventory/nodes",
+        "Save",
+        "tab-1",
+    )
+    assert row.actor == pseudonym("a-secret-key", "alice")
+    assert row.method is None and "typed" not in json.dumps(row.model_dump(mode="json"))
+    # Neither asking about the trail nor sending it is a call of its own in the log.
+    assert calls(engine) == []
+
+
+def test_the_clicks_and_the_calls_of_a_session_are_listed_together_in_time_order(make):
+    build, headers, _ = make
+    engine = build({**CLICKS, "changes": True})
+    with TestClient(engine.create_app()) as client:
+        sent = {**headers(), "X-ACEX-Session": "tab-1"}
+        client.post(CREDENTIALS, json=NEW_CREDENTIAL, headers=sent)
+        events = [step("page", age_ms=60_000), step("click", label="New credential", age_ms=30_000), step("error")]
+        assert client.post(TRAIL, json={"events": events}, headers=sent).status_code == 204
+    listed = AuditLog(engine.db).session_calls("tab-1").items
+    assert [(e.kind, e.label, e.method) for e in listed] == [
+        ("page", None, None),
+        ("click", "New credential", None),
+        ("call", None, "POST"),
+        ("error", None, None),
+    ]
+
+
+def test_the_trail_does_not_show_among_the_entries_of_actions(make):
+    build, headers, _ = make
+    engine = build(CLICKS)
+    with TestClient(engine.create_app()) as client:
+        client.post(TRAIL, json={"events": [step()]}, headers={**headers(), "X-ACEX-Session": "tab-1"})
+    log = AuditLog(engine.db)
+    assert log.query().total == 0
+    assert log.query(kind="trail").total == 1
+    assert log.query(kind="calls").total == 0
+    assert log.query(session_id="tab-1").total == 1
+
+
+@pytest.mark.parametrize(
+    ("body", "session", "expected"),
+    [
+        ({"events": [step()]}, None, 400),
+        ({"events": [step()]}, "not an id!", 400),
+        ({"events": []}, "tab-1", 422),
+        ({"events": [step()] * 101}, "tab-1", 422),
+        ({"events": [step(label="x" * 201)]}, "tab-1", 422),
+        ({"events": [step("typed")]}, "tab-1", 422),
+        ({"events": [step(age_ms=-1)]}, "tab-1", 422),
+    ],
+)
+def test_a_batch_that_is_not_as_it_should_be_is_refused(make, body, session, expected):
+    build, headers, _ = make
+    engine = build(CLICKS)
+    with TestClient(engine.create_app()) as client:
+        sent = {**headers(), **({"X-ACEX-Session": session} if session else {})}
+        assert client.post(TRAIL, json=body, headers=sent).status_code == expected
+    assert trail_rows(engine) == []
+
+
+def test_the_trail_of_an_excluded_client_is_not_recorded(make):
+    build, headers, _ = make
+    engine = build({**CLICKS, "exclude_clients": ["robot"]})
+    with TestClient(engine.create_app()) as client:
+        sent = {**headers(azp="robot"), "X-ACEX-Session": "tab-1"}
+        assert client.post(TRAIL, json={"events": [step()]}, headers=sent).status_code == 204
+    assert trail_rows(engine) == []
+
+
+def test_the_retention_removes_old_steps_too(make):
+    build, headers, _ = make
+    engine = build(CLICKS)
+    with TestClient(engine.create_app()) as client:
+        client.post(TRAIL, json={"events": [step()]}, headers={**headers(), "X-ACEX-Session": "tab-1"})
+    assert engine.audit_requests.database.purge(now=datetime.now(UTC) + timedelta(days=91)) == 1
+    assert trail_rows(engine) == []
+
+
+def test_the_trail_needs_a_place_to_be_kept(make):
+    build, _, _ = make
+    with pytest.raises(ValueError, match="where to keep what is recorded"):
+        build({"clicks": True, "pseudonym_key": "k"}).create_app()

@@ -4,11 +4,22 @@ from typing import Literal
 
 from acex.models.audit import AuditChange, AuditEvent
 from acex_devkit.models.audit import AuditEventResponse, AuditList, AuditSessionEntry, AuditSessionList
-from sqlalchemy import or_
+from sqlalchemy import and_, or_
 from sqlmodel import func, select
 
 #: The actor of what ACEX does by itself.
 SYSTEM = "system"
+
+#: The rows of the click trail, and every row that was recorded rather than written with an action: a call to the API
+#: or a step of the trail. The retention removes the recorded ones.
+TRAIL = AuditEvent.action.startswith("ui.")
+RECORDED = or_(AuditEvent.method.is_not(None), TRAIL)
+_KINDS = {
+    "events": and_(AuditEvent.method.is_(None), ~TRAIL),
+    "calls": AuditEvent.method.is_not(None),
+    "trail": TRAIL,
+    "recorded": RECORDED,
+}
 
 
 class AuditLog:
@@ -57,7 +68,7 @@ class AuditLog:
         since: datetime | None = None,
         until: datetime | None = None,
         q: str | None = None,
-        kind: Literal["events", "calls", "all"] | None = None,
+        kind: Literal["events", "calls", "trail", "all"] | None = None,
         route: str | None = None,
         method: str | None = None,
         status: int | None = None,
@@ -67,16 +78,19 @@ class AuditLog:
     ) -> AuditList:
         """A page of entries, the latest first. `action` matches from the start, so "job." is every job action; `q`
         is a case-insensitive contains on the summary and the subject's name. `kind` says whether the page holds the
-        entries of actions, the recorded calls to the API, or both. Asked for nothing, it is the entries, and the calls
-        as soon as a filter that only a call has (`route`, `method`, `status`, `session_id`) is given, so that the
-        calls do not bury the entries of jobs and vulnerabilities. `route` matches from the start."""
+        entries of actions, the recorded calls to the API, the click trail, or all of it. Asked for nothing, it is the
+        entries, so that what was recorded does not bury the jobs and vulnerabilities. `method` and `status` make it
+        the calls, and `route` or `session_id` the calls and the trail. `route` matches from the start."""
         where = []
         if kind is None:
-            kind = "calls" if any(value is not None for value in (route, method, status, session_id)) else "events"
-        if kind == "events":
-            where.append(AuditEvent.method.is_(None))
-        elif kind == "calls":
-            where.append(AuditEvent.method.is_not(None))
+            if method is not None or status is not None:
+                kind = "calls"
+            elif route is not None or session_id is not None:
+                kind = "recorded"
+            else:
+                kind = "events"
+        if kind != "all":
+            where.append(_KINDS[kind])
         if route:
             where.append(AuditEvent.route.startswith(route, autoescape=True))
         if method:
@@ -115,8 +129,8 @@ class AuditLog:
             session.close()
 
     def session_calls(self, session_id: str, limit: int = 100, offset: int = 0) -> AuditSessionList:
-        """What one session did, the first call first, without who made the calls."""
-        where = (AuditEvent.method.is_not(None), AuditEvent.session_id == session_id)
+        """What one session did, the first first, without who did it: its calls and its click trail."""
+        where = (RECORDED, AuditEvent.session_id == session_id)
         session = next(self.db.get_session())
         try:
             total = session.exec(select(func.count()).select_from(AuditEvent).where(*where)).one()
@@ -127,6 +141,8 @@ class AuditLog:
                 items=[
                     AuditSessionEntry(
                         at=e.at,
+                        kind="call" if e.method else e.action.removeprefix("ui."),
+                        label=None if e.method else e.subject_label,
                         last_at=e.last_at,
                         count=e.count or 1,
                         method=e.method,

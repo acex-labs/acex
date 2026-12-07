@@ -21,6 +21,7 @@ class LogAuditSettings(Section, name="audit.log"):
 class AuditSettings(Section, name="audit"):
     changes: bool = False
     reads: bool = False
+    clicks: bool = False
     collapse_seconds: int = Field(default=300, ge=0)
     user_id: Literal["pseudonym", "name", "none"] = "pseudonym"
     pseudonym_key: SecretStr | None = None

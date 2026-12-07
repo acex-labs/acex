@@ -10,8 +10,11 @@ from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
 from acex import permissions
+from acex.audit.audit_log import RECORDED
+from acex.constants import BASE_URL
 from acex.models.audit import AuditEvent
 from acex.settings.audit import AuditSettings
+from acex_devkit.models.audit import AuditTrailEvent
 from sqlmodel import delete
 
 logger = logging.getLogger("acex.audit.recorder")
@@ -21,6 +24,9 @@ request_log = logging.getLogger("acex.audit.requests")
 #: The methods of a call that changes or runs something.
 CHANGING = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 SESSION_HEADER = "x-acex-session"
+#: Where the web interface asks about and sends its click trail. Not recorded as a call: it would add a row for every
+#: batch of the trail it carries.
+TRAIL_PATH = f"{BASE_URL}/audit/trail"
 #: A session id is made by a program, so a value that is not one is dropped instead of kept.
 _SESSION_ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 
@@ -42,18 +48,23 @@ class RequestRecord:
     at: datetime
     #: Written as the settings say, or None.
     user_id: str | None
-    method: str
-    #: The route as it is declared, `/api/v1/nodes/{id}`, so that calls on different nodes are the same route.
+    method: str | None
+    #: The route as it is declared, `/api/v1/nodes/{id}`, so that calls on different nodes are the same route. For a
+    #: step of the click trail, the path of the page.
     route: str
     #: The ids that were in the path. Never the query, the headers or the bodies.
     path_params: dict[str, str] = field(default_factory=dict)
-    status: int = 0
+    status: int | None = 0
     session_id: str | None = None
     #: The last of the calls this one stands for, and how many they were: more than one only for reads that were joined.
     last_at: datetime | None = None
     count: int = 1
     #: A read that may be joined with the same reads that follow it. Not written anywhere.
     collapsible: bool = False
+    #: "call", or a step of the click trail: "page", "click" or "error".
+    kind: str = "call"
+    #: What was clicked, or what the error said.
+    label: str | None = None
 
     def __post_init__(self):
         if self.last_at is None:
@@ -80,8 +91,11 @@ class DatabaseTarget:
                 AuditEvent(
                     at=r.at,
                     actor=r.user_id or "unknown",
-                    action=f"api.{r.method.lower()}",
-                    summary=f"{r.method} {r.route} {r.status}",
+                    action=f"api.{r.method.lower()}" if r.kind == "call" else f"ui.{r.kind}",
+                    summary=f"{r.method} {r.route} {r.status}"
+                    if r.kind == "call"
+                    else f"{r.kind}: {r.label or r.route}",
+                    subject_label=r.label,
                     method=r.method,
                     route=r.route,
                     path_params=json.dumps(r.path_params) if r.path_params else None,
@@ -97,11 +111,11 @@ class DatabaseTarget:
             session.close()
 
     def purge(self, now: datetime | None = None) -> int:
-        """Remove the calls older than the retention. The entries that are not calls are never touched."""
+        """Remove the calls and the click trail older than the retention. The entries of actions are never touched."""
         cutoff = (now or datetime.now(UTC)) - self.retention
         session = next(self.db.get_session())
         try:
-            removed = session.exec(delete(AuditEvent).where(AuditEvent.method.is_not(None), AuditEvent.at < cutoff))
+            removed = session.exec(delete(AuditEvent).where(RECORDED, AuditEvent.at < cutoff))
             session.commit()
             return removed.rowcount or 0
         finally:
@@ -176,7 +190,7 @@ class RequestRecorder:
 
     @property
     def enabled(self) -> bool:
-        return self.settings.changes or self.settings.reads
+        return self.settings.changes or self.settings.reads or self.settings.clicks
 
     def add_target(self, target: AuditTarget) -> None:
         """Add a target written in code, next to the ones the settings switch on."""
@@ -189,7 +203,8 @@ class RequestRecorder:
             return
         if not self.targets:
             raise ValueError(
-                "Recording is on (ACEX_AUDIT_CHANGES or ACEX_AUDIT_READS) but nothing says where to keep the calls. "
+                "Recording is on (ACEX_AUDIT_CHANGES, ACEX_AUDIT_READS or ACEX_AUDIT_CLICKS) but nothing says where to "
+                "keep what is recorded. "
                 "Set ACEX_AUDIT_DATABASE_ENABLED or ACEX_AUDIT_LOG_ENABLED, or add a target in code with "
                 "add_audit_target()."
             )
@@ -213,7 +228,7 @@ class RequestRecorder:
         user = (scope.get("state") or {}).get("user")
         route = scope.get("route")
         # No caller, no record: a path that is open, a token that was refused, a route that is not there.
-        if user is None or route is None:
+        if user is None or route is None or route.path == TRAIL_PATH:
             return
         if user.get("azp") in self.settings.exclude_clients:
             return
@@ -237,6 +252,29 @@ class RequestRecorder:
             session_id=session,
             collapsible=as_read,
         )
+        self._enqueue(record)
+
+    def note_trail(self, claims: dict, session_id: str, events: list[AuditTrailEvent]) -> None:
+        """Record steps of the click trail that the web interface sent."""
+        if claims.get("azp") in self.settings.exclude_clients:
+            return
+        now = datetime.now(UTC)
+        user_id = self.user_id_of(claims)
+        for event in events:
+            self._enqueue(
+                RequestRecord(
+                    at=now - timedelta(milliseconds=event.age_ms),
+                    user_id=user_id,
+                    method=None,
+                    route=event.path,
+                    status=None,
+                    session_id=session_id,
+                    kind=event.kind,
+                    label=event.label,
+                )
+            )
+
+    def _enqueue(self, record: RequestRecord) -> None:
         try:
             self.queue.put_nowait(record)
         except asyncio.QueueFull:
