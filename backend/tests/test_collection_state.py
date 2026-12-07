@@ -46,7 +46,7 @@ def add_node(db, hostname) -> int:
             serial_number=f"SN-{hostname}",
             os="cisco_iosxe",
             os_version="17.9",
-            ned_id="CiscoIOSCLIDriver",
+            ned_id="cisco-iosxe-cli",
         )
         session.add_all([logical_node, asset])
         session.flush()

@@ -19,8 +19,8 @@ class UnknownNed(ValueError):
 
 
 def installed_neds() -> set[str]:
-    """NED names as the API lists them: the class name of each `acex.neds` entry point."""
-    return {entry_point.value.split(":")[-1] for entry_point in entry_points(group="acex.neds")}
+    """NED ids as the API lists them: the name of each `acex.neds` entry point."""
+    return {entry_point.name for entry_point in entry_points(group="acex.neds")}
 
 
 class ZtpMethodManager:

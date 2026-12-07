@@ -40,7 +40,7 @@ def test_about_lists_acex_packages():
 
 def test_about_lists_ned_drivers():
     data = _client().get("/api/v1/health/about").json()
-    expected = sorted(ep.value.split(":")[-1] for ep in entry_points(group="acex.neds"))
+    expected = sorted(ep.name for ep in entry_points(group="acex.neds"))
     assert [d["name"] for d in data["drivers"]] == expected
     assert all(d["package"] and d["version"] for d in data["drivers"])
 

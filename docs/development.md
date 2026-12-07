@@ -52,12 +52,12 @@ acex/
 │   ├── telemetry-agent/
 │   └── grafana-sync/
 ├── drivers/
-│   ├── cisco_ios_cli/   # acex-driver-cisco-ioscli
-│   ├── cisco_ios_classic_cli/   # acex-driver-cisco-ios-classic-cli
-│   ├── juniper_junos_cli/   # acex-driver-juniper-junoscli
-│   ├── fortinet_fortios_cli/   # acex-driver-fortinet-fortios-cli
-│   ├── cisco_business_cli/   # acex-driver-cisco-business-cli
-│   └── waystream_ibos_cli/   # acex-driver-waystream-ibos-cli
+│   ├── cisco-iosxe-cli/   # acex-driver-cisco-iosxe-cli
+│   ├── cisco-ios-cli/   # acex-driver-cisco-ios-cli
+│   ├── juniper-junos-cli/   # acex-driver-juniper-junos-cli
+│   ├── fortinet-fortios-cli/   # acex-driver-fortinet-fortios-cli
+│   ├── cisco-smb-cli/   # acex-driver-cisco-smb-cli
+│   └── waystream-ibos-cli/   # acex-driver-waystream-ibos-cli
 ├── mock-device/         # SSH mock devices for the local stack
 ├── keycloak/            # realm for the local stack
 ├── scripts/             # dev-setup.sh, changelog.py, seed scripts

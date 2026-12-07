@@ -27,7 +27,7 @@ def create_router(automation_engine):
         }
         drivers = [
             {
-                "name": ep.value.split(":")[-1],
+                "name": ep.name,
                 "package": ep.dist.name,
                 "version": ep.dist.version,
             }

@@ -50,11 +50,11 @@ ROUTEROS = (
 )
 
 
-class CiscoBusinessVersions(OsVersionScheme):
+class CiscoSMBVersions(OsVersionScheme):
     """Cisco Business firmware (Catalyst 1300, CBS250 and CBS350). It numbers its releases with four components, which
     the IOS and IOS-XE schemes take as three and reject."""
 
-    os: OS = OS.cisco_business
+    os: OS = OS.cisco_smb
     patterns: list[str] = [DOTTED_BUILD]
     examples: list[str] = ["4.1.7.17", "4.1.7.24", "4.1.6.54", "4.1.3.36"]
 

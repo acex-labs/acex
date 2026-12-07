@@ -27,15 +27,15 @@ from acex_devkit.device_types.cisco import (  # noqa: F401  (registers devices)
     routers,
 )
 from acex_devkit.device_types.cisco.base import (
-    CiscoBusinessDevice,
     CiscoIOSDevice,
     CiscoIOSXEDevice,
     CiscoNetworkModule,
     CiscoNXOSDevice,
+    CiscoSMBDevice,
 )
 
 __all__ = [
-    "CiscoBusinessDevice",
+    "CiscoSMBDevice",
     "CiscoIOSDevice",
     "CiscoIOSXEDevice",
     "CiscoNXOSDevice",

@@ -18,9 +18,9 @@ from acex_devkit.exceptions import (
     SshAlgorithmMismatch,
 )
 from acex_devkit.models.credential import CredentialSecret
-from acex_driver_cisco_ios_classic_cli.transport import transport as classic
-from acex_driver_cisco_ioscli.normalizer import CiscoIOSNormalizer
-from acex_driver_cisco_ioscli.transport import transport as iosxe
+from acex_driver_cisco_ios_cli.transport import transport as classic
+from acex_driver_cisco_iosxe_cli.normalizer import CiscoIOSXENormalizer
+from acex_driver_cisco_iosxe_cli.transport import transport as iosxe
 from asyncssh import KeyExchangeFailed
 from scrapli.driver.core.cisco_iosxe.base_driver import PRIVS
 from scrapli.exceptions import ScrapliAuthenticationFailed, ScrapliPrivilegeError, ScrapliTimeout
@@ -34,12 +34,14 @@ def auth_failed_by_timeout() -> ScrapliAuthenticationFailed:
     return error
 
 
-@pytest.fixture(params=[iosxe, classic], ids=["iosxe", "ios"])
-def transport_module(request):
+@pytest.fixture(params=[(iosxe, iosxe.CiscoIOSXETransport), (classic, classic.CiscoIOSTransport)], ids=["iosxe", "ios"])
+def transport(request):
     return request.param
 
 
-def open_failing_with(module, monkeypatch, error):
+def open_failing_with(transport, monkeypatch, error):
+    module, transport_class = transport
+
     class SessionThatFails:
         def __init__(self, **kwargs):
             pass
@@ -48,7 +50,7 @@ def open_failing_with(module, monkeypatch, error):
             raise error
 
     monkeypatch.setattr(module, "AsyncIOSXEDriver", SessionThatFails)
-    asyncio.run(module.CiscoIOSTransport("10.0.0.1", [LOGIN]).open())
+    asyncio.run(transport_class("10.0.0.1", [LOGIN]).open())
 
 
 @pytest.mark.parametrize(
@@ -66,9 +68,9 @@ def open_failing_with(module, monkeypatch, error):
     ],
     ids=lambda value: type(value).__name__ if isinstance(value, Exception) else value.__name__,
 )
-def test_an_error_while_opening_is_raised_as_the_devkit_error_for_it(transport_module, monkeypatch, error, raised):
+def test_an_error_while_opening_is_raised_as_the_devkit_error_for_it(transport, monkeypatch, error, raised):
     with pytest.raises(raised) as caught:
-        open_failing_with(transport_module, monkeypatch, error)
+        open_failing_with(transport, monkeypatch, error)
 
     assert type(caught.value) is raised
     assert caught.value.__cause__ is error
@@ -83,14 +85,14 @@ def test_an_error_while_opening_is_raised_as_the_devkit_error_for_it(transport_m
     ],
     ids=["privilege", "algorithm", "refused"],
 )
-def test_the_reason_the_device_gave_is_kept_in_the_message(transport_module, monkeypatch, error, said):
+def test_the_reason_the_device_gave_is_kept_in_the_message(transport, monkeypatch, error, said):
     with pytest.raises(Exception, match=said):
-        open_failing_with(transport_module, monkeypatch, error)
+        open_failing_with(transport, monkeypatch, error)
 
 
-def test_an_error_nobody_expected_is_not_hidden(transport_module, monkeypatch):
+def test_an_error_nobody_expected_is_not_hidden(transport, monkeypatch):
     with pytest.raises(RuntimeError, match="boom"):
-        open_failing_with(transport_module, monkeypatch, RuntimeError("boom"))
+        open_failing_with(transport, monkeypatch, RuntimeError("boom"))
 
 
 def prompt_matches(prompt: str) -> bool:
@@ -129,7 +131,7 @@ def test_the_session_is_opened_with_the_tolerant_prompts(monkeypatch):
 
     monkeypatch.setattr(iosxe, "AsyncIOSXEDriver", Session)
 
-    asyncio.run(iosxe.CiscoIOSTransport("10.0.0.1", [LOGIN]).open())
+    asyncio.run(iosxe.CiscoIOSXETransport("10.0.0.1", [LOGIN]).open())
 
     assert given["privilege_levels"]["privilege_exec"].pattern.endswith(r"#\s?$")
 
@@ -138,5 +140,5 @@ def test_the_time_nxos_stamps_on_every_reading_is_not_part_of_the_configuration(
     first = "!Command: show running-config\n!Time: Wed Dec  2 10:00:00 2026\nhostname sw\n"
     later = first.replace("10:00:00", "11:00:00")
 
-    assert CiscoIOSNormalizer().normalize(first).config == CiscoIOSNormalizer().normalize(later).config
-    assert "hostname sw" in CiscoIOSNormalizer().normalize(first).config
+    assert CiscoIOSXENormalizer().normalize(first).config == CiscoIOSXENormalizer().normalize(later).config
+    assert "hostname sw" in CiscoIOSXENormalizer().normalize(first).config

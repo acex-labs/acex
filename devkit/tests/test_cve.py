@@ -71,7 +71,7 @@ def test_every_os_has_a_cpe_product():
     for os in OS:
         cpe = PlatformCpe.os_cpe(Vendor.cisco, os, "CBS350-24P-4G")
         assert cpe is not None, os
-    assert PlatformCpe.os_cpe(Vendor.cisco, OS.cisco_business, " CBS350-24P-4G ").product == "cbs350-24p-4g_firmware"
+    assert PlatformCpe.os_cpe(Vendor.cisco, OS.cisco_smb, " CBS350-24P-4G ").product == "cbs350-24p-4g_firmware"
     assert PlatformCpe.os_cpe(Vendor.cisco, OS.cisco_nxos, "N9K").match_string == "cpe:2.3:o:cisco:nx-os"
 
 

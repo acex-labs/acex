@@ -12,8 +12,8 @@ from acex.plugins.integrations.database import DatabasePlugin
 from fastapi import HTTPException
 from sqlmodel import Session
 
-CISCO = "CiscoIOSCLIDriver"
-JUNIPER = "JuniperJunosCLIDriver"
+CISCO = "cisco-iosxe-cli"
+JUNIPER = "juniper-junos-cli"
 
 
 @pytest.fixture
