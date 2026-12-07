@@ -5,7 +5,7 @@
   "releases": [
     {
       "version": "1.0.0",
-      "date": "2026-12-06",
+      "date": "2026-12-07",
       "entries": [
         {
           "id": "20261203-cve-sync-keeps-the-inventory-s-platforms-up-to-date",

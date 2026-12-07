@@ -2,7 +2,23 @@
   "schema_version": 1,
   "component": "acex-driver-cisco-iosxe-cli",
   "name": "Cisco IOS-XE CLI driver",
-  "releases": [],
+  "releases": [
+    {
+      "version": "0.0.1",
+      "date": "2026-12-07",
+      "entries": [
+        {
+          "id": "20261207-published-as-acex-driver-cisco-iosxe-cli",
+          "kind": "changed",
+          "title": "The Cisco IOS-XE driver is published as acex-driver-cisco-iosxe-cli",
+          "description": "The Cisco IOS-XE driver is published as `acex-driver-cisco-iosxe-cli` and replaces `acex-driver-cisco-ioscli`, which gets no more releases. Its NED id is `cisco-iosxe-cli`: assets and ZTP methods that used the old id are moved to it when the backend is upgraded. A collection agent or worker needs the new client to load it.",
+          "breaking": true,
+          "audience": "admin",
+          "refs": []
+        }
+      ]
+    }
+  ],
   "coming": [],
   "highlights": []
 }

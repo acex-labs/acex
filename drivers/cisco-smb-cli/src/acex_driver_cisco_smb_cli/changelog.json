@@ -2,7 +2,23 @@
   "schema_version": 1,
   "component": "acex-driver-cisco-smb-cli",
   "name": "Cisco SMB CLI driver",
-  "releases": [],
+  "releases": [
+    {
+      "version": "0.0.1",
+      "date": "2026-12-07",
+      "entries": [
+        {
+          "id": "20261207-published-as-acex-driver-cisco-smb-cli",
+          "kind": "changed",
+          "title": "The Cisco SMB driver is published as acex-driver-cisco-smb-cli",
+          "description": "The Cisco SMB driver is published as `acex-driver-cisco-smb-cli` and replaces `acex-driver-cisco-business-cli`, which gets no more releases. Its NED id is `cisco-smb-cli`: assets and ZTP methods that used the old id are moved to it when the backend is upgraded. A collection agent or worker needs the new client to load it.",
+          "breaking": true,
+          "audience": "admin",
+          "refs": []
+        }
+      ]
+    }
+  ],
   "coming": [],
   "highlights": []
 }

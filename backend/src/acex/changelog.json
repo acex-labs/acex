@@ -5,7 +5,7 @@
   "releases": [
     {
       "version": "9.0.0",
-      "date": "2026-12-06",
+      "date": "2026-12-07",
       "entries": [
         {
           "id": "20261203-cves-are-matched-against-your-inventory",
@@ -14,6 +14,33 @@
           "description": "CVEs are now loaded for the operating systems your nodes run instead of a\nvendor you type in: `POST /cves/sync` fetches every CVE of a platform the\nfirst time and what NVD changed since after that, and answers the sync already\nunder way instead of starting a second one. Every CVE says whether it affects\nyou:\n**affected** (with the number of assets), **not applicable** (it concerns your\nplatform but none of your versions or models) or **unknown** (a version is not\nknown yet, or NVD has not analysed the CVE). This is worked out again by\nitself when a device is upgraded or added. `GET /cves/targets` shows the\nproducts that are fetched and when each was last synced. `POST /cves/discover`\nis removed.\n\nEach CVE can be marked seen or acknowledged with an assessment: remediate, not\napplicable, risk accepted or exception. An exception needs a review date. A\nremediated CVE shows as resolved once nothing is affected any more. A decision\nis reopened when more assets become affected than when it was made, or when\nits review date passes. `GET /cves/{id}/events` shows the history.\n\nThe CVEs fetched before are removed by the upgrade: load them again.",
           "breaking": true,
           "audience": "user",
+          "refs": []
+        },
+        {
+          "id": "20261207-drivers-are-identified-by-their-ned-id",
+          "kind": "changed",
+          "title": "Drivers are identified by their NED id, such as cisco-iosxe-cli",
+          "description": "A driver is identified by the name it registers under (`cisco-iosxe-cli`, `cisco-ios-cli`, `cisco-smb-cli`, `juniper-junos-cli`, `fortinet-fortios-cli`, `waystream-ibos-cli`) instead of its class name. This is what an asset, an asset cluster and a ZTP method store as their driver, what `GET /api/v1/neds` lists and what `/api/v1/neds/{id}` takes. Stored drivers are moved to the new ids when the backend is upgraded.\n\nThe drivers are published under new names: `acex-driver-cisco-iosxe-cli` (was `acex-driver-cisco-ioscli`), `acex-driver-cisco-ios-cli` (was `acex-driver-cisco-ios-classic-cli`), `acex-driver-cisco-smb-cli` (was `acex-driver-cisco-business-cli`) and `acex-driver-juniper-junos-cli` (was `acex-driver-juniper-junoscli`). Cisco Business firmware is the OS `cisco_smb`, and assets on it are moved as well.\n\nCollection agents and workers need the new client to find the drivers by their new ids.",
+          "breaking": true,
+          "audience": "admin",
+          "refs": []
+        },
+        {
+          "id": "20261207-list-filters-match-whole-values-for",
+          "kind": "changed",
+          "title": "List filters match whole values for sites, logical nodes and assets",
+          "description": "These filters used to match a part of the value, so `site=hq` also listed `hq-2` and `os=ios` listed `cisco_iosxe`. They now match the whole value, ignoring case, as the node list's filters do:\n\n- sites: `city` and `country`\n- logical nodes: `role` and `site`\n- assets: `vendor`, `os`, `hardware_model` and `ned_id`\n\nThe filters on a name or a number, `name`, `display_name`, `hostname` and `serial_number`, are still matched as a part of the value, and `region` works as before. A script, `acex asset list` or an AI assistant that gave only the start of a value has to give the whole value.",
+          "breaking": true,
+          "audience": "developer",
+          "refs": []
+        },
+        {
+          "id": "20261204-node-list-filters-match-whole-values-for",
+          "kind": "changed",
+          "title": "Node list filters match whole values for site, role, vendor and os",
+          "description": "`site`, `role`, `vendor` and `os` on the node list used to match a part of the value, so `site=hq` also listed the nodes at `hq-2` and `role=cor` listed `core`. They now match the whole value, ignoring case.\n\n`hostname` is still matched as a part of the name and `management_connection_ip` as the start of the address, and `region` works as before. A script or `acex node list --site` that gave only the start of a site name has to give the whole name.",
+          "breaking": true,
+          "audience": "developer",
           "refs": []
         },
         {
@@ -40,10 +67,64 @@
           ]
         },
         {
+          "id": "20261207-a-bug-report-shows-the-session-it-came-from",
+          "kind": "added",
+          "title": "A bug report shows the session it was sent from",
+          "description": "A bug report now carries the id of the session it was sent from, the header `X-ACEX-Session` that the web interface and\n`acex_client` send with their calls. It is shown in the Azure DevOps work item and in the Slack message, and written to\nthe report in the folder. With the audit log recording calls, the id leads to what the person did and ran before the\nproblem. A report sent without a session id works as before.\n\n`ACEX_BUG_REPORT_INCLUDE_REPORTER=false` leaves the reporter's id and email out of a report, so that it names only the\nsession. The default is `true`, which is how reports have always been.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        },
+        {
+          "id": "20261206-add-platforms-to-fetch-cves-for",
+          "kind": "added",
+          "title": "Add platforms to fetch CVEs for besides the inventory",
+          "description": "`POST /cves/targets` adds a CPE product, such as `cpe:2.3:o:cisco:ios_xe_sd-wan`,\nto those CVEs are fetched for, and `DELETE /cves/targets?cpe=…` removes one\nthat was added. The platforms the inventory runs follow the inventory and\ncannot be removed. `GET /cves/targets` says where each comes from and who\nadded it. Adding and removing are written to the audit log.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        },
+        {
           "id": "20261203-an-audit-log-of-who-did-what",
           "kind": "added",
           "title": "An audit log of who did what",
           "description": "`GET /audit` lists who started, queued again, cancelled and deleted jobs, and\nwho decided what about a vulnerability, the latest first, filtered by person,\naction, subject and time. An entry is written together with the action it is\nabout and keeps the subject's name, so it can be read after a job is deleted.\nReading it needs the permission `audit.read`.\n\nAssessing a vulnerability as an accepted risk, or granting it an exception,\nneeds the new permission `vulnerabilities.accept_risk`. A decision to live with\na vulnerability is also reopened when CISA lists it as exploited in the wild.\nAdd both permissions to the roles that should keep these rights before setting\n`ACEX_AUTHZ_MODE=enforce`.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        },
+        {
+          "id": "20261207-keep-the-click-trail-of-the-web-interface",
+          "kind": "added",
+          "title": "Keep a click trail of the web interface",
+          "description": "With `ACEX_AUDIT_CLICKS=true` the web interface sends the pages that are opened, the buttons and links that are clicked,\nwith their label, and the errors of the page, and ACEX keeps them with the calls to the API. The trail of a session\n(`GET /api/v1/audit/sessions/{session_id}`) shows the clicks and the calls together in time order, so a problem can be\nfollowed step by step from the session id in a bug report. What someone types is not sent. A label can hold the name of\nwhat was clicked, such as a node or a site, so decide who may read the trail before you switch it on.\n\nIt is off by default, needs a place to keep it (`ACEX_AUDIT_DATABASE_ENABLED` or `ACEX_AUDIT_LOG_ENABLED`), and follows\n`ACEX_AUDIT_USER_ID`, `ACEX_AUDIT_EXCLUDE_CLIENTS` and `ACEX_AUDIT_DATABASE_RETENTION_DAYS` as the calls do.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        },
+        {
+          "id": "20261207-read-the-recorded-calls-through-the-api",
+          "kind": "added",
+          "title": "Read the recorded calls through the API",
+          "description": "`GET /api/v1/audit` now lists the recorded calls as well as the entries of actions. The list still holds only the entries\nof actions unless you ask for more, so what is recorded does not bury the jobs and the decisions about vulnerabilities:\n`method` or `status` makes it list the calls, `route` or `session_id` the calls and the click trail, and `kind=calls`,\n`kind=trail` or `kind=all` asks outright. `since` and `until` also find a joined read that was open during the time.\n\n`GET /api/v1/audit/sessions/{session_id}` lists what one session did, the first call first, and does not say who made\nthe calls. It needs the new permission `audit.sessions.read`, which lets a person read a session and nothing else, for\na support role that follows up a problem from its session id without being allowed to read the whole log. Add the\npermission to the roles that should have it; the example roles in `keycloak/realm-export.json` have it already.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        },
+        {
+          "id": "20261207-record-the-calls-made-to-the-api-in-the",
+          "kind": "added",
+          "title": "Record the calls made to the API in the audit log",
+          "description": "ACEX can now keep a record of every call that changes or runs something, and of\nevery time a stored device login is read: who made it, when, which route, which\nids were in the path, how it ended and which session it came from. What the\ncall carried, its query, headers and token are never recorded. A call that was\nrefused is recorded too. Reads can be recorded as well, with `ACEX_AUDIT_READS=true`:\nreads that are the same are joined into one row with a count, because the web\ninterface reads by itself every few seconds.\n\nIt is off until you switch it on with `ACEX_AUDIT_CHANGES=true` and say where to\nkeep it, `ACEX_AUDIT_DATABASE_ENABLED=true` for the ACEX database and\n`ACEX_AUDIT_LOG_ENABLED=true` for one JSON line per call in the log. The person\nis written as a pseudonym that needs `ACEX_AUDIT_PSEUDONYM_KEY`, or as a name or\nnot at all with `ACEX_AUDIT_USER_ID`. Calls by the agents and workers can be\nleft out with `ACEX_AUDIT_EXCLUDE_CLIENTS`. The API does not start if recording\nis on without a place to keep it.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        },
+        {
+          "id": "20261207-see-how-much-acex-is-used",
+          "kind": "added",
+          "title": "See how much ACEX is used",
+          "description": "`GET /api/v1/audit/usage`, shown in the web interface under Activity, counts the active users per day and week and lists\nthe most visited pages and the most used functions of a period. It is counted from page views and from the calls that\nchange or run something, never from reads, and it names nobody. It needs the database target\n(`ACEX_AUDIT_DATABASE_ENABLED`) and the permission `audit.read`; page figures need the click trail\n(`ACEX_AUDIT_CLICKS`) and function figures `ACEX_AUDIT_CHANGES`. List the clients of the agents and workers in\n`ACEX_AUDIT_EXCLUDE_CLIENTS`, or they are counted as users.",
           "breaking": false,
           "audience": "user",
           "refs": []
@@ -67,10 +148,73 @@
           "refs": []
         },
         {
+          "id": "20261204-the-node-list-takes-several-values-for-a",
+          "kind": "added",
+          "title": "The node list takes several values for a filter",
+          "description": "`GET /api/v1/inventory/node_instances` accepts `site`, `region`, `role`, `vendor`, `os`, `admin_status`, `provision_status` and `collection_status` more than once, as in `?site=hq&site=lund`. A node is listed when it has any of the values of a filter, and the filters still narrow each other and `q`.\n\n`GET /api/v1/inventory/node_instances/filter_options` lists the roles, vendors and operating systems that nodes have, for a filter to offer.",
+          "breaking": false,
+          "audience": "developer",
+          "refs": []
+        },
+        {
+          "id": "20261207-the-site-logical-node-and-asset-lists",
+          "kind": "added",
+          "title": "The site, logical node and asset lists take several values for a filter",
+          "description": "`GET /api/v1/inventory/sites` accepts `city`, `country` and `region` more than once, `GET /api/v1/inventory/logical_nodes` accepts `role`, `site` and `region`, and `GET /api/v1/inventory/assets` accepts `vendor`, `os`, `hardware_model` and `ned_id`, as in `?country=Norway&country=Sweden`. A row is listed when it has any of the values of a filter, and the filters still narrow each other and `q`.\n\nEach list also has a `filter_options` route, `/sites/filter_options`, `/logical_nodes/filter_options` and `/assets/filter_options`, that gives the countries and cities, the roles, or the vendors, operating systems, models and drivers that exist, for a filter to offer.",
+          "breaking": false,
+          "audience": "developer",
+          "refs": []
+        },
+        {
+          "id": "20261205-the-waystream-driver-is-served-to",
+          "kind": "added",
+          "title": "The Waystream iBOS driver is served to the collection agents",
+          "description": "`GET /api/v1/neds` now lists the Waystream iBOS driver, so a collection agent installs it for an asset of vendor Waystream and OS Waystream iBOS.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        },
+        {
+          "id": "20261206-a-backlog-of-vulnerabilities-to-fix",
+          "kind": "changed",
+          "title": "A backlog of the vulnerabilities to fix",
+          "description": "`GET /cves?backlog=true` lists what is to be fixed: vulnerabilities\nacknowledged for remediation, and risks accepted or exceptions whose review\ndate has passed while the vulnerability still applies. `sort=backlog` puts\nthe overdue first, then CISA's due dates, then the most severe.\n\nA risk accepted until a date, or an exception, is no longer reopened when its\nreview date passes: it stays acknowledged, is marked `overdue` and moves to the\nbacklog, and its history notes the date that passed. A decision that a\nvulnerability does not apply still goes back to triage when its date passes.\nA remediation counts as resolved once no asset runs what the vulnerability\ndescribes, no longer while it is only unknown whether one does.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        },
+        {
           "id": "20261130-the-configmap-docs-show-the-values-a",
           "kind": "changed",
           "title": "The ConfigMap docs show the values a field takes, such as the STP mode",
           "description": "On Configs > Docs the Values column used to be empty for fields whose choices were only a note in the code. It now lists them, for example `rapid-pvst`, `pvst` and `mst` for the spanning tree `mode`, `in` and `out` for the direction of an ACL on a line, and the range of a number such as `hold_count` (1 to 20). The same goes for lists of fixed choices such as the LACP load balance algorithm. The component catalog (`GET /api/v1/config_components`) has them as `allowed_values`, `min_value` and `max_value` on each field. They only document: nothing rejects another value, and a field that takes one of a fixed set (`enum_values`) is unchanged.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        },
+        {
+          "id": "20261207-a-region-no-longer-replaces-the-other",
+          "kind": "fixed",
+          "title": "A region no longer replaces the other filters on the site and logical node lists",
+          "description": "On the logical node list, asking for a region and a site listed every logical node in the region and ignored the site; on the site list, a region ignored the name filter. They now narrow each other: the logical nodes at that site that are also in the region, and the sites in the region whose name contains the text.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        },
+        {
+          "id": "20261204-a-site-page-lists-only-the-nodes-at-that",
+          "kind": "fixed",
+          "title": "A site page lists only the nodes at that site",
+          "description": "A site whose name is part of another's, such as `hq` and `hq-2`, listed the other site's nodes as well, and its node count included them. The site page now shows only the nodes at the site itself.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        },
+        {
+          "id": "20261204-node-list-a-region-and-a-site-filter",
+          "kind": "fixed",
+          "title": "Node list: a region and a site filter together now narrow each other",
+          "description": "Asking for a region and a site listed every node in the region and ignored the site. It now lists the nodes at that site that are also in the region.",
           "breaking": false,
           "audience": "user",
           "refs": []
