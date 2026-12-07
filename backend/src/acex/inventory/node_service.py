@@ -222,6 +222,9 @@ class NodeService:
         with the others, and with `q`.
         """
 
+        roles, vendors, systems = as_list(role), as_list(vendor), as_list(os)
+        collection_statuses = as_list(collection_status)
+
         query_filters = {
             k: v
             for k, v in {
@@ -247,17 +250,17 @@ class NodeService:
         logical_node_filters = []
         if site_names:
             logical_node_filters.append(exact_any(LogicalNode.site, site_names))
-        if as_list(role):
-            logical_node_filters.append(exact_any(LogicalNode.role, as_list(role)))
+        if roles:
+            logical_node_filters.append(exact_any(LogicalNode.role, roles))
         if logical_node_filters:
             extra_filters.append(Node.logical_node_id.in_(select(LogicalNode.id).where(*logical_node_filters)))
 
         # Only a node on a single asset has a vendor or an OS; one on a cluster has neither, as before.
         asset_filters = []
-        if as_list(vendor):
-            asset_filters.append(exact_any(Asset.vendor, as_list(vendor)))
-        if as_list(os):
-            asset_filters.append(exact_any(Asset.os, as_list(os)))
+        if vendors:
+            asset_filters.append(exact_any(Asset.vendor, vendors))
+        if systems:
+            asset_filters.append(exact_any(Asset.os, systems))
         if asset_filters:
             extra_filters.append(
                 (Node.asset_ref_type == AssetRefType.asset)
@@ -272,8 +275,8 @@ class NodeService:
                     )
                 )
             )
-        if as_list(collection_status):
-            extra_filters.append(or_(*(collection_state.status_filter(s) for s in as_list(collection_status))))
+        if collection_statuses:
+            extra_filters.append(or_(*(collection_state.status_filter(s) for s in collection_statuses)))
         if collection_agent_id is not None:
             extra_filters.append(collection_state.agent_filter(collection_agent_id))
         text = (q or "").strip()

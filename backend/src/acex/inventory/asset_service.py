@@ -98,7 +98,7 @@ class AssetService:
         together with every other filter, and ``total`` counts only what matches.
         """
 
-        query_filters = {k: v for k, v in {"serial_number": serial_number}.items() if v is not None}
+        query_filters = {"serial_number": serial_number} if serial_number is not None else {}
 
         extra_filters = []
         for column, given in (
@@ -107,8 +107,9 @@ class AssetService:
             (Asset.hardware_model, hardware_model),
             (Asset.ned_id, ned_id),
         ):
-            if as_list(given):
-                extra_filters.append(exact_any(column, as_list(given)))
+            values = as_list(given)
+            if values:
+                extra_filters.append(exact_any(column, values))
         if assigned is not None:
             assigned_ids = select(Node.asset_ref_id).where(Node.asset_ref_type == AssetRefType.asset)
             if assigned:

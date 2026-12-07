@@ -126,8 +126,9 @@ class LogicalNodeService:
             return PaginatedResponse(items=[], total=0, limit=limit, offset=offset)
         if site_names:
             extra_filters.append(exact_any(LogicalNode.site, site_names))
-        if as_list(role):
-            extra_filters.append(exact_any(LogicalNode.role, as_list(role)))
+        roles = as_list(role)
+        if roles:
+            extra_filters.append(exact_any(LogicalNode.role, roles))
         if assigned is not None:
             assigned_ids = select(Node.logical_node_id)
             if assigned:

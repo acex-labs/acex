@@ -92,10 +92,11 @@ class SiteService:
             return PaginatedResponse(items=[], total=0, limit=limit, offset=offset)
         if site_names:
             extra_filters.append(exact_any(Site.name, site_names))
-        if as_list(city):
-            extra_filters.append(exact_any(Site.city, as_list(city)))
-        if as_list(country):
-            extra_filters.append(exact_any(Site.country, as_list(country)))
+        cities, countries = as_list(city), as_list(country)
+        if cities:
+            extra_filters.append(exact_any(Site.city, cities))
+        if countries:
+            extra_filters.append(exact_any(Site.country, countries))
         text = (q or "").strip()
         if text:
             extra_filters.append(
