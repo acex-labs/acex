@@ -192,19 +192,28 @@ def _idp_unavailable(request: Request, exc: Exception) -> HTTPException:
     )
 
 
+def _is_public(path: str) -> bool:
+    return (
+        path in _PUBLIC_PATHS
+        or any(path == prefix or path.startswith(f"{prefix}/") for prefix in _PUBLIC_PATH_PREFIXES)
+        or any(pattern.match(path) for pattern in _PUBLIC_PATH_PATTERNS)
+    )
+
+
 def get_current_user(
     request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),  # noqa: B008
 ) -> dict:
+    user = _authenticate(request, credentials)
+    if not _is_public(request.url.path):
+        request.state.user = user
+    return user
+
+
+def _authenticate(request: Request, credentials: HTTPAuthorizationCredentials | None) -> dict:
     # Public by design: the frontend reads this before it has a token, and the
     # container healthcheck polls it. Kept reachable however auth is configured.
-    if (
-        request.url.path in _PUBLIC_PATHS
-        or any(
-            request.url.path == prefix or request.url.path.startswith(f"{prefix}/") for prefix in _PUBLIC_PATH_PREFIXES
-        )
-        or any(pattern.match(request.url.path) for pattern in _PUBLIC_PATH_PATTERNS)
-    ):
+    if _is_public(request.url.path):
         return {}
 
     if OIDC_ISSUER_URL is None:

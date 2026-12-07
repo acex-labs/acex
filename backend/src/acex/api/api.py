@@ -5,6 +5,7 @@ from importlib.metadata import version
 from pathlib import Path
 
 from acex.api import auth as _auth
+from acex.audit import AuditMiddleware
 from acex.constants import BASE_URL
 from acex.jobs.dispatcher import JobDispatcher
 from fastapi import Depends, FastAPI
@@ -34,6 +35,9 @@ class Api:
             settings.authz.operations_mode,
             settings.authz.bundles,
         )
+
+        audit_requests = automation_engine.audit_requests
+        audit_requests.check()
 
         @asynccontextmanager
         async def lifespan(app):
@@ -71,7 +75,11 @@ class Api:
             compliance = getattr(automation_engine, "compliance", None)
             if compliance is not None:
                 compliance.start()
+            if audit_requests.enabled:
+                audit_requests.start()
             yield
+            if audit_requests.enabled:
+                await audit_requests.stop()
             dispatcher.cancel()
             if compliance is not None:
                 compliance.stop()
@@ -125,6 +133,9 @@ class Api:
                 allow_methods=["*"],
                 allow_headers=["*"],
             )
+
+        if audit_requests.enabled:
+            Api.add_middleware(AuditMiddleware, recorder=audit_requests)
 
         routers = []
         routers_path = Path(__file__).parent / "routers"

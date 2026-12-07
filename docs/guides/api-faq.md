@@ -147,6 +147,24 @@ deleted jobs, and who decided what about a vulnerability. `vulnerabilities.accep
 vulnerability as an accepted risk, or grant it an exception until a review date; anyone may mark one seen, or
 acknowledge it for remediation or as not applicable. Both follow `ACEX_AUTHZ_MODE`.
 
+The audit log can also record the calls made to the API. Nothing is recorded until you ask for it, and each part is a
+setting of its own:
+
+| Setting | What it does |
+|---|---|
+| `ACEX_AUDIT_CHANGES` | Record every call that changes or runs something (`POST`, `PUT`, `PATCH`, `DELETE`), a refused one too, and every read of a stored device login. Off by default. |
+| `ACEX_AUDIT_DATABASE_ENABLED` | Keep the calls in the ACEX database, in the table of the audit log. Calls older than `ACEX_AUDIT_DATABASE_RETENTION_DAYS` (90) are removed; the entries that are not calls stay. |
+| `ACEX_AUDIT_LOG_ENABLED` | Write each call as one JSON line to the log `acex.audit.requests`. |
+| `ACEX_AUDIT_USER_ID` | `pseudonym` (the default: the same person always gets the same id, made with `ACEX_AUDIT_PSEUDONYM_KEY`), `name` or `none`. |
+| `ACEX_AUDIT_EXCLUDE_CLIENTS` | Clients, comma-separated by the `azp` of their token, whose calls are not recorded, such as the agents and the workers. |
+
+A call is recorded with the time, the person, the method, the route as it is declared (`/api/v1/nodes/{id}`), the ids that
+were in the path, the status and the session id from the header `X-ACEX-Session`. The body, the query, the headers and
+the token are never recorded. A call that has no caller, such as one to a path that is open or one with a token that was
+refused, is not recorded. The API does not start when recording is on without a place to keep the calls, or with
+`pseudonym` and no key. Code can add a place of its own with `engine.add_audit_target(target)`, where `target` has a
+`write(records)` method.
+
 What the parts of ACEX call, and so what their accounts need once the checks are on:
 
 | Part | Needs |

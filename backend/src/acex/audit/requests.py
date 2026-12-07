@@ -1,0 +1,282 @@
+import asyncio
+import hashlib
+import hmac
+import json
+import logging
+import re
+import time
+from dataclasses import asdict, dataclass, field
+from datetime import UTC, datetime, timedelta
+from typing import Protocol
+
+from acex import permissions
+from acex.models.audit import AuditEvent
+from acex.settings.audit import AuditSettings
+from sqlmodel import delete
+
+logger = logging.getLogger("acex.audit.recorder")
+#: The lines of the log target are written here.
+request_log = logging.getLogger("acex.audit.requests")
+
+#: The methods of a call that changes or runs something.
+CHANGING = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+SESSION_HEADER = b"x-acex-session"
+#: A session id is made by a program, so a value that is not one is dropped instead of kept.
+_SESSION_ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+#: How many calls wait to be written. A call that finds the queue full is not recorded, and the log says so.
+QUEUE_SIZE = 10_000
+BATCH_SIZE = 500
+PURGE_EVERY = 3600.0
+_FULL_LOGGED_EVERY = 60.0
+
+
+@dataclass
+class RequestRecord:
+    at: datetime
+    #: Written as the settings say, or None.
+    user_id: str | None
+    method: str
+    #: The route as it is declared, `/api/v1/nodes/{id}`, so that calls on different nodes are the same route.
+    route: str
+    #: The ids that were in the path. Never the query, the headers or the bodies.
+    path_params: dict[str, str] = field(default_factory=dict)
+    status: int = 0
+    session_id: str | None = None
+
+
+class AuditTarget(Protocol):
+    """Where recorded calls are written. `write` may block; it is run in a thread."""
+
+    def write(self, records: list[RequestRecord]) -> None: ...
+
+
+class DatabaseTarget:
+    """The audit log's table in the ACEX database."""
+
+    def __init__(self, db, retention_days: int):
+        self.db = db
+        self.retention = timedelta(days=retention_days)
+
+    def write(self, records: list[RequestRecord]) -> None:
+        session = next(self.db.get_session())
+        try:
+            session.add_all(
+                AuditEvent(
+                    at=r.at,
+                    actor=r.user_id or "unknown",
+                    action=f"api.{r.method.lower()}",
+                    summary=f"{r.method} {r.route} {r.status}",
+                    method=r.method,
+                    route=r.route,
+                    path_params=json.dumps(r.path_params) if r.path_params else None,
+                    status=r.status,
+                    session_id=r.session_id,
+                )
+                for r in records
+            )
+            session.commit()
+        finally:
+            session.close()
+
+    def purge(self, now: datetime | None = None) -> int:
+        """Remove the calls older than the retention. The entries that are not calls are never touched."""
+        cutoff = (now or datetime.now(UTC)) - self.retention
+        session = next(self.db.get_session())
+        try:
+            removed = session.exec(delete(AuditEvent).where(AuditEvent.method.is_not(None), AuditEvent.at < cutoff))
+            session.commit()
+            return removed.rowcount or 0
+        finally:
+            session.close()
+
+
+class LogTarget:
+    """One JSON line for each call, in the log `acex.audit.requests`."""
+
+    def write(self, records: list[RequestRecord]) -> None:
+        for r in records:
+            request_log.info(json.dumps({**asdict(r), "at": r.at.isoformat()}, separators=(",", ":")))
+
+
+def pseudonym(key: str, subject: str) -> str:
+    """The same subject always gives the same id, and the subject cannot be found from the id without the key."""
+    return "u-" + hmac.new(key.encode(), subject.encode(), hashlib.sha256).hexdigest()[:20]
+
+
+class RequestRecorder:
+    def __init__(self, settings: AuditSettings, db):
+        self.settings = settings
+        self.queue: asyncio.Queue[RequestRecord | None] = asyncio.Queue(maxsize=QUEUE_SIZE)
+        self.targets: list[AuditTarget] = []
+        self.database: DatabaseTarget | None = None
+        if settings.database.enabled:
+            self.database = DatabaseTarget(db, settings.database.retention_days)
+            self.targets.append(self.database)
+        if settings.log.enabled:
+            self.targets.append(LogTarget())
+        self._writer: asyncio.Task | None = None
+        self._purger: asyncio.Task | None = None
+        self._full_logged = float("-inf")
+        self._sensitive: dict[int, bool] = {}
+
+    @property
+    def enabled(self) -> bool:
+        return self.settings.changes
+
+    def add_target(self, target: AuditTarget) -> None:
+        """Add a target written in code, next to the ones the settings switch on."""
+        self.targets.append(target)
+
+    def check(self) -> None:
+        """Refuse to start on settings that would record nothing, or record people the installation did not choose to
+        write down: it is better to stop at the start than to find out from an empty log."""
+        if not self.enabled:
+            return
+        if not self.targets:
+            raise ValueError(
+                "ACEX_AUDIT_CHANGES is on but nothing says where to keep the calls. Set ACEX_AUDIT_DATABASE_ENABLED "
+                "or ACEX_AUDIT_LOG_ENABLED, or add a target in code with add_audit_target()."
+            )
+        if self.settings.user_id == "pseudonym" and self.settings.pseudonym_key is None:
+            raise ValueError(
+                "ACEX_AUDIT_USER_ID is pseudonym, which needs ACEX_AUDIT_PSEUDONYM_KEY. Set the key, or choose "
+                "ACEX_AUDIT_USER_ID=name or none."
+            )
+
+    def user_id_of(self, claims: dict) -> str | None:
+        mode = self.settings.user_id
+        if mode == "none":
+            return None
+        if mode == "name":
+            return claims.get("preferred_username") or claims.get("sub") or "anonymous"
+        return pseudonym(self.settings.pseudonym_key.get_secret_value(), str(claims.get("sub") or "anonymous"))
+
+    def note(self, scope: dict, status: int) -> None:
+        """Record a call that was answered, if it is one the settings ask for. `scope` is the request's: it holds the
+        caller (put there by the authentication of the API), the route that matched and the ids in the path."""
+        user = (scope.get("state") or {}).get("user")
+        route = scope.get("route")
+        # No caller, no record: a path that is open, a token that was refused, a route that is not there.
+        if user is None or route is None:
+            return
+        if user.get("azp") in self.settings.exclude_clients:
+            return
+        method = scope["method"]
+        if method not in CHANGING and not self._reads_something_sensitive(route):
+            return
+        session = None
+        for name, value in scope.get("headers", []):
+            if name == SESSION_HEADER:
+                text = value.decode("latin-1")
+                session = text if _SESSION_ID.match(text) else None
+                break
+        record = RequestRecord(
+            at=datetime.now(UTC),
+            user_id=self.user_id_of(user),
+            method=method,
+            route=route.path,
+            path_params={k: str(v) for k, v in (scope.get("path_params") or {}).items()},
+            status=status,
+            session_id=session,
+        )
+        try:
+            self.queue.put_nowait(record)
+        except asyncio.QueueFull:
+            if time.monotonic() - self._full_logged >= _FULL_LOGGED_EVERY:
+                self._full_logged = time.monotonic()
+                logger.error("The audit queue is full: calls are not recorded until the targets catch up")
+
+    def _reads_something_sensitive(self, route) -> bool:
+        """A read that hands out a login, or the like, is recorded as a change is: it is what the audit is for."""
+        key = id(route)
+        if key not in self._sensitive:
+            self._sensitive[key] = any(
+                permissions.PERMISSIONS[name].sensitive for name in _permissions_of(getattr(route, "dependant", None))
+            )
+        return self._sensitive[key]
+
+    def start(self) -> None:
+        self._writer = asyncio.create_task(self._write_loop())
+        if self.database is not None:
+            self._purger = asyncio.create_task(self._purge_loop())
+
+    async def stop(self) -> None:
+        """Write what is waiting, then stop."""
+        if self._purger is not None:
+            self._purger.cancel()
+        if self._writer is not None:
+            await self.queue.put(None)
+            await self._writer
+
+    async def _write_loop(self) -> None:
+        done = False
+        while not done:
+            batch = [await self.queue.get()]
+            while len(batch) < BATCH_SIZE and not self.queue.empty():
+                batch.append(self.queue.get_nowait())
+            if None in batch:
+                done = True
+                batch = [r for r in batch if r is not None]
+            if batch:
+                await asyncio.to_thread(self._write, batch)
+
+    def _write(self, batch: list[RequestRecord]) -> None:
+        for target in self.targets:
+            try:
+                target.write(batch)
+            except Exception:
+                logger.exception("An audit target failed; %d calls were not written to it", len(batch))
+
+    async def _purge_loop(self) -> None:
+        while True:
+            try:
+                removed = await asyncio.to_thread(self.database.purge)
+                if removed:
+                    logger.info("Removed %d recorded calls older than the retention", removed)
+            except Exception:
+                logger.exception("Removing old calls from the audit log failed")
+            await asyncio.sleep(PURGE_EVERY)
+
+
+def _permissions_of(dependant) -> list[str]:
+    """The permissions a route asks for, however deep in its dependencies."""
+    found: list[str] = []
+    for sub in getattr(dependant, "dependencies", []):
+        name = getattr(sub.call, "permission", None)
+        if name:
+            found.append(name)
+        found.extend(_permissions_of(sub))
+    return found
+
+
+class AuditMiddleware:
+    """Hands every answered call to the recorder. Written as plain ASGI so that it never touches a body."""
+
+    def __init__(self, app, recorder: RequestRecorder):
+        self.app = app
+        self.recorder = recorder
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        answered: dict[str, int] = {}
+
+        async def send_and_note_status(message):
+            if message["type"] == "http.response.start":
+                answered["status"] = message["status"]
+            await send(message)
+
+        try:
+            await self.app(scope, receive, send_and_note_status)
+        except Exception:
+            self._note(scope, answered.get("status", 500))
+            raise
+        if "status" in answered:
+            self._note(scope, answered["status"])
+
+    def _note(self, scope, status: int) -> None:
+        try:
+            self.recorder.note(scope, status)
+        except Exception:
+            logger.exception("A call could not be noted for the audit log")

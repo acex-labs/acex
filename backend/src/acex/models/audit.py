@@ -22,6 +22,11 @@ class AuditEvent(SQLModel, table=True):
     subject_id: str | None = None
     subject_label: str | None = None
     summary: str
+    method: str | None = Field(default=None, index=True)
+    route: str | None = None
+    path_params: str | None = None
+    status: int | None = None
+    session_id: str | None = Field(default=None, index=True)
 
     changes: list["AuditChange"] = Relationship(
         sa_relationship_kwargs={"cascade": "all, delete-orphan", "lazy": "selectin"}
