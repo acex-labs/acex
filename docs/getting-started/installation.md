@@ -69,16 +69,22 @@ NED drivers (Network Element Drivers) are separate packages that must be install
 
 ```bash
 # Cisco IOS XE CLI driver
-pip install acex-driver-cisco-ioscli
+pip install acex-driver-cisco-iosxe-cli
 
 # Cisco IOS (classic) CLI driver
-pip install acex-driver-cisco-ios-classic-cli
+pip install acex-driver-cisco-ios-cli
 
 # Juniper JunOS CLI driver
-pip install acex-driver-juniper-junoscli
+pip install acex-driver-juniper-junos-cli
 
 # Fortinet FortiOS CLI driver
 pip install acex-driver-fortinet-fortios-cli
+
+# Cisco SMB CLI driver (Catalyst 1300, CBS250, CBS350)
+pip install acex-driver-cisco-smb-cli
+
+# Waystream iBOS CLI driver
+pip install acex-driver-waystream-ibos-cli
 ```
 
 Drivers are discovered automatically at startup via the `acex.neds` setuptools entry point group. Collection agents download and install missing NEDs automatically on startup.

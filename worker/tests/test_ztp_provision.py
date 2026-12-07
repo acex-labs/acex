@@ -66,7 +66,7 @@ class FakeNode:
     def __init__(self):
         self.id = 3
         self.logical_node_id = 7
-        self.asset = SimpleNamespace(ned_id="CiscoIOSCLIDriver")
+        self.asset = SimpleNamespace(ned_id="cisco-iosxe-cli")
         self.provision_status = NodeProvisionStatus.provisioning
         self.saved = []
 

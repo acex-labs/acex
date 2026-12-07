@@ -110,6 +110,7 @@ from .credential import (
     NodeCredentialResponse,
 )
 from .external_value import ExternalValue
+from .field_hints import Allowed, ValueRange
 from .lldp_neighbor import (
     LldpNeighborBase,
     LldpNeighborEntry,
@@ -172,6 +173,8 @@ __all__ = [
     "PersistedResponse",
     "ExternalValue",
     "AttributeValue",
+    "Allowed",
+    "ValueRange",
     "ManagementConnection",
     "ManagementConnectionBase",
     "ManagementConnectionCreate",

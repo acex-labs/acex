@@ -38,14 +38,16 @@ def _refusal(response: httpx.Response) -> str:
 
 def _build_patch(
     payload: BugReportCreate,
-    reporter: str,
+    reporter: str | None,
     parent_url: str,
     area_path: str | None = None,
+    session_id: str | None = None,
 ) -> list[dict]:
     description_html = (
-        f"<b>Reporter:</b> {reporter}<br>"
-        f"<b>Severity:</b> {payload.severity}<br><br>"
-        f"<b>Description:</b><br>{payload.description}"
+        (f"<b>Reporter:</b> {reporter}<br>" if reporter else "")
+        + (f"<b>Session:</b> {session_id}<br>" if session_id else "")
+        + f"<b>Severity:</b> {payload.severity}<br><br>"
+        + f"<b>Description:</b><br>{payload.description}"
     )
     if payload.steps:
         description_html += f"<br><br><b>Steps to reproduce:</b><br>{payload.steps}"
@@ -77,9 +79,10 @@ def _build_patch(
 
 async def dispatch(
     payload: BugReportCreate,
-    reporter_id: str,
+    reporter_id: str | None,
     reporter_email: str | None,
     settings: AdoBugReportSettings,
+    session_id: str | None = None,
 ) -> bool:
     """Create a User Story in ADO under the configured feature. Returns True if created."""
     if not settings.configured:
@@ -93,6 +96,7 @@ async def dispatch(
         reporter,
         _parent_url(settings.org, settings.project, settings.feature_id),
         settings.area_path,
+        session_id,
     )
 
     async with httpx.AsyncClient(timeout=15) as client:

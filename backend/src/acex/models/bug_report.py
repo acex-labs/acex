@@ -15,6 +15,6 @@ class BugReportCreate(BaseModel):
 class BugReportResponse(BaseModel):
     title: str
     severity: str
-    reporter_id: str
+    reporter_id: str | None = None
     reporter_email: str | None = None
     dispatched_to: list[str] = []

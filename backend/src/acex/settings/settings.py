@@ -1,6 +1,7 @@
 """The root `Settings`: every section, dev mode, and the production safety check."""
 
 from acex.settings.ai_ops import AIOpsSettings
+from acex.settings.audit import AuditSettings
 from acex.settings.bug_report import BugReportSettings
 from acex.settings.influxdb import InfluxDBSettings
 from acex.settings.section import Section
@@ -34,6 +35,7 @@ class Settings(Section):
     server: ServerSettings = Field(default_factory=ServerSettings)
     oidc: OidcSettings = Field(default_factory=OidcSettings)
     authz: AuthorizationSettings = Field(default_factory=AuthorizationSettings)
+    audit: AuditSettings = Field(default_factory=AuditSettings)
     cors: CorsSettings = Field(default_factory=CorsSettings)
     credentials: CredentialSettings = Field(default_factory=CredentialSettings)
     influxdb: InfluxDBSettings = Field(default_factory=InfluxDBSettings)

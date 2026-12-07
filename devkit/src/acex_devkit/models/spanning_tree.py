@@ -1,15 +1,17 @@
-from typing import ClassVar
+from typing import Annotated, ClassVar
 
 from pydantic import BaseModel
 
 from acex_devkit.models.attribute_value import AttributeValue
 from acex_devkit.models.container_entry import ContainerEntry
+from acex_devkit.models.field_hints import Allowed, ValueRange
 
 
 class SpanningTreeGlobalAttributes(ContainerEntry, BaseModel):
     identity_fields: ClassVar[tuple[str, ...]] = ()
     # Needs to be defined by user. Default for Cisco is RAPID-PVST and for Juniper it's just RSTP
-    mode: AttributeValue[str] | None = None
+    # The hint is what the Cisco drivers write (mstp is read as mst); the docs show it, nothing validates it.
+    mode: Annotated[AttributeValue[str] | None, Allowed("rapid-pvst", "pvst", "mst")] = None
     bpdu_filter: AttributeValue[bool] | None = None  # Disabled by default
     bpdu_guard: AttributeValue[bool] | None = None  # Disabled by default
     loop_guard: AttributeValue[bool] | None = None  # Disabled by default
@@ -23,7 +25,7 @@ class SpanningTreeModeConfig(BaseModel):
     max_age: AttributeValue[int] | None = None
     forward_delay: AttributeValue[int] | None = None
     bridge_priority: AttributeValue[int] | None = None
-    hold_count: AttributeValue[int] | None = None  # Range 1..10
+    hold_count: Annotated[AttributeValue[int] | None, ValueRange(1, 20)] = None  # IOS XE: 1 to 20, default 6
 
 
 ## RSTP
@@ -38,7 +40,7 @@ class RSTPConfig(BaseModel):
 ### MSTP
 class MstpInstanceAttributes(ContainerEntry, SpanningTreeModeConfig):
     identity_fields: ClassVar[tuple[str, ...]] = ("instance_id",)
-    instance_id: AttributeValue[int]  # range: 1..4094
+    instance_id: Annotated[AttributeValue[int], ValueRange(1, 4094)]
     name: AttributeValue[str] | None = None
     vlan: AttributeValue[list[int]] | None = None  # List of VLANs mapped to the MST instance
 
@@ -46,7 +48,7 @@ class MstpInstanceAttributes(ContainerEntry, SpanningTreeModeConfig):
 class MstpAttributes(ContainerEntry, SpanningTreeModeConfig):
     identity_fields: ClassVar[tuple[str, ...]] = ()
     revision: AttributeValue[int] | None = None
-    max_hop: AttributeValue[int] | None = None  # Range 1..255
+    max_hop: Annotated[AttributeValue[int] | None, ValueRange(1, 255)] = None
 
 
 class MSTPConfig(BaseModel):

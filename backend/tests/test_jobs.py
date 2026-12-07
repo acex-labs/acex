@@ -86,7 +86,7 @@ class TestRouting:
         assert queue_for("acex.ztp.discover") == "acex.ztp"
         assert queue_for("acex.ztp.provision") == "acex.ztp"
         assert queue_for("acex.operations.execute") == "acex.operations"
-        assert queue_for("acex.cve.discover") == "acex.cve"
+        assert queue_for("acex.cve.sync") == "acex.cve"
 
     def should_refuse_a_job_type_no_queue_carries(self):
         with pytest.raises(UnroutedJobType):

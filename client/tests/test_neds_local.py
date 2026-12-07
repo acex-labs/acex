@@ -77,40 +77,40 @@ def test_get_missing_returns_neds_not_installed_locally(mock_eps, neds):
             json=[
                 {
                     "name": "CiscoIOS",
-                    "package_name": "acex-driver-cisco-ioscli",
+                    "package_name": "acex-driver-cisco-iosxe-cli",
                     "version": "1.0.0",
                     "description": "Cisco IOS",
-                    "filename": "acex_driver_cisco_ioscli-1.0.0-py3-none-any.whl",
+                    "filename": "acex_driver_cisco_iosxe_cli-1.0.0-py3-none-any.whl",
                 },
                 {
-                    "name": "JunosCLI",
-                    "package_name": "acex-driver-juniper-junoscli",
+                    "name": "juniper-junos-cli",
+                    "package_name": "acex-driver-juniper-junos-cli",
                     "version": "2.0.0",
                     "description": "Juniper Junos",
-                    "filename": "acex_driver_juniper_junoscli-2.0.0-py3-none-any.whl",
+                    "filename": "acex_driver_juniper_junos_cli-2.0.0-py3-none-any.whl",
                 },
             ],
         )
     )
     missing = neds.get_missing()
     assert len(missing) == 2
-    assert {m.name for m in missing} == {"CiscoIOS", "JunosCLI"}
+    assert {m.name for m in missing} == {"CiscoIOS", "juniper-junos-cli"}
 
 
 @respx.mock
 @patch("acex_client.resources.neds.importlib.metadata.entry_points")
 def test_get_missing_returns_neds_with_version_mismatch(mock_eps, neds):
-    mock_eps.return_value = _make_eps({"CiscoIOS": {"package_name": "acex-driver-cisco-ioscli", "version": "0.9.0"}})
+    mock_eps.return_value = _make_eps({"CiscoIOS": {"package_name": "acex-driver-cisco-iosxe-cli", "version": "0.9.0"}})
     respx.get("http://test/api/v1/neds").mock(
         return_value=Response(
             200,
             json=[
                 {
                     "name": "CiscoIOS",
-                    "package_name": "acex-driver-cisco-ioscli",
+                    "package_name": "acex-driver-cisco-iosxe-cli",
                     "version": "1.0.0",
                     "description": "Cisco IOS",
-                    "filename": "acex_driver_cisco_ioscli-1.0.0-py3-none-any.whl",
+                    "filename": "acex_driver_cisco_iosxe_cli-1.0.0-py3-none-any.whl",
                 },
             ],
         )
@@ -124,17 +124,17 @@ def test_get_missing_returns_neds_with_version_mismatch(mock_eps, neds):
 @respx.mock
 @patch("acex_client.resources.neds.importlib.metadata.entry_points")
 def test_get_missing_returns_empty_when_all_up_to_date(mock_eps, neds):
-    mock_eps.return_value = _make_eps({"CiscoIOS": {"package_name": "acex-driver-cisco-ioscli", "version": "1.0.0"}})
+    mock_eps.return_value = _make_eps({"CiscoIOS": {"package_name": "acex-driver-cisco-iosxe-cli", "version": "1.0.0"}})
     respx.get("http://test/api/v1/neds").mock(
         return_value=Response(
             200,
             json=[
                 {
                     "name": "CiscoIOS",
-                    "package_name": "acex-driver-cisco-ioscli",
+                    "package_name": "acex-driver-cisco-iosxe-cli",
                     "version": "1.0.0",
                     "description": "Cisco IOS",
-                    "filename": "acex_driver_cisco_ioscli-1.0.0-py3-none-any.whl",
+                    "filename": "acex_driver_cisco_iosxe_cli-1.0.0-py3-none-any.whl",
                 },
             ],
         )
@@ -150,20 +150,20 @@ def test_get_missing_returns_empty_when_all_up_to_date(mock_eps, neds):
 
 CISCO_NED = Ned(
     name="CiscoIOS",
-    package_name="acex-driver-cisco-ioscli",
+    package_name="acex-driver-cisco-iosxe-cli",
     version="1.0.0",
     description="Cisco IOS",
-    filename="acex_driver_cisco_ioscli-1.0.0-py3-none-any.whl",
+    filename="acex_driver_cisco_iosxe_cli-1.0.0-py3-none-any.whl",
 )
 
 
 def _mock_download():
-    respx.get("http://test/api/v1/neds/download/acex_driver_cisco_ioscli-1.0.0-py3-none-any.whl").mock(
+    respx.get("http://test/api/v1/neds/download/acex_driver_cisco_iosxe_cli-1.0.0-py3-none-any.whl").mock(
         return_value=Response(200, content=b"wheel bytes")
     )
 
 
-def _pip_result(returncode=0, stdout="Successfully installed acex-driver-cisco-ioscli-1.0.0", stderr=""):
+def _pip_result(returncode=0, stdout="Successfully installed acex-driver-cisco-iosxe-cli-1.0.0", stderr=""):
     return subprocess.CompletedProcess(args=["pip"], returncode=returncode, stdout=stdout, stderr=stderr)
 
 
@@ -174,7 +174,7 @@ def _pip_result(returncode=0, stdout="Successfully installed acex-driver-cisco-i
 @patch("acex_client.resources.neds.subprocess.run")
 def test_install_downloads_wheel_and_calls_pip(mock_pip, mock_top_level, mock_eps, mock_invalidate, neds):
     mock_pip.return_value = _pip_result()
-    mock_eps.return_value = _make_eps({"CiscoIOS": {"package_name": "acex-driver-cisco-ioscli", "version": "1.0.0"}})
+    mock_eps.return_value = _make_eps({"CiscoIOS": {"package_name": "acex-driver-cisco-iosxe-cli", "version": "1.0.0"}})
     _mock_download()
 
     assert neds.install(CISCO_NED) is True
@@ -195,16 +195,16 @@ def test_install_downloads_wheel_and_calls_pip(mock_pip, mock_top_level, mock_ep
 @respx.mock
 @patch("acex_client.resources.neds.importlib.invalidate_caches")
 @patch("acex_client.resources.neds.importlib.metadata.entry_points")
-@patch("acex_client.resources.neds._top_level_modules", return_value={"acex_driver_cisco_ioscli"})
+@patch("acex_client.resources.neds._top_level_modules", return_value={"acex_driver_cisco_iosxe_cli"})
 @patch("acex_client.resources.neds.subprocess.run")
 def test_install_reports_not_usable_when_package_already_imported(
     mock_pip, mock_top_level, mock_eps, mock_invalidate, neds
 ):
     mock_pip.return_value = _pip_result()
-    mock_eps.return_value = _make_eps({"CiscoIOS": {"package_name": "acex-driver-cisco-ioscli", "version": "1.0.0"}})
+    mock_eps.return_value = _make_eps({"CiscoIOS": {"package_name": "acex-driver-cisco-iosxe-cli", "version": "1.0.0"}})
     _mock_download()
 
-    with patch.dict("sys.modules", {"acex_driver_cisco_ioscli": object()}):
+    with patch.dict("sys.modules", {"acex_driver_cisco_iosxe_cli": object()}):
         assert neds.install(CISCO_NED) is False
 
 
@@ -245,7 +245,7 @@ def test_get_driver_instance_returns_loaded_class(mock_eps, neds):
     def _load():
         return _FakeDriver
 
-    dist = _FakeDist("acex-driver-cisco-ioscli", "1.0.0")
+    dist = _FakeDist("acex-driver-cisco-iosxe-cli", "1.0.0")
     mock_eps.return_value = [_FakeEntryPoint(name="CiscoIOS", dist=dist, value="pkg:CiscoIOS", load_fn=_load)]
     driver = neds.get_driver_instance("CiscoIOS")
     assert isinstance(driver, _FakeDriver)
@@ -253,7 +253,7 @@ def test_get_driver_instance_returns_loaded_class(mock_eps, neds):
 
 @patch("acex_client.resources.neds.importlib.metadata.entry_points")
 def test_get_driver_instance_returns_none_for_uninstalled(mock_eps, neds):
-    mock_eps.return_value = _make_eps({"CiscoIOS": {"package_name": "acex-driver-cisco-ioscli", "version": "1.0.0"}})
+    mock_eps.return_value = _make_eps({"CiscoIOS": {"package_name": "acex-driver-cisco-iosxe-cli", "version": "1.0.0"}})
     driver = neds.get_driver_instance("Nonexistent")
     assert driver is None
 
@@ -265,6 +265,6 @@ def test_get_driver_instance_returns_none_for_uninstalled(mock_eps, neds):
 
 @patch("acex_client.resources.neds.importlib.metadata.entry_points")
 def test_installed_version_returns_the_local_version(mock_eps, neds):
-    mock_eps.return_value = _make_eps({"CiscoIOS": {"package_name": "acex-driver-cisco-ioscli", "version": "1.0.0"}})
+    mock_eps.return_value = _make_eps({"CiscoIOS": {"package_name": "acex-driver-cisco-iosxe-cli", "version": "1.0.0"}})
     assert neds.installed_version("CiscoIOS") == "1.0.0"
     assert neds.installed_version("Nonexistent") is None

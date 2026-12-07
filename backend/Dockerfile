@@ -6,10 +6,12 @@ RUN apt-get update && apt-get install -y libpq-dev gcc git && rm -rf /var/lib/ap
 # Local dependencies
 COPY devkit/ /deps/devkit/
 COPY client/ /deps/client/
-COPY drivers/cisco_ios_cli/ /deps/cisco_ios_cli/
-COPY drivers/cisco_ios_classic_cli/ /deps/cisco_ios_classic_cli/
-COPY drivers/juniper_junos_cli/ /deps/juniper_junos_cli/
-COPY drivers/fortinet_fortios_cli/ /deps/fortinet_fortios_cli/
+COPY drivers/cisco-iosxe-cli/ /deps/cisco-iosxe-cli/
+COPY drivers/cisco-ios-cli/ /deps/cisco-ios-cli/
+COPY drivers/juniper-junos-cli/ /deps/juniper-junos-cli/
+COPY drivers/fortinet-fortios-cli/ /deps/fortinet-fortios-cli/
+COPY drivers/cisco-smb-cli/ /deps/cisco-smb-cli/
+COPY drivers/waystream-ibos-cli/ /deps/waystream-ibos-cli/
 
 # Backend source (installed with pip like the other local packages)
 COPY backend/pyproject.toml /deps/backend/pyproject.toml
@@ -29,12 +31,14 @@ COPY agents/grafana-sync/src/acex_grafana_sync/changelog.json /deps/backend/src/
 COPY backend/constraints.txt /deps/constraints.txt
 
 # Replace local path dependencies with version requirements
-RUN sed -i 's|acex-devkit = .*|acex-devkit = ">=2"|' /deps/cisco_ios_cli/pyproject.toml && \
-    sed -i 's|acex-devkit = .*|acex-devkit = ">=2"|' /deps/cisco_ios_classic_cli/pyproject.toml && \
-    sed -i 's|acex-devkit = .*|acex-devkit = ">=2"|' /deps/juniper_junos_cli/pyproject.toml && \
-    sed -i 's|acex-devkit = .*|acex-devkit = ">=2"|' /deps/fortinet_fortios_cli/pyproject.toml && \
+RUN sed -i 's|acex-devkit = .*|acex-devkit = ">=2"|' /deps/cisco-iosxe-cli/pyproject.toml && \
+    sed -i 's|acex-devkit = .*|acex-devkit = ">=2"|' /deps/cisco-ios-cli/pyproject.toml && \
+    sed -i 's|acex-devkit = .*|acex-devkit = ">=2"|' /deps/juniper-junos-cli/pyproject.toml && \
+    sed -i 's|acex-devkit = .*|acex-devkit = ">=2"|' /deps/fortinet-fortios-cli/pyproject.toml && \
+    sed -i 's|acex-devkit = .*|acex-devkit = ">=2"|' /deps/cisco-smb-cli/pyproject.toml && \
+    sed -i 's|acex-devkit = .*|acex-devkit = ">=2"|' /deps/waystream-ibos-cli/pyproject.toml && \
     sed -i 's|acex-devkit = .*|acex-devkit = ">=2"|' /deps/backend/pyproject.toml && \
-    pip install --no-cache-dir -c /deps/constraints.txt /deps/devkit /deps/client /deps/cisco_ios_cli /deps/cisco_ios_classic_cli /deps/juniper_junos_cli /deps/fortinet_fortios_cli /deps/backend[vault]
+    pip install --no-cache-dir -c /deps/constraints.txt /deps/devkit /deps/client /deps/cisco-iosxe-cli /deps/cisco-ios-cli /deps/juniper-junos-cli /deps/fortinet-fortios-cli /deps/cisco-smb-cli /deps/waystream-ibos-cli /deps/backend[vault]
 
 
 ARG BUILD_ID=""

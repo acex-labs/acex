@@ -61,7 +61,7 @@ class FakeDriver:
 
 
 def client() -> SimpleNamespace:
-    node = SimpleNamespace(id=3, asset=SimpleNamespace(ned_id="CiscoIOSCLIDriver"), credentials=[SimpleNamespace(id=5)])
+    node = SimpleNamespace(id=3, asset=SimpleNamespace(ned_id="cisco-iosxe-cli"), credentials=[SimpleNamespace(id=5)])
     secret = CredentialSecret(id=5, credential_type="userpass", fields={"username": "u", "password": "p"})
     inventory = SimpleNamespace(
         node_instances=SimpleNamespace(get=lambda node_id: node),

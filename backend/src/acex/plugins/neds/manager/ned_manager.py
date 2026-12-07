@@ -43,7 +43,7 @@ class NEDManager:
                 klass = entry_point.load()
                 instance = klass()
                 version = entry_point.dist.version
-                self.drivers[klass.__name__] = {
+                self.drivers[entry_point.name] = {
                     "instance": instance,
                     "version": version,
                     "package_name": entry_point.dist.name,
@@ -57,12 +57,11 @@ class NEDManager:
 
     def get_driver_instance(self, driver_name: str):
         """
-        Returns an instance of the driver class based on name.
-        Checks for installed driver based on entrypoint and then name
-        of the class.
+        Returns an instance of the driver installed under the NED id `driver_name`:
+        the name of its `acex.neds` entry point.
         """
         for entry_point in entry_points(group="acex.neds"):
-            if entry_point.value.split(":")[-1] == driver_name:
+            if entry_point.name == driver_name:
                 return entry_point.load()()
 
     def get_driver_info(self, driver_name: str) -> NetworkElementDriver:
@@ -100,16 +99,16 @@ class NEDManager:
         """Returnera en lista över tillgängliga drivrutinsnamn via entry points."""
         result = []
         for ep in entry_points(group="acex.neds"):
-            class_name = ep.value.split(":")[-1]
+            name = ep.name
             try:
                 dist = ep.dist
                 version = dist.version
                 package_name = dist.name
                 # Try to get description from cached instance, else load class doc
-                cached = self.drivers.get(class_name)
+                cached = self.drivers.get(name)
                 if cached:
                     description = type(cached["instance"]).__doc__ or "n/a"
-                    filename = self._driver_filename(class_name)
+                    filename = self._driver_filename(name)
                     capabilities = cached["instance"].capabilities
                     interface_version = _declared_interface(type(cached["instance"]))
                 else:
@@ -127,7 +126,7 @@ class NEDManager:
                 interface_version = None
             result.append(
                 {
-                    "name": class_name,
+                    "name": name,
                     "version": version,
                     "package_name": package_name,
                     "description": description,

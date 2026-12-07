@@ -1,12 +1,13 @@
 import logging
 
 from acex.api import auth as _auth
+from acex.audit.requests import SESSION_HEADER, session_id_from
 from acex.bug_report import ado as _ado
 from acex.bug_report import file as _file
 from acex.bug_report import slack as _slack
 from acex.constants import BASE_URL
 from acex.models.bug_report import BugReportCreate, BugReportResponse
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 
 logger = logging.getLogger("acex.api.bug_reports")
 
@@ -31,10 +32,13 @@ def create_router(automation_engine):
     )
     async def submit_bug_report(
         payload: BugReportCreate,
+        request: Request,
         user: dict = Depends(_auth.get_current_user),  # noqa: B008
     ):
         """Send a bug report to every target that is configured. It is accepted when at least one took it;
-        `dispatched_to` names those that did."""
+        `dispatched_to` names those that did. A report carries the session it was sent from (the header
+        `X-ACEX-Session`), so that what was done before the problem can be looked up. Where
+        `ACEX_BUG_REPORT_INCLUDE_REPORTER` is `false` it does not name the reporter."""
         reporter_id = user.get("sub")
         if not reporter_id:
             raise HTTPException(
@@ -42,26 +46,30 @@ def create_router(automation_engine):
                 detail="Could not identify reporter from token",
             )
 
-        reporter_email = user.get("email")
+        session_id = session_id_from(request.headers.get(SESSION_HEADER))
+        if not targets.include_reporter:
+            reporter_id, reporter_email = None, None
+        else:
+            reporter_email = user.get("email")
         dispatched_to: list[str] = []
         failed: list[str] = []
 
         try:
-            if await _slack.dispatch(payload, reporter_id, reporter_email, targets.slack):
+            if await _slack.dispatch(payload, reporter_id, reporter_email, targets.slack, session_id):
                 dispatched_to.append("slack")
         except Exception:
             logger.warning("Slack dispatch failed", exc_info=True)
             failed.append("Slack")
 
         try:
-            if await _ado.dispatch(payload, reporter_id, reporter_email, targets.ado):
+            if await _ado.dispatch(payload, reporter_id, reporter_email, targets.ado, session_id):
                 dispatched_to.append("ado")
         except Exception:
             logger.warning("ADO dispatch failed", exc_info=True)
             failed.append("Azure DevOps")
 
         try:
-            if await _file.dispatch(payload, reporter_id, reporter_email, targets.file):
+            if await _file.dispatch(payload, reporter_id, reporter_email, targets.file, session_id):
                 dispatched_to.append("file")
         except Exception:
             logger.warning("File dispatch failed", exc_info=True)

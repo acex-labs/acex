@@ -131,7 +131,7 @@ class ComponentChangelog(BaseModel):
     """The compiled changelog of one component: the file format."""
 
     schema_version: int = SCHEMA_VERSION
-    #: The distribution name, which is unique on any package index: "acex", "acex-driver-cisco-ioscli".
+    #: The distribution name, which is unique on any package index: "acex", "acex-driver-cisco-iosxe-cli".
     component: str
     #: Shown to users: "ACEX backend", "Cisco IOS CLI driver".
     name: str

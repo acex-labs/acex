@@ -277,7 +277,7 @@ def test_an_error_without_a_category_is_reported_without_one():
 
 def ned(name="CiscoIOS", version="5.0.0") -> Ned:
     return Ned(
-        name=name, package_name="acex-driver-cisco-ioscli", version=version, description="", filename="driver.whl"
+        name=name, package_name="acex-driver-cisco-iosxe-cli", version=version, description="", filename="driver.whl"
     )
 
 

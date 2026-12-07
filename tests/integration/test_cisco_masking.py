@@ -4,13 +4,13 @@ still there after masking is a leak.
 """
 
 import pytest
-from acex_driver_cisco_ios_classic_cli.normalizer import CiscoIOSNormalizer as ClassicNormalizer
-from acex_driver_cisco_ioscli.normalizer import CiscoIOSNormalizer
+from acex_driver_cisco_ios_cli.normalizer import CiscoIOSNormalizer as ClassicNormalizer
+from acex_driver_cisco_iosxe_cli.normalizer import CiscoIOSXENormalizer
 
 M = "<REDACTED>"
 
 
-@pytest.fixture(params=[CiscoIOSNormalizer, ClassicNormalizer], ids=["iosxe", "ios"])
+@pytest.fixture(params=[CiscoIOSXENormalizer, ClassicNormalizer], ids=["iosxe", "ios"])
 def normalizer(request):
     return request.param()
 

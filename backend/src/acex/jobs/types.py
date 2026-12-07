@@ -11,7 +11,7 @@ from acex.workflows.job_types import (
 from acex.workflows.job_types import WORKFLOW_RUN as _WORKFLOW_RUN
 from acex.ztp.discovery import record_discovery
 from acex.ztp.pipeline_view import ZTP_PROVISION as _ZTP_PROVISION
-from acex_devkit.models.cve import CveDiscoverData, CveDiscoverResult
+from acex_devkit.models.cve import CveSyncData, CveSyncResult
 from acex_devkit.models.job import JobSubjectType
 from acex_devkit.models.workflows import (
     WorkflowNodeJob,
@@ -97,4 +97,5 @@ for _step_type, _job_type in WORKFLOW_ONCE_STEPS.items():
     else:
         registry.register(JobType(_job_type, data=WorkflowStepJob, result=WorkflowStepResult))
 
-CVE_DISCOVER = registry.register(JobType("acex.cve.discover", data=CveDiscoverData, result=CveDiscoverResult))
+#: Bring the CVEs of the inventory's platform products up to date with NVD.
+CVE_SYNC = registry.register(JobType("acex.cve.sync", data=CveSyncData, result=CveSyncResult))

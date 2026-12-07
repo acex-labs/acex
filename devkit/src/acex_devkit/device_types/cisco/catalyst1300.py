@@ -5,11 +5,11 @@ come from the Catalyst 1300 Series data sheet, not from an observed device. Stac
 the PoE budget.
 """
 
-from acex_devkit.device_types.cisco.base import CiscoBusinessDevice
+from acex_devkit.device_types.cisco.base import CiscoSMBDevice
 from acex_devkit.models.device_type import PortGroup, PortMedia, Speed
 
 
-class C1300_8P_E_2G(CiscoBusinessDevice):
+class C1300_8P_E_2G(CiscoSMBDevice):
     models: list[str] = ["C1300-8P-E-2G"]
     ports: list[PortGroup] = [
         PortGroup(count=8, speeds=[Speed.gigabit], media=PortMedia.rj45),
@@ -21,7 +21,7 @@ class C1300_8P_E_2G(CiscoBusinessDevice):
     )
 
 
-class C1300_24P_4X(CiscoBusinessDevice):
+class C1300_24P_4X(CiscoSMBDevice):
     models: list[str] = ["C1300-24P-4X"]
     ports: list[PortGroup] = [
         PortGroup(count=24, speeds=[Speed.gigabit], media=PortMedia.rj45),
@@ -29,7 +29,7 @@ class C1300_24P_4X(CiscoBusinessDevice):
     ]
 
 
-class C1300_48P_4X(CiscoBusinessDevice):
+class C1300_48P_4X(CiscoSMBDevice):
     models: list[str] = ["C1300-48P-4X"]
     ports: list[PortGroup] = [
         PortGroup(count=48, speeds=[Speed.gigabit], media=PortMedia.rj45),
@@ -37,7 +37,7 @@ class C1300_48P_4X(CiscoBusinessDevice):
     ]
 
 
-class C1300_48P_4G(CiscoBusinessDevice):
+class C1300_48P_4G(CiscoSMBDevice):
     models: list[str] = ["C1300-48P-4G"]
     ports: list[PortGroup] = [
         PortGroup(count=48, speeds=[Speed.gigabit], media=PortMedia.rj45),
@@ -45,7 +45,7 @@ class C1300_48P_4G(CiscoBusinessDevice):
     ]
 
 
-class C1300_48T_4G(CiscoBusinessDevice):
+class C1300_48T_4G(CiscoSMBDevice):
     models: list[str] = ["C1300-48T-4G"]
     ports: list[PortGroup] = [
         PortGroup(count=48, speeds=[Speed.gigabit], media=PortMedia.rj45),

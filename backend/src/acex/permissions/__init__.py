@@ -20,7 +20,15 @@ from dataclasses import dataclass
 #: everything that runs on or reads from devices through operations, workflows and workers.
 CREDENTIALS = "credentials"
 OPERATIONS = "operations"
-MODE_SETTINGS = {CREDENTIALS: "ACEX_AUTHZ_MODE", OPERATIONS: "ACEX_AUTHZ_OPERATIONS_MODE"}
+#: Reading who did what, and deciding to live with a vulnerability. They follow ACEX_AUTHZ_MODE.
+AUDIT = "audit"
+VULNERABILITIES = "vulnerabilities"
+MODE_SETTINGS = {
+    CREDENTIALS: "ACEX_AUTHZ_MODE",
+    OPERATIONS: "ACEX_AUTHZ_OPERATIONS_MODE",
+    AUDIT: "ACEX_AUTHZ_MODE",
+    VULNERABILITIES: "ACEX_AUTHZ_MODE",
+}
 
 
 @dataclass(frozen=True)
@@ -46,7 +54,14 @@ _ALL = (
         "list and read runs and their reports, which hold what the devices answered",
         OPERATIONS,
     ),
-    Permission("operations.jobs", "list, read, queue again, cancel, delete and purge jobs", OPERATIONS),
+    Permission("operations.jobs", "list, read, queue again, cancel, delete and purge the jobs you started", OPERATIONS),
+    # Not asked for by any route: a route that needs `operations.jobs` shows the jobs of everyone to whoever also holds
+    # this, and the caller's own to the rest.
+    Permission(
+        "operations.jobs.all",
+        "list, read, queue again, cancel, delete and purge the jobs other people started",
+        OPERATIONS,
+    ),
     Permission(
         "workflows.edit",
         "create, change and delete workflow definitions, which are stored commands",
@@ -58,6 +73,13 @@ _ALL = (
     Permission("workflows.runs.browse", "list workflow runs and read what the nodes answered in a step", OPERATIONS),
     Permission("workers.connect", "receive the login to the message broker", OPERATIONS, sensitive=True),
     Permission("workers.report", "report the state and the result of a job", OPERATIONS),
+    Permission("audit.read", "read the audit log: who did what, and when", AUDIT),
+    Permission("audit.sessions.read", "read what one session did, given its id, without who it was", AUDIT),
+    Permission(
+        "vulnerabilities.accept_risk",
+        "accept the risk of a vulnerability, or grant it an exception until a review date",
+        VULNERABILITIES,
+    ),
 )
 
 PERMISSIONS: dict[str, Permission] = {permission.name: permission for permission in _ALL}

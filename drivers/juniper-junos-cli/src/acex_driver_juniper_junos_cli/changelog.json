@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "component": "acex-driver-juniper-junos-cli",
+  "name": "Juniper Junos CLI driver",
+  "releases": [
+    {
+      "version": "0.0.1",
+      "date": "2026-12-07",
+      "entries": [
+        {
+          "id": "20261207-published-as-acex-driver-juniper-junos-cli",
+          "kind": "changed",
+          "title": "The Juniper Junos driver is published as acex-driver-juniper-junos-cli",
+          "description": "The Juniper Junos driver is published as `acex-driver-juniper-junos-cli` and replaces `acex-driver-juniper-junoscli`, which gets no more releases. Its NED id is `juniper-junos-cli`: assets and ZTP methods that used the old id are moved to it when the backend is upgraded. A collection agent or worker needs the new client to load it.",
+          "breaking": true,
+          "audience": "admin",
+          "refs": []
+        }
+      ]
+    }
+  ],
+  "coming": [],
+  "highlights": []
+}

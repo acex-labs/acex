@@ -15,6 +15,7 @@ class _Dist:
 
 
 class _EntryPoint:
+    name = "fake-ned-cli"
     value = "acex_fake_ned:FakeDriver"
     dist = _Dist()
 
@@ -63,11 +64,11 @@ def test_a_listed_driver_carries_its_interface(monkeypatch):
 
 def test_a_loaded_driver_carries_its_interface_in_its_info(monkeypatch):
     manager = NEDManager()
-    manager.drivers["FakeDriver"] = {"instance": FakeDriver(), "version": "1.2.3", "package_name": "acex-fake-ned"}
+    manager.drivers["fake-ned-cli"] = {"instance": FakeDriver(), "version": "1.2.3", "package_name": "acex-fake-ned"}
     monkeypatch.setattr(manager, "_driver_filename", lambda name: "acex_fake_ned-1.2.3-py3-none-any.whl")
     monkeypatch.setattr(ned_manager, "entry_points", lambda group: [_EntryPoint(lambda: FakeDriver)])
 
-    info = manager.get_driver_info("FakeDriver")
+    info = manager.get_driver_info("fake-ned-cli")
     [listed] = manager.list_drivers()
 
     assert info["interface_version"] == listed["interface_version"] == NED_INTERFACE

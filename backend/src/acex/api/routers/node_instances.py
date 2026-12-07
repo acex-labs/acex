@@ -4,6 +4,7 @@ from datetime import datetime
 from acex.config_diff import DiffLogicalNode
 from acex.constants import BASE_URL
 from acex.device_configs.device_config_manager import ConfigOutput
+from acex.inventory.node_service import NodeFilterOptions
 from acex.models.device_config import DeviceConfig
 from acex_devkit.models.config_origin import AnnotatedConfigResponse
 from acex_devkit.models.config_snapshot import DeviceConfigUpload
@@ -28,6 +29,15 @@ def create_router(automation_engine):
     plug = automation_engine.inventory.node_instances
     dcm = automation_engine.device_config_manager
     differ = DiffLogicalNode(automation_engine.inventory, dcm)
+
+    # The values the list can be filtered on that nodes have. Before the CRUD routes: `/{id}` would take it for an id.
+    router.add_api_route(
+        "/node_instances/filter_options",
+        plug.filter_options,
+        methods=["GET"],
+        response_model=NodeFilterOptions,
+        tags=tags,
+    )
 
     # CRUD
     for cap in plug.capabilities:

@@ -4,6 +4,30 @@
   "name": "ACEX MCP server",
   "releases": [
     {
+      "version": "2.2.0",
+      "date": "2026-12-07",
+      "entries": [
+        {
+          "id": "20261207-calls-for-a-user-carry-the-users-session",
+          "kind": "added",
+          "title": "The assistant's calls carry the session of the user it acts for",
+          "description": "A call the AI assistant makes to ACEX for a person now carries a session id in the header `X-ACEX-Session`, so that the\naudit log, where calls are recorded, can tell what that person's session did. The id is the one the caller sent in\nthe same header to the MCP server, or else one made from the MCP session (`mcp-` and its id), so that what the\nassistant does in one conversation is one session. Over stdio the server uses a session id of its own. Nothing is\nneeded to switch it on.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        },
+        {
+          "id": "20261207-find-nodes-find-assets-and-list-sites",
+          "kind": "changed",
+          "title": "find_nodes, find_assets and list_sites match whole values",
+          "description": "When an AI assistant asks for nodes, assets or sites with a site, role, vendor, OS, model, city or country, the value now has to be the whole value, in any case. Asking for `ios` no longer finds `cisco_iosxe` assets, so the tools now tell the assistant to give the whole value, such as `cisco_iosxe`, and where the names come from.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        }
+      ]
+    },
+    {
       "version": "2.1.0",
       "date": "2026-12-02",
       "entries": [

@@ -21,18 +21,18 @@ if [[ "$1" == "dev" ]]; then
     echo "Byter till path-beroenden (lokal utveckling)"
     sed "${SED_INPLACE[@]}" 's|acex = ".*"|acex = { path = "../backend", develop = true }|' "$PYPROJECT"
     sed "${SED_INPLACE[@]}" 's|acex-devkit = ".*"|acex-devkit = { path = "../devkit", develop = true }|' "$PYPROJECT"
-    sed "${SED_INPLACE[@]}" 's|acex-driver-cisco-ioscli = ".*"|acex-driver-cisco-ioscli = { path = "../drivers/cisco_ios_cli", develop = true }|' "$PYPROJECT"
+    sed "${SED_INPLACE[@]}" 's|acex-driver-cisco-iosxe-cli = ".*"|acex-driver-cisco-iosxe-cli = { path = "../drivers/cisco-iosxe-cli", develop = true }|' "$PYPROJECT"
 elif [[ "$1" == "prod" ]]; then
     echo "Byter till versionsberoenden (för publicering)"
     
     # Läs major-version från varje beroendets egen pyproject.toml
     ACEX_MAJOR=$(grep '^version =' "$(dirname "$0")/../backend/pyproject.toml" | head -1 | sed 's/.*"\(.*\)".*/\1/' | cut -d. -f1)
     DEVKIT_MAJOR=$(grep '^version =' "$(dirname "$0")/../devkit/pyproject.toml" | head -1 | sed 's/.*"\(.*\)".*/\1/' | cut -d. -f1)
-    CISCO_IOS_MAJOR=$(grep '^version =' "$(dirname "$0")/../drivers/cisco_ios_cli/pyproject.toml" | head -1 | sed 's/.*"\(.*\)".*/\1/' | cut -d. -f1)
+    CISCO_IOSXE_MAJOR=$(grep '^version =' "$(dirname "$0")/../drivers/cisco-iosxe-cli/pyproject.toml" | head -1 | sed 's/.*"\(.*\)".*/\1/' | cut -d. -f1)
 
     sed "${SED_INPLACE[@]}" 's|acex = { path = "../backend", develop = true }|acex = "^'$ACEX_MAJOR'"|' "$PYPROJECT"
     sed "${SED_INPLACE[@]}" 's|acex-devkit = { path = "../devkit", develop = true }|acex-devkit = "^'$DEVKIT_MAJOR'"|' "$PYPROJECT"
-    sed "${SED_INPLACE[@]}" 's|acex-driver-cisco-ioscli = { path = "../drivers/cisco_ios_cli", develop = true }|acex-driver-cisco-ioscli = "^'$CISCO_IOS_MAJOR'"|' "$PYPROJECT"
+    sed "${SED_INPLACE[@]}" 's|acex-driver-cisco-iosxe-cli = { path = "../drivers/cisco-iosxe-cli", develop = true }|acex-driver-cisco-iosxe-cli = "^'$CISCO_IOSXE_MAJOR'"|' "$PYPROJECT"
 else
     echo "Använd: $0 dev|prod"
     exit 1

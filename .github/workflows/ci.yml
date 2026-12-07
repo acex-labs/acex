@@ -55,14 +55,16 @@ jobs:
       mcp-result: ${{ steps.result-mcp.outputs.result }}
       devkit-result: ${{ steps.result-devkit.outputs.result }}
       worker-result: ${{ steps.result-worker.outputs.result }}
+      cisco-iosxe-cli-result: ${{ steps.result-cisco-iosxe-cli.outputs.result }}
       cisco-ios-cli-result: ${{ steps.result-cisco-ios-cli.outputs.result }}
-      cisco-ios-classic-cli-result: ${{ steps.result-cisco-ios-classic-cli.outputs.result }}
       juniper-junos-cli-result: ${{ steps.result-juniper-junos-cli.outputs.result }}
       fortinet-fortios-cli-result: ${{ steps.result-fortinet-fortios-cli.outputs.result }}
+      cisco-smb-cli-result: ${{ steps.result-cisco-smb-cli.outputs.result }}
+      waystream-ibos-cli-result: ${{ steps.result-waystream-ibos-cli.outputs.result }}
     strategy:
       fail-fast: false
       matrix:
-        component: [backend, cli, client, mcp, devkit, worker, cisco_ios_cli, cisco_ios_classic_cli, juniper_junos_cli, fortinet_fortios_cli]
+        component: [backend, cli, client, mcp, devkit, worker, cisco-iosxe-cli, cisco-ios-cli, juniper-junos-cli, fortinet-fortios-cli, cisco-smb-cli, waystream-ibos-cli]
         include:
           - component: backend
             working-dir: ./backend
@@ -76,14 +78,18 @@ jobs:
             working-dir: ./devkit
           - component: worker
             working-dir: ./worker
-          - component: cisco_ios_cli
-            working-dir: ./drivers/cisco_ios_cli
-          - component: cisco_ios_classic_cli
-            working-dir: ./drivers/cisco_ios_classic_cli
-          - component: juniper_junos_cli
-            working-dir: ./drivers/juniper_junos_cli
-          - component: fortinet_fortios_cli
-            working-dir: ./drivers/fortinet_fortios_cli
+          - component: cisco-iosxe-cli
+            working-dir: ./drivers/cisco-iosxe-cli
+          - component: cisco-ios-cli
+            working-dir: ./drivers/cisco-ios-cli
+          - component: juniper-junos-cli
+            working-dir: ./drivers/juniper-junos-cli
+          - component: fortinet-fortios-cli
+            working-dir: ./drivers/fortinet-fortios-cli
+          - component: cisco-smb-cli
+            working-dir: ./drivers/cisco-smb-cli
+          - component: waystream-ibos-cli
+            working-dir: ./drivers/waystream-ibos-cli
     steps:
       - name: Checkout code
         uses: actions/checkout@v5
@@ -147,23 +153,33 @@ jobs:
         run: echo "result=${{ steps.result.outputs.result }}" >> $GITHUB_OUTPUT
 
       - name: Set matrix output
-        id: result-cisco-ios-cli
-        if: always() && matrix.component == 'cisco_ios_cli'
+        id: result-cisco-iosxe-cli
+        if: always() && matrix.component == 'cisco-iosxe-cli'
         run: echo "result=${{ steps.result.outputs.result }}" >> $GITHUB_OUTPUT
 
       - name: Set matrix output
-        id: result-cisco-ios-classic-cli
-        if: always() && matrix.component == 'cisco_ios_classic_cli'
+        id: result-cisco-ios-cli
+        if: always() && matrix.component == 'cisco-ios-cli'
         run: echo "result=${{ steps.result.outputs.result }}" >> $GITHUB_OUTPUT
 
       - name: Set matrix output
         id: result-juniper-junos-cli
-        if: always() && matrix.component == 'juniper_junos_cli'
+        if: always() && matrix.component == 'juniper-junos-cli'
         run: echo "result=${{ steps.result.outputs.result }}" >> $GITHUB_OUTPUT
 
       - name: Set matrix output
         id: result-fortinet-fortios-cli
-        if: always() && matrix.component == 'fortinet_fortios_cli'
+        if: always() && matrix.component == 'fortinet-fortios-cli'
+        run: echo "result=${{ steps.result.outputs.result }}" >> $GITHUB_OUTPUT
+
+      - name: Set matrix output
+        id: result-cisco-smb-cli
+        if: always() && matrix.component == 'cisco-smb-cli'
+        run: echo "result=${{ steps.result.outputs.result }}" >> $GITHUB_OUTPUT
+
+      - name: Set matrix output
+        id: result-waystream-ibos-cli
+        if: always() && matrix.component == 'waystream-ibos-cli'
         run: echo "result=${{ steps.result.outputs.result }}" >> $GITHUB_OUTPUT
 
   unit-tests:
@@ -327,10 +343,12 @@ jobs:
           LINT_MCP: ${{ needs.lint-per-package.outputs.mcp-result }}
           LINT_DEVKIT: ${{ needs.lint-per-package.outputs.devkit-result }}
           LINT_WORKER: ${{ needs.lint-per-package.outputs.worker-result }}
-          LINT_CISCO: ${{ needs.lint-per-package.outputs.cisco-ios-cli-result }}
-          LINT_CISCO_CLASSIC: ${{ needs.lint-per-package.outputs.cisco-ios-classic-cli-result }}
+          LINT_CISCO_IOSXE: ${{ needs.lint-per-package.outputs.cisco-iosxe-cli-result }}
+          LINT_CISCO_IOS: ${{ needs.lint-per-package.outputs.cisco-ios-cli-result }}
           LINT_JUNIPER: ${{ needs.lint-per-package.outputs.juniper-junos-cli-result }}
           LINT_FORTINET: ${{ needs.lint-per-package.outputs.fortinet-fortios-cli-result }}
+          LINT_CISCO_SMB: ${{ needs.lint-per-package.outputs.cisco-smb-cli-result }}
+          LINT_WAYSTREAM: ${{ needs.lint-per-package.outputs.waystream-ibos-cli-result }}
           UT_BACKEND: ${{ needs.unit-tests.outputs.backend-result }}
           UT_CLI: ${{ needs.unit-tests.outputs.cli-result }}
           UT_CLIENT: ${{ needs.unit-tests.outputs.client-result }}
@@ -365,10 +383,12 @@ jobs:
           row "Lint: mcp" "$LINT_MCP"
           row "Lint: devkit" "$LINT_DEVKIT"
           row "Lint: worker" "$LINT_WORKER"
-          row "Lint: cisco_ios_cli" "$LINT_CISCO"
-          row "Lint: cisco_ios_classic_cli" "$LINT_CISCO_CLASSIC"
-          row "Lint: juniper_junos_cli" "$LINT_JUNIPER"
-          row "Lint: fortinet_fortios_cli" "$LINT_FORTINET"
+          row "Lint: cisco-iosxe-cli" "$LINT_CISCO_IOSXE"
+          row "Lint: cisco-ios-cli" "$LINT_CISCO_IOS"
+          row "Lint: juniper-junos-cli" "$LINT_JUNIPER"
+          row "Lint: fortinet-fortios-cli" "$LINT_FORTINET"
+          row "Lint: cisco-smb-cli" "$LINT_CISCO_SMB"
+          row "Lint: waystream-ibos-cli" "$LINT_WAYSTREAM"
           row "Unit tests: backend" "$UT_BACKEND"
           row "Unit tests: cli" "$UT_CLI"
           row "Unit tests: client" "$UT_CLIENT"
@@ -400,10 +420,12 @@ jobs:
           LINT_MCP: ${{ needs.lint-per-package.outputs.mcp-result }}
           LINT_DEVKIT: ${{ needs.lint-per-package.outputs.devkit-result }}
           LINT_WORKER: ${{ needs.lint-per-package.outputs.worker-result }}
-          LINT_CISCO: ${{ needs.lint-per-package.outputs.cisco-ios-cli-result }}
-          LINT_CISCO_CLASSIC: ${{ needs.lint-per-package.outputs.cisco-ios-classic-cli-result }}
+          LINT_CISCO_IOSXE: ${{ needs.lint-per-package.outputs.cisco-iosxe-cli-result }}
+          LINT_CISCO_IOS: ${{ needs.lint-per-package.outputs.cisco-ios-cli-result }}
           LINT_JUNIPER: ${{ needs.lint-per-package.outputs.juniper-junos-cli-result }}
           LINT_FORTINET: ${{ needs.lint-per-package.outputs.fortinet-fortios-cli-result }}
+          LINT_CISCO_SMB: ${{ needs.lint-per-package.outputs.cisco-smb-cli-result }}
+          LINT_WAYSTREAM: ${{ needs.lint-per-package.outputs.waystream-ibos-cli-result }}
           UT_BACKEND: ${{ needs.unit-tests.outputs.backend-result }}
           UT_CLI: ${{ needs.unit-tests.outputs.cli-result }}
           UT_CLIENT: ${{ needs.unit-tests.outputs.client-result }}
@@ -428,7 +450,7 @@ jobs:
           }
 
           overall="✅ Alla checks gröna"
-          for r in "$LINT_RESULT" "$LINT_BACKEND" "$LINT_CLI" "$LINT_CLIENT" "$LINT_MCP" "$LINT_DEVKIT" "$LINT_WORKER" "$LINT_CISCO" "$LINT_CISCO_CLASSIC" "$LINT_JUNIPER" "$LINT_FORTINET" "$UT_BACKEND" "$UT_CLI" "$UT_CLIENT" "$UT_MCP" "$UT_DEVKIT" "$UT_WORKER" "$IT_RESULT"; do
+          for r in "$LINT_RESULT" "$LINT_BACKEND" "$LINT_CLI" "$LINT_CLIENT" "$LINT_MCP" "$LINT_DEVKIT" "$LINT_WORKER" "$LINT_CISCO_IOSXE" "$LINT_CISCO_IOS" "$LINT_JUNIPER" "$LINT_FORTINET" "$LINT_CISCO_SMB" "$LINT_WAYSTREAM" "$UT_BACKEND" "$UT_CLI" "$UT_CLIENT" "$UT_MCP" "$UT_DEVKIT" "$UT_WORKER" "$IT_RESULT"; do
             case "$r" in
               success|ok|passed|no-tests|unformatted|"") ;;
               *) overall="❌ Minst en check failar"; break ;;
@@ -443,10 +465,12 @@ jobs:
           $(badge "$LINT_MCP") mcp
           $(badge "$LINT_DEVKIT") devkit
           $(badge "$LINT_WORKER") worker
-          $(badge "$LINT_CISCO") cisco_ios_cli
-          $(badge "$LINT_CISCO_CLASSIC") cisco_ios_classic_cli
-          $(badge "$LINT_JUNIPER") juniper_junos_cli
-          $(badge "$LINT_FORTINET") fortinet_fortios_cli
+          $(badge "$LINT_CISCO_IOSXE") cisco-iosxe-cli
+          $(badge "$LINT_CISCO_IOS") cisco-ios-cli
+          $(badge "$LINT_JUNIPER") juniper-junos-cli
+          $(badge "$LINT_FORTINET") fortinet-fortios-cli
+          $(badge "$LINT_CISCO_SMB") cisco-smb-cli
+          $(badge "$LINT_WAYSTREAM") waystream-ibos-cli
           EOF
           )
 
@@ -782,26 +806,34 @@ jobs:
     name: Check driver version ${{ matrix.driver }}
     runs-on: ubuntu-latest
     outputs:
+      cisco-iosxe-cli-should-publish: ${{ steps.check-cisco-iosxe-cli.outputs.should-publish }}
+      cisco-iosxe-cli-version: ${{ steps.check-cisco-iosxe-cli.outputs.version }}
       cisco-ios-cli-should-publish: ${{ steps.check-cisco-ios-cli.outputs.should-publish }}
       cisco-ios-cli-version: ${{ steps.check-cisco-ios-cli.outputs.version }}
-      cisco-ios-classic-cli-should-publish: ${{ steps.check-cisco-ios-classic-cli.outputs.should-publish }}
-      cisco-ios-classic-cli-version: ${{ steps.check-cisco-ios-classic-cli.outputs.version }}
       juniper-junos-cli-should-publish: ${{ steps.check-juniper-junos-cli.outputs.should-publish }}
       juniper-junos-cli-version: ${{ steps.check-juniper-junos-cli.outputs.version }}
       fortinet-fortios-cli-should-publish: ${{ steps.check-fortinet-fortios-cli.outputs.should-publish }}
       fortinet-fortios-cli-version: ${{ steps.check-fortinet-fortios-cli.outputs.version }}
+      cisco-smb-cli-should-publish: ${{ steps.check-cisco-smb-cli.outputs.should-publish }}
+      cisco-smb-cli-version: ${{ steps.check-cisco-smb-cli.outputs.version }}
+      waystream-ibos-cli-should-publish: ${{ steps.check-waystream-ibos-cli.outputs.should-publish }}
+      waystream-ibos-cli-version: ${{ steps.check-waystream-ibos-cli.outputs.version }}
     strategy:
       matrix:
-        driver: [cisco_ios_cli, cisco_ios_classic_cli, juniper_junos_cli, fortinet_fortios_cli]
+        driver: [cisco-iosxe-cli, cisco-ios-cli, juniper-junos-cli, fortinet-fortios-cli, cisco-smb-cli, waystream-ibos-cli]
         include:
-          - driver: cisco_ios_cli
-            pypi-name: acex-driver-cisco-ioscli
-          - driver: cisco_ios_classic_cli
-            pypi-name: acex-driver-cisco-ios-classic-cli
-          - driver: juniper_junos_cli
-            pypi-name: acex-driver-juniper-junoscli
-          - driver: fortinet_fortios_cli
+          - driver: cisco-iosxe-cli
+            pypi-name: acex-driver-cisco-iosxe-cli
+          - driver: cisco-ios-cli
+            pypi-name: acex-driver-cisco-ios-cli
+          - driver: juniper-junos-cli
+            pypi-name: acex-driver-juniper-junos-cli
+          - driver: fortinet-fortios-cli
             pypi-name: acex-driver-fortinet-fortios-cli
+          - driver: cisco-smb-cli
+            pypi-name: acex-driver-cisco-smb-cli
+          - driver: waystream-ibos-cli
+            pypi-name: acex-driver-waystream-ibos-cli
     steps:
       - name: Checkout code
         uses: actions/checkout@v5
@@ -840,26 +872,38 @@ jobs:
           fi
 
       - name: Set matrix output
-        id: check-cisco-ios-cli
-        if: matrix.driver == 'cisco_ios_cli'
+        id: check-cisco-iosxe-cli
+        if: matrix.driver == 'cisco-iosxe-cli'
         run: |
           echo "should-publish=${{ steps.check-pypi.outputs.should-publish }}" >> $GITHUB_OUTPUT
           echo "version=${{ steps.get-version.outputs.version }}" >> $GITHUB_OUTPUT
       - name: Set matrix output
-        id: check-cisco-ios-classic-cli
-        if: matrix.driver == 'cisco_ios_classic_cli'
+        id: check-cisco-ios-cli
+        if: matrix.driver == 'cisco-ios-cli'
         run: |
           echo "should-publish=${{ steps.check-pypi.outputs.should-publish }}" >> $GITHUB_OUTPUT
           echo "version=${{ steps.get-version.outputs.version }}" >> $GITHUB_OUTPUT
       - name: Set matrix output
         id: check-juniper-junos-cli
-        if: matrix.driver == 'juniper_junos_cli'
+        if: matrix.driver == 'juniper-junos-cli'
         run: |
           echo "should-publish=${{ steps.check-pypi.outputs.should-publish }}" >> $GITHUB_OUTPUT
           echo "version=${{ steps.get-version.outputs.version }}" >> $GITHUB_OUTPUT
       - name: Set matrix output
         id: check-fortinet-fortios-cli
-        if: matrix.driver == 'fortinet_fortios_cli'
+        if: matrix.driver == 'fortinet-fortios-cli'
+        run: |
+          echo "should-publish=${{ steps.check-pypi.outputs.should-publish }}" >> $GITHUB_OUTPUT
+          echo "version=${{ steps.get-version.outputs.version }}" >> $GITHUB_OUTPUT
+      - name: Set matrix output
+        id: check-cisco-smb-cli
+        if: matrix.driver == 'cisco-smb-cli'
+        run: |
+          echo "should-publish=${{ steps.check-pypi.outputs.should-publish }}" >> $GITHUB_OUTPUT
+          echo "version=${{ steps.get-version.outputs.version }}" >> $GITHUB_OUTPUT
+      - name: Set matrix output
+        id: check-waystream-ibos-cli
+        if: matrix.driver == 'waystream-ibos-cli'
         run: |
           echo "should-publish=${{ steps.check-pypi.outputs.should-publish }}" >> $GITHUB_OUTPUT
           echo "version=${{ steps.get-version.outputs.version }}" >> $GITHUB_OUTPUT
@@ -882,14 +926,18 @@ jobs:
           MCP_SHOULD_PUBLISH: ${{ needs.check-versions.outputs.mcp-should-publish }}
           DEVKIT_VERSION: ${{ needs.check-versions.outputs.devkit-version }}
           DEVKIT_SHOULD_PUBLISH: ${{ needs.check-versions.outputs.devkit-should-publish }}
-          CISCO_VERSION: ${{ needs.check-driver-versions.outputs.cisco-ios-cli-version }}
-          CISCO_SHOULD_PUBLISH: ${{ needs.check-driver-versions.outputs.cisco-ios-cli-should-publish }}
-          CISCO_CLASSIC_VERSION: ${{ needs.check-driver-versions.outputs.cisco-ios-classic-cli-version }}
-          CISCO_CLASSIC_SHOULD_PUBLISH: ${{ needs.check-driver-versions.outputs.cisco-ios-classic-cli-should-publish }}
+          CISCO_IOSXE_VERSION: ${{ needs.check-driver-versions.outputs.cisco-iosxe-cli-version }}
+          CISCO_IOSXE_SHOULD_PUBLISH: ${{ needs.check-driver-versions.outputs.cisco-iosxe-cli-should-publish }}
+          CISCO_IOS_VERSION: ${{ needs.check-driver-versions.outputs.cisco-ios-cli-version }}
+          CISCO_IOS_SHOULD_PUBLISH: ${{ needs.check-driver-versions.outputs.cisco-ios-cli-should-publish }}
           JUNIPER_VERSION: ${{ needs.check-driver-versions.outputs.juniper-junos-cli-version }}
           JUNIPER_SHOULD_PUBLISH: ${{ needs.check-driver-versions.outputs.juniper-junos-cli-should-publish }}
           FORTINET_VERSION: ${{ needs.check-driver-versions.outputs.fortinet-fortios-cli-version }}
           FORTINET_SHOULD_PUBLISH: ${{ needs.check-driver-versions.outputs.fortinet-fortios-cli-should-publish }}
+          CISCO_SMB_VERSION: ${{ needs.check-driver-versions.outputs.cisco-smb-cli-version }}
+          WAYSTREAM_VERSION: ${{ needs.check-driver-versions.outputs.waystream-ibos-cli-version }}
+          CISCO_SMB_SHOULD_PUBLISH: ${{ needs.check-driver-versions.outputs.cisco-smb-cli-should-publish }}
+          WAYSTREAM_SHOULD_PUBLISH: ${{ needs.check-driver-versions.outputs.waystream-ibos-cli-should-publish }}
         run: |
           row() {
             local name="$1" version="$2" should_publish="$3"
@@ -908,10 +956,12 @@ jobs:
           row "acex-client" "$CLIENT_VERSION" "$CLIENT_SHOULD_PUBLISH"
           row "acex-mcp" "$MCP_VERSION" "$MCP_SHOULD_PUBLISH"
           row "acex-devkit" "$DEVKIT_VERSION" "$DEVKIT_SHOULD_PUBLISH"
-          row "acex-driver-cisco-ioscli" "$CISCO_VERSION" "$CISCO_SHOULD_PUBLISH"
-          row "acex-driver-cisco-ios-classic-cli" "$CISCO_CLASSIC_VERSION" "$CISCO_CLASSIC_SHOULD_PUBLISH"
-          row "acex-driver-juniper-junoscli" "$JUNIPER_VERSION" "$JUNIPER_SHOULD_PUBLISH"
+          row "acex-driver-cisco-iosxe-cli" "$CISCO_IOSXE_VERSION" "$CISCO_IOSXE_SHOULD_PUBLISH"
+          row "acex-driver-cisco-ios-cli" "$CISCO_IOS_VERSION" "$CISCO_IOS_SHOULD_PUBLISH"
+          row "acex-driver-juniper-junos-cli" "$JUNIPER_VERSION" "$JUNIPER_SHOULD_PUBLISH"
           row "acex-driver-fortinet-fortios-cli" "$FORTINET_VERSION" "$FORTINET_SHOULD_PUBLISH"
+          row "acex-driver-cisco-smb-cli" "$CISCO_SMB_VERSION" "$CISCO_SMB_SHOULD_PUBLISH"
+          row "acex-driver-waystream-ibos-cli" "$WAYSTREAM_VERSION" "$WAYSTREAM_SHOULD_PUBLISH"
 
   build-drivers:
     name: Build Driver ${{ matrix.driver }}
@@ -921,20 +971,26 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        driver: [cisco_ios_cli, cisco_ios_classic_cli, juniper_junos_cli, fortinet_fortios_cli]
+        driver: [cisco-iosxe-cli, cisco-ios-cli, juniper-junos-cli, fortinet-fortios-cli, cisco-smb-cli, waystream-ibos-cli]
         include:
-          - driver: cisco_ios_cli
-            pypi-name: acex-driver-cisco-ioscli
+          - driver: cisco-iosxe-cli
+            pypi-name: acex-driver-cisco-iosxe-cli
+            should-publish-output: cisco-iosxe-cli-should-publish
+          - driver: cisco-ios-cli
+            pypi-name: acex-driver-cisco-ios-cli
             should-publish-output: cisco-ios-cli-should-publish
-          - driver: cisco_ios_classic_cli
-            pypi-name: acex-driver-cisco-ios-classic-cli
-            should-publish-output: cisco-ios-classic-cli-should-publish
-          - driver: juniper_junos_cli
-            pypi-name: acex-driver-juniper-junoscli
+          - driver: juniper-junos-cli
+            pypi-name: acex-driver-juniper-junos-cli
             should-publish-output: juniper-junos-cli-should-publish
-          - driver: fortinet_fortios_cli
+          - driver: fortinet-fortios-cli
             pypi-name: acex-driver-fortinet-fortios-cli
             should-publish-output: fortinet-fortios-cli-should-publish
+          - driver: cisco-smb-cli
+            pypi-name: acex-driver-cisco-smb-cli
+            should-publish-output: cisco-smb-cli-should-publish
+          - driver: waystream-ibos-cli
+            pypi-name: acex-driver-waystream-ibos-cli
+            should-publish-output: waystream-ibos-cli-should-publish
     steps:
       - name: Check if should publish
         id: should-publish
@@ -1013,20 +1069,26 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        driver: [cisco_ios_cli, cisco_ios_classic_cli, juniper_junos_cli, fortinet_fortios_cli]
+        driver: [cisco-iosxe-cli, cisco-ios-cli, juniper-junos-cli, fortinet-fortios-cli, cisco-smb-cli, waystream-ibos-cli]
         include:
-          - driver: cisco_ios_cli
-            pypi-name: acex-driver-cisco-ioscli
+          - driver: cisco-iosxe-cli
+            pypi-name: acex-driver-cisco-iosxe-cli
+            should-publish-output: cisco-iosxe-cli-should-publish
+          - driver: cisco-ios-cli
+            pypi-name: acex-driver-cisco-ios-cli
             should-publish-output: cisco-ios-cli-should-publish
-          - driver: cisco_ios_classic_cli
-            pypi-name: acex-driver-cisco-ios-classic-cli
-            should-publish-output: cisco-ios-classic-cli-should-publish
-          - driver: juniper_junos_cli
-            pypi-name: acex-driver-juniper-junoscli
+          - driver: juniper-junos-cli
+            pypi-name: acex-driver-juniper-junos-cli
             should-publish-output: juniper-junos-cli-should-publish
-          - driver: fortinet_fortios_cli
+          - driver: fortinet-fortios-cli
             pypi-name: acex-driver-fortinet-fortios-cli
             should-publish-output: fortinet-fortios-cli-should-publish
+          - driver: cisco-smb-cli
+            pypi-name: acex-driver-cisco-smb-cli
+            should-publish-output: cisco-smb-cli-should-publish
+          - driver: waystream-ibos-cli
+            pypi-name: acex-driver-waystream-ibos-cli
+            should-publish-output: waystream-ibos-cli-should-publish
     steps:
       - name: Check if should publish
         id: should-publish

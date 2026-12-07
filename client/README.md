@@ -25,6 +25,9 @@ Auth is auto-detected from `/auth/config`. Override via env vars:
 - `ACEX_ISSUER_URL`, `ACEX_CLIENT_ID`, `ACEX_CLIENT_SECRET` — OIDC override
 - `ACEX_VERIFY_SSL=false` — disable TLS verification
 
+Every call carries the header `X-ACEX-Session`, so that the API's audit log and a bug report can tell what one session did.
+`Acex()` makes a random id for each instance; give your own with `Acex(base_url=..., session_id="nightly-sync")`.
+
 or inject an `AuthProvider` directly:
 
 ```python

@@ -125,3 +125,44 @@ def should_refuse_a_report_from_a_token_without_a_subject(tmp_path):
 
     assert client.post(URL, json=REPORT).status_code == 401
     assert list(tmp_path.glob("*.json")) == []
+
+
+def should_carry_the_session_it_was_sent_from_and_drop_one_that_is_not_an_id(tmp_path):
+    client = client_with(file=folder(tmp_path))
+
+    assert client.post(URL, json=REPORT, headers={"X-ACEX-Session": "tab-7f3a"}).status_code == 202
+    assert client.post(URL, json=REPORT, headers={"X-ACEX-Session": "not an id; <b>"}).status_code == 202
+    assert client.post(URL, json=REPORT).status_code == 202
+
+    saved = [json.loads(path.read_text())["session_id"] for path in sorted(tmp_path.glob("*.json"))]
+    assert sorted(saved, key=str) == [None, None, "tab-7f3a"]
+
+
+def should_leave_out_the_reporter_and_keep_the_session_when_asked_to(tmp_path):
+    answer = client_with(file=folder(tmp_path), include_reporter=False).post(
+        URL, json=REPORT, headers={"X-ACEX-Session": "tab-7f3a"}
+    )
+
+    assert answer.status_code == 202
+    assert answer.json()["reporter_id"] is None and answer.json()["reporter_email"] is None
+    [written] = tmp_path.glob("*.json")
+    saved = json.loads(written.read_text())
+    assert "reporter_id" not in saved and "reporter_email" not in saved
+    assert "user-1" not in written.read_text() and "anna@example.com" not in written.read_text()
+    assert saved["session_id"] == "tab-7f3a"
+
+
+def should_name_the_reporter_by_default():
+    assert BugReportSettings().include_reporter is True
+
+
+def should_show_the_session_in_slack_and_leave_out_the_reporter_when_asked_to():
+    from acex.models.bug_report import BugReportCreate
+
+    report = BugReportCreate(**REPORT)
+    named = json.dumps(slack._build_blocks(report, "anna@example.com", "tab-7f3a"))
+    anonymous = json.dumps(slack._build_blocks(report, None, "tab-7f3a"))
+
+    assert "tab-7f3a" in named and "anna@example.com" in named
+    assert "tab-7f3a" in anonymous and "Reporter" not in anonymous
+    assert "Session" not in json.dumps(slack._build_blocks(report, "anna@example.com"))

@@ -17,6 +17,15 @@ def create_router(automation_engine):
     tags = ["Inventory"]
 
     plug = automation_engine.inventory.logical_nodes
+    # The values the list filters on; before the CRUD routes, or `/{id}` takes it for an id.
+    router.add_api_route(
+        "/logical_nodes/filter_options",
+        plug.filter_options,
+        methods=["GET"],
+        response_model=get_response_model(plug.filter_options),
+        tags=tags,
+    )
+
     for cap in plug.capabilities:
         func = getattr(plug, cap)
         path = plug.path(cap)

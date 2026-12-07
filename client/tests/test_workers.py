@@ -101,7 +101,7 @@ def test_query_lists_summaries(workers):
         return_value=Response(
             200,
             json={
-                "items": [{k: JOB[k] for k in ("id", "type", "state", "attempts", "created_at")}],
+                "items": [{k: JOB[k] for k in ("id", "type", "state", "attempts", "created_by", "created_at")}],
                 "total": 1,
                 "limit": 100,
                 "offset": 0,

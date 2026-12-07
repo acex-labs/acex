@@ -4,6 +4,48 @@
   "name": "ACEX client",
   "releases": [
     {
+      "version": "6.0.0",
+      "date": "2026-12-07",
+      "entries": [
+        {
+          "id": "20261207-neds-are-found-by-their-ned-id",
+          "kind": "changed",
+          "title": "A NED is found by its NED id, the name of its entry point",
+          "description": "`Neds.get_driver_instance`, `Neds.load` and the list of installed NEDs go by the name of the `acex.neds` entry point (`cisco-iosxe-cli`) instead of the driver's class name, as the backend now does.",
+          "breaking": true,
+          "audience": "developer",
+          "refs": []
+        },
+        {
+          "id": "20261207-acex-sends-a-session-id-with-its-calls",
+          "kind": "added",
+          "title": "Acex sends a session id with every call",
+          "description": "Every call to the API carries the header `X-ACEX-Session`, so that the audit log and a bug report can tell what one\nsession did. `Acex()` makes a random id for each instance and keeps it; give your own with `Acex(session_id=\"...\")`, 1\nto 64 letters, digits, dots, dashes and underscores (anything else raises `ValueError`). `client.session_id` shows the\none in use. `session_id` may also be a function that is asked on every call and returns the id or `None`, for a server\nthat serves several people with one client. The header goes only to the API, not to another host a redirect leads to.\nThe command line tool starts a client for every command, so each command is a session of its own. Nothing changes for\na caller that does not care, and an API that does not record sessions ignores the header.",
+          "breaking": false,
+          "audience": "developer",
+          "refs": []
+        },
+        {
+          "id": "20261206-add-and-remove-cve-targets",
+          "kind": "added",
+          "title": "Add and remove CVE targets from the Python client",
+          "description": "`client.cves.add_target()` and `client.cves.remove_target(cpe=...)`.",
+          "breaking": false,
+          "audience": "developer",
+          "refs": []
+        },
+        {
+          "id": "20261203-handle-cves-from-the-python-client",
+          "kind": "changed",
+          "title": "Handle CVEs from the Python client",
+          "description": "`client.cves` gains `sync()`, `targets()`, `target_synced()`, `set_state()`\nand `events()`, and lists CVEs with their applicability and state.\n`discover()`, `create()` and `update()` are gone: CVEs come from a sync\nthrough `bulk_create()`.",
+          "breaking": false,
+          "audience": "developer",
+          "refs": []
+        }
+      ]
+    },
+    {
       "version": "5.0.0",
       "date": "2026-12-02",
       "entries": [

@@ -24,6 +24,23 @@ def site_names_in_region(db_manager, region_name: str) -> list[str]:
     return sorted({a.site_name for a in assignments})
 
 
+def site_names_allowed(site_names_in, regions: list[str], sites: list[str]) -> list[str] | None:
+    """The site names the `region` and `site` filters of a list allow together, or None when neither is given.
+
+    `site_names_in` gives the sites of one region (`site_names_in_region`). A region stands for its sites; several
+    regions are every site of any of them. A site filter narrows that further, so naming both a region and a site
+    gives the sites that are in the region, and not just the region's. Names are compared ignoring case, as the
+    filters on the lists are. An empty answer means no site is allowed, and the list is empty.
+    """
+    if not regions:
+        return sites or None
+    in_regions = {name for region in regions for name in site_names_in(region)}
+    if sites:
+        wanted = {site.casefold() for site in sites}
+        in_regions = {name for name in in_regions if name.casefold() in wanted}
+    return sorted(in_regions)
+
+
 class RegionAssignmentManager:
     def __init__(self, db_manager, inventory):
         self.db = db_manager

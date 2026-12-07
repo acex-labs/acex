@@ -4,6 +4,21 @@
   "name": "ACEX worker",
   "releases": [
     {
+      "version": "1.0.0",
+      "date": "2026-12-07",
+      "entries": [
+        {
+          "id": "20261203-cve-sync-keeps-the-inventory-s-platforms-up-to-date",
+          "kind": "changed",
+          "title": "CVE sync keeps the CVEs of the inventory's platforms up to date",
+          "description": "The `acex.cve.discover` job is replaced by `acex.cve.sync`. Without targets it\nsyncs every OS product the inventory's nodes run: a product never synced is\nfetched whole, after that only what NVD changed since its last sync. It keeps\nCVSS, CWEs, references, CISA KEV and the vulnerable configurations of each CVE\ninstead of NVD's raw record. Update workers together with the backend.",
+          "breaking": true,
+          "audience": "admin",
+          "refs": []
+        }
+      ]
+    },
+    {
       "version": "0.7.0",
       "date": "2026-12-02",
       "entries": [
