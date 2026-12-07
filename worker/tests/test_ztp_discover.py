@@ -67,7 +67,7 @@ def test_no_ned_chosen_fails_the_job(client):
 
 
 def test_no_bootstrap_login_fails_the_job(client):
-    chosen("CiscoIOSCLIDriver", login=None)
+    chosen("cisco-iosxe-cli", login=None)
 
     response = HandleZtpDiscovery().handle_hook(client, JOB)
 
@@ -76,22 +76,22 @@ def test_no_bootstrap_login_fails_the_job(client):
 
 
 def published(version: str) -> None:
-    respx.get(f"{API}/neds/CiscoIOSCLIDriver").mock(
+    respx.get(f"{API}/neds/cisco-iosxe-cli").mock(
         return_value=Response(
             200,
             json={
-                "name": "CiscoIOSCLIDriver",
-                "package_name": "acex-driver-cisco-ioscli",
+                "name": "cisco-iosxe-cli",
+                "package_name": "acex-driver-cisco-iosxe-cli",
                 "version": version,
                 "description": "",
-                "filename": f"acex_driver_cisco_ioscli-{version}-py3-none-any.whl",
+                "filename": f"acex_driver_cisco_iosxe_cli-{version}-py3-none-any.whl",
             },
         )
     )
 
 
 def test_the_chosen_ned_is_loaded(client, monkeypatch):
-    chosen("CiscoIOSCLIDriver")
+    chosen("cisco-iosxe-cli")
     published("0.0.2")
     monkeypatch.setattr(client.neds, "installed_version", lambda name: "0.0.2")
     asked = []
@@ -99,11 +99,11 @@ def test_the_chosen_ned_is_loaded(client, monkeypatch):
 
     HandleZtpDiscovery().handle_hook(client, JOB)
 
-    assert asked == ["CiscoIOSCLIDriver"]
+    assert asked == ["cisco-iosxe-cli"]
 
 
 def test_a_chosen_ned_that_is_not_installed_is_installed_first(client, monkeypatch):
-    chosen("CiscoIOSCLIDriver")
+    chosen("cisco-iosxe-cli")
     published("0.0.2")
     installed = []
     monkeypatch.setattr(client.neds, "installed_version", lambda name: "0.0.2" if installed else None)
@@ -112,7 +112,7 @@ def test_a_chosen_ned_that_is_not_installed_is_installed_first(client, monkeypat
 
     HandleZtpDiscovery().handle_hook(client, JOB)
 
-    assert installed == ["CiscoIOSCLIDriver"]
+    assert installed == ["cisco-iosxe-cli"]
 
 
 FACTS = DeviceFacts(
@@ -155,7 +155,7 @@ class DiscoveringDriver:
 
 @pytest.fixture
 def device(client, monkeypatch):
-    chosen("CiscoIOSCLIDriver")
+    chosen("cisco-iosxe-cli")
     driver = DiscoveringDriver()
     monkeypatch.setattr(ztp_discover, "load_ned", lambda client, name: driver)
     return driver

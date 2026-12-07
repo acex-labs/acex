@@ -184,13 +184,13 @@ def test_what_cannot_be_told_is_unknown_and_never_hides_an_affected_asset():
     assert verdict([nvd_configuration(IOSXE_1794A)], affected, undiscovered) == ("affected", 1)
 
 
-def test_cisco_business_firmware_is_named_by_the_hardware_model():
+def test_cisco_smb_firmware_is_named_by_the_hardware_model():
     configuration = nvd_configuration(
         criterion("cpe:2.3:o:cisco:cbs350-24p-4g_firmware:*:*:*:*:*:*:*:*", versionEndExcluding="3.3.0.16")
     )
-    asset = platform_asset("cisco_business", "3.2.0.84", model="CBS350-24P-4G")
+    asset = platform_asset("cisco_smb", "3.2.0.84", model="CBS350-24P-4G")
     assert verdict([configuration], asset)[0] == "affected"
-    other_model = platform_asset("cisco_business", "3.2.0.84", model="CBS250-8T-D")
+    other_model = platform_asset("cisco_smb", "3.2.0.84", model="CBS250-8T-D")
     assert verdict([configuration], other_model)[0] == "not_applicable"
 
 

@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "component": "acex-driver-cisco-iosxe-cli",
+  "name": "Cisco IOS-XE CLI driver",
+  "releases": [],
+  "coming": [],
+  "highlights": []
+}

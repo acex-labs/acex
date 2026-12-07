@@ -31,10 +31,10 @@ from acex_devkit.models.collection_state import CollectionFailure
 from acex_devkit.models.credential import CredentialSecret
 from acex_devkit.models.lldp_neighbor import LldpNeighborEntry
 from acex_devkit.models.ned import Ned
-from acex_driver_cisco_ios_classic_cli.cisco_ios_classic_cli import CiscoIOSClassicCLIDriver
-from acex_driver_cisco_ioscli.cisco_ios_cli import CiscoIOSCLIDriver
-from acex_driver_cisco_ioscli.transport.transport import CiscoIOSTransport
-from acex_driver_juniper_junos_cli.junos_cli import JunosCLI
+from acex_driver_cisco_ios_cli.driver import CiscoIOSCLIDriver
+from acex_driver_cisco_iosxe_cli.driver import CiscoIOSXECLIDriver
+from acex_driver_cisco_iosxe_cli.transport.transport import CiscoIOSXETransport
+from acex_driver_juniper_junos_cli.driver import JuniperJunosCLIDriver
 
 CONFIG = "hostname core-1\n!\nend\n"
 NEIGHBOR = LldpNeighborEntry(local_interface="Gi1/0/1", remote_device="dist-1", remote_interface="Gi0/1")
@@ -348,10 +348,10 @@ def test_the_reason_the_real_client_keeps_is_what_the_collector_reports(monkeypa
         neds = Neds(rest, ned_interfaces=SUPPORTED_NED_INTERFACES)
         newer = Ned(
             name="CiscoIOS",
-            package_name="acex-driver-cisco-ioscli",
+            package_name="acex-driver-cisco-iosxe-cli",
             version="9.0.0",
             description="",
-            filename="acex_driver_cisco_ioscli-9.0.0-py3-none-any.whl",
+            filename="acex_driver_cisco_iosxe_cli-9.0.0-py3-none-any.whl",
             interface_version=NED_INTERFACE + 1,
         )
         monkeypatch.setattr(Neds, "query", lambda self: [newer])
@@ -378,7 +378,7 @@ def test_the_collector_runs_the_interface_devkit_defines():
 
 
 @pytest.mark.parametrize(
-    "driver", [CiscoIOSCLIDriver, CiscoIOSClassicCLIDriver, JunosCLI], ids=["cisco", "cisco-classic", "junos"]
+    "driver", [CiscoIOSXECLIDriver, CiscoIOSCLIDriver, JuniperJunosCLIDriver], ids=["cisco", "cisco-classic", "junos"]
 )
 def test_the_real_drivers_declare_an_interface_the_collector_runs(driver):
     declared = vars(driver).get("interface_version")
@@ -396,7 +396,7 @@ def test_the_real_drivers_declare_an_interface_the_collector_runs(driver):
 def test_the_driver_that_uses_the_action_list_declares_the_interface_that_has_it():
     # Its actions import the params of devkit's action list, which came with interface 3: a process of
     # interface 2 cannot load the module, so the number must not say that it can.
-    assert vars(CiscoIOSCLIDriver)["interface_version"] == 3
+    assert vars(CiscoIOSXECLIDriver)["interface_version"] == 3
 
 
 def test_a_process_from_before_the_action_list_does_not_install_the_cisco_ios_cli_driver(monkeypatch):
@@ -404,27 +404,27 @@ def test_a_process_from_before_the_action_list_does_not_install_the_cisco_ios_cl
     try:
         older_process = Neds(rest, ned_interfaces=[2])
         published = Ned(
-            name="CiscoIOSCLIDriver",
-            package_name="acex-driver-cisco-ioscli",
+            name="cisco-iosxe-cli",
+            package_name="acex-driver-cisco-iosxe-cli",
             version="6.0.0",
             description="",
-            filename="acex_driver_cisco_ioscli-6.0.0-py3-none-any.whl",
-            interface_version=vars(CiscoIOSCLIDriver)["interface_version"],
+            filename="acex_driver_cisco_iosxe_cli-6.0.0-py3-none-any.whl",
+            interface_version=vars(CiscoIOSXECLIDriver)["interface_version"],
         )
         monkeypatch.setattr(Neds, "query", lambda self: [published])
         monkeypatch.setattr("acex_client.resources.neds.importlib.metadata.entry_points", lambda group: [])
 
         assert older_process.get_missing() == []
         assert older_process.incompatible == {
-            "CiscoIOSCLIDriver": (
-                "CiscoIOSCLIDriver v6.0.0 implements NED interface 3, this process runs 2: update this agent or worker"
+            "cisco-iosxe-cli": (
+                "cisco-iosxe-cli v6.0.0 implements NED interface 3, this process runs 2: update this agent or worker"
             )
         }
     finally:
         rest.close()
 
 
-class OfflineIOSTransport(CiscoIOSTransport):
+class OfflineIOSTransport(CiscoIOSXETransport):
     """The real Cisco transport without the SSH session: the device's answers are canned."""
 
     async def open(self):
@@ -441,14 +441,14 @@ class OfflineIOSTransport(CiscoIOSTransport):
         return [lldp if "lldp" in command else "% CDP is not enabled" for command in request]
 
 
-class OfflineIOSDriver(CiscoIOSCLIDriver):
+class OfflineIOSDriver(CiscoIOSXECLIDriver):
     transport_class = OfflineIOSTransport
 
 
 def test_the_real_cisco_driver_is_collected_through_its_own_state():
-    client = FakeClient(OfflineIOSDriver(), ned_id="CiscoIOSCLIDriver")
+    client = FakeClient(OfflineIOSDriver(), ned_id="cisco-iosxe-cli")
 
-    (result,) = collect(client, target(ned_id="CiscoIOSCLIDriver"))
+    (result,) = collect(client, target(ned_id="cisco-iosxe-cli"))
 
     assert result["status"] == "ok"
     assert client.config_uploads == [("7", CONFIG)]

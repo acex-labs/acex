@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "component": "acex-driver-cisco-smb-cli",
+  "name": "Cisco SMB CLI driver",
+  "releases": [],
+  "coming": [],
+  "highlights": []
+}

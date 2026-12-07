@@ -293,7 +293,7 @@ by declaring where its compiled changelog lives:
 
 ```toml
 [tool.poetry.plugins."acex.changelog"]
-acex-driver-cisco-ioscli = "acex_driver_cisco_ioscli"
+acex-driver-cisco-iosxe-cli = "acex_driver_cisco_iosxe_cli"
 
 [tool.acex.changelog]
 name = "Cisco IOS CLI driver"

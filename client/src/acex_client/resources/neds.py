@@ -38,11 +38,10 @@ def _top_level_modules(package_name: str) -> set[str]:
 
 
 def _local_drivers() -> dict[str, dict]:
-    """Return locally installed NEDs keyed by class name -> {package_name, version, entry_point}."""
+    """Return locally installed NEDs keyed by NED id, the entry point's name -> {package_name, version, entry_point}."""
     result: dict[str, dict] = {}
     for ep in importlib.metadata.entry_points(group=_ENTRY_POINT_GROUP):
-        class_name = ep.value.split(":")[-1]
-        result[class_name] = {
+        result[ep.name] = {
             "package_name": ep.dist.name,
             "version": ep.dist.version,
             "entry_point": ep,
@@ -279,7 +278,7 @@ class Neds(Resource, ActionMixin):
         return self._loaded[ned_id]
 
     def get_driver_instance(self, ned_id: str):
-        """Return an instantiated NED driver class by its class name.
+        """Return an instantiated NED driver by its NED id: the name of its `acex.neds` entry point.
 
         Looks up locally installed NEDs via the `acex.neds` entry-point group.
         Returns None if the driver is not installed, or if it is installed but this
@@ -287,7 +286,7 @@ class Neds(Resource, ActionMixin):
         cannot be loaded (see `incompatible`).
         """
         for ep in importlib.metadata.entry_points(group=_ENTRY_POINT_GROUP):
-            if ep.value.split(":")[-1] != ned_id:
+            if ep.name != ned_id:
                 continue
             version = ep.dist.version
             try:

@@ -17,7 +17,7 @@ from acex_devkit.exceptions import (
     SshAlgorithmMismatch,
 )
 from acex_devkit.models.credential import CredentialSecret
-from acex_driver_juniper_junos_cli import junos_cli
+from acex_driver_juniper_junos_cli import driver as junos
 from netmiko.exceptions import NetmikoAuthenticationException, NetmikoTimeoutException
 from paramiko.ssh_exception import SSHException
 
@@ -39,8 +39,8 @@ def netmiko_raising(error_class, caught=None):
 
 
 def open_failing_with(monkeypatch, error_class, caught=None):
-    monkeypatch.setattr(junos_cli, "ConnectHandler", netmiko_raising(error_class, caught))
-    asyncio.run(junos_cli.JunosCLITransport("10.0.0.1", [LOGIN]).open())
+    monkeypatch.setattr(junos, "ConnectHandler", netmiko_raising(error_class, caught))
+    asyncio.run(junos.JuniperJunosTransport("10.0.0.1", [LOGIN]).open())
 
 
 @pytest.mark.parametrize(
@@ -99,7 +99,7 @@ def test_an_error_nobody_expected_is_not_hidden(monkeypatch):
     def connect(**kwargs):
         raise RuntimeError("boom")
 
-    monkeypatch.setattr(junos_cli, "ConnectHandler", connect)
+    monkeypatch.setattr(junos, "ConnectHandler", connect)
 
     with pytest.raises(RuntimeError, match="boom"):
-        asyncio.run(junos_cli.JunosCLITransport("10.0.0.1", [LOGIN]).open())
+        asyncio.run(junos.JuniperJunosTransport("10.0.0.1", [LOGIN]).open())

@@ -1,0 +1,31 @@
+[tool.poetry]
+name = "acex-driver-waystream-ibos-cli"
+version = "0.0.1"
+description = "ACE-X Driver: Waystream iBOS CLI SSH"
+authors = ["Isak Ljunggren <Isak.Ljunggren@Acebit.se>"]
+license = "AGPL-3.0"
+homepage = "https://github.com/acex-labs/acex"
+repository = "https://github.com/acex-labs/acex"
+
+packages = [
+    { include = "acex_driver_waystream_ibos_cli", from="src" }
+]
+
+[tool.poetry.dependencies]
+python = "^3.13"
+asyncssh = "^2.14"
+acex-devkit = { path = "../../devkit", develop = true }
+
+[build-system]
+requires = ["poetry-core>=2.0.0,<3.0.0"]
+build-backend = "poetry.core.masonry.api"
+
+[tool.poetry.plugins."acex.neds"]
+waystream-ibos-cli = "acex_driver_waystream_ibos_cli.driver:WaystreamIBOSCLIDriver"
+
+[tool.poetry.plugins."acex.changelog"]
+acex-driver-waystream-ibos-cli = "acex_driver_waystream_ibos_cli"
+
+# Shown as the component's name in Settings > What's new.
+[tool.acex.changelog]
+name = "Waystream iBOS CLI driver"

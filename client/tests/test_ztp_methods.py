@@ -19,7 +19,7 @@ METHOD = {
     "method": "cisco_iosxe_python",
     "label": "Cisco IOS XE — Python",
     "description": "The device downloads ztp.py over HTTP and runs it in guestshell.",
-    "ned": "CiscoIOSCLIDriver",
+    "ned": "cisco-iosxe-cli",
     "updated_by": "alice",
     "updated_at": None,
 }
@@ -38,7 +38,7 @@ def methods():
 def test_query_lists_every_method(methods):
     respx.get(f"{API}/ztp_methods").mock(return_value=Response(200, json=[METHOD]))
 
-    assert [method.ned for method in methods.query()] == ["CiscoIOSCLIDriver"]
+    assert [method.ned for method in methods.query()] == ["cisco-iosxe-cli"]
 
 
 @respx.mock
@@ -48,16 +48,16 @@ def test_get_returns_the_ned_chosen_for_a_method(methods):
     method = methods.get(method=ZtpMethod.cisco_iosxe_python)
 
     assert method.method == ZtpMethod.cisco_iosxe_python
-    assert method.ned == "CiscoIOSCLIDriver"
+    assert method.ned == "cisco-iosxe-cli"
 
 
 @respx.mock
 def test_update_sends_the_chosen_ned(methods):
     route = respx.put(f"{API}/ztp_methods/cisco_iosxe_python").mock(return_value=Response(200, json=METHOD))
 
-    methods.update(method=ZtpMethod.cisco_iosxe_python, payload=ZtpMethodUpdate(ned="CiscoIOSCLIDriver"))
+    methods.update(method=ZtpMethod.cisco_iosxe_python, payload=ZtpMethodUpdate(ned="cisco-iosxe-cli"))
 
-    assert json.loads(route.calls[0].request.content) == {"ned": "CiscoIOSCLIDriver"}
+    assert json.loads(route.calls[0].request.content) == {"ned": "cisco-iosxe-cli"}
 
 
 @respx.mock

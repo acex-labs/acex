@@ -84,26 +84,26 @@ SITES = [
 # ned_id=None → server stores raw text without NED processing
 ASSETS = [
     # STO-OFFICE1 — Cisco core/distribution
-    {"vendor": "cisco",   "serial_number": "FCZ2042X001", "os": "cisco_iosxe",  "os_version": "17.9.4a",   "hardware_model": "Catalyst 9500-40X", "ned_id": "CiscoIOSCLIDriver"},
-    {"vendor": "cisco",   "serial_number": "FCZ2042X002", "os": "cisco_iosxe",  "os_version": "17.9.4a",   "hardware_model": "Catalyst 9300-48P", "ned_id": "CiscoIOSCLIDriver"},
-    {"vendor": "cisco",   "serial_number": "FCZ2042X003", "os": "cisco_iosxe",  "os_version": "17.9.4a",   "hardware_model": "Catalyst 9300-48P", "ned_id": "CiscoIOSCLIDriver"},
+    {"vendor": "cisco",   "serial_number": "FCZ2042X001", "os": "cisco_iosxe",  "os_version": "17.9.4a",   "hardware_model": "Catalyst 9500-40X", "ned_id": "cisco-iosxe-cli"},
+    {"vendor": "cisco",   "serial_number": "FCZ2042X002", "os": "cisco_iosxe",  "os_version": "17.9.4a",   "hardware_model": "Catalyst 9300-48P", "ned_id": "cisco-iosxe-cli"},
+    {"vendor": "cisco",   "serial_number": "FCZ2042X003", "os": "cisco_iosxe",  "os_version": "17.9.4a",   "hardware_model": "Catalyst 9300-48P", "ned_id": "cisco-iosxe-cli"},
     # AMS-DC1 — Juniper core/leaf + Cisco OOB management switch
     {"vendor": "juniper", "serial_number": "VN3721AB002", "os": "juniper_junos",  "os_version": "22.4R1.10", "hardware_model": "PTX1000",          "ned_id": "juniper_junosCLI"},
     {"vendor": "juniper", "serial_number": "VN3721AB003", "os": "juniper_junos",  "os_version": "22.4R1.10", "hardware_model": "QFX5100-48S",      "ned_id": "juniper_junosCLI"},
     {"vendor": "juniper", "serial_number": "VN3721AB004", "os": "juniper_junos",  "os_version": "22.4R1.10", "hardware_model": "QFX5100-48S",      "ned_id": "juniper_junosCLI"},
-    {"vendor": "cisco",   "serial_number": "FGL2318Y001", "os": "cisco_nxos",   "os_version": "10.2.5",    "hardware_model": "Nexus 93180YC-FX", "ned_id": "CiscoIOSCLIDriver"},
+    {"vendor": "cisco",   "serial_number": "FGL2318Y001", "os": "cisco_nxos",   "os_version": "10.2.5",    "hardware_model": "Nexus 93180YC-FX", "ned_id": "cisco-iosxe-cli"},
     # STO-OFFICE1 — access layer (standalone)
-    {"vendor": "cisco",   "serial_number": "FCZ2042X004", "os": "cisco_iosxe",  "os_version": "17.12.3a",  "hardware_model": "Catalyst 9300-48P", "ned_id": "CiscoIOSCLIDriver"},
-    {"vendor": "cisco",   "serial_number": "FCZ2042X005", "os": "cisco_iosxe",  "os_version": "17.12.3a",  "hardware_model": "Catalyst 9300-48P", "ned_id": "CiscoIOSCLIDriver"},
+    {"vendor": "cisco",   "serial_number": "FCZ2042X004", "os": "cisco_iosxe",  "os_version": "17.12.3a",  "hardware_model": "Catalyst 9300-48P", "ned_id": "cisco-iosxe-cli"},
+    {"vendor": "cisco",   "serial_number": "FCZ2042X005", "os": "cisco_iosxe",  "os_version": "17.12.3a",  "hardware_model": "Catalyst 9300-48P", "ned_id": "cisco-iosxe-cli"},
     # STO-OFFICE1 — access stack members (3 × Cisco 9300-48P StackWise-480)
-    {"vendor": "cisco",   "serial_number": "FCZ2042X006", "os": "cisco_iosxe",  "os_version": "17.12.3a",  "hardware_model": "Catalyst 9300-48P", "ned_id": "CiscoIOSCLIDriver"},
-    {"vendor": "cisco",   "serial_number": "FCZ2042X007", "os": "cisco_iosxe",  "os_version": "17.12.3a",  "hardware_model": "Catalyst 9300-48P", "ned_id": "CiscoIOSCLIDriver"},
-    {"vendor": "cisco",   "serial_number": "FCZ2042X008", "os": "cisco_iosxe",  "os_version": "17.12.3a",  "hardware_model": "Catalyst 9300-48P", "ned_id": "CiscoIOSCLIDriver"},
+    {"vendor": "cisco",   "serial_number": "FCZ2042X006", "os": "cisco_iosxe",  "os_version": "17.12.3a",  "hardware_model": "Catalyst 9300-48P", "ned_id": "cisco-iosxe-cli"},
+    {"vendor": "cisco",   "serial_number": "FCZ2042X007", "os": "cisco_iosxe",  "os_version": "17.12.3a",  "hardware_model": "Catalyst 9300-48P", "ned_id": "cisco-iosxe-cli"},
+    {"vendor": "cisco",   "serial_number": "FCZ2042X008", "os": "cisco_iosxe",  "os_version": "17.12.3a",  "hardware_model": "Catalyst 9300-48P", "ned_id": "cisco-iosxe-cli"},
 ]
 
 # asset_idxs references positions in ASSETS above.
 CLUSTER_SPECS = [
-    {"name": "sto-office1-acc-stack-1", "ned_id": "CiscoIOSCLIDriver", "asset_idxs": [9, 10, 11]},
+    {"name": "sto-office1-acc-stack-1", "ned_id": "cisco-iosxe-cli", "asset_idxs": [9, 10, 11]},
 ]
 
 # asset_idx refers to the position in ASSETS above.

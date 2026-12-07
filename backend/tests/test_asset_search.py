@@ -55,8 +55,8 @@ def assign(db, asset_id):
 def assets(db):
     """Three assets that differ in every searched field. Ids in insertion order."""
     return SimpleNamespace(
-        cisco=add_asset(db, CISCO_SERIAL, "cisco", "C9300-48P", "cisco_iosxe", "CiscoIOSCLIDriver"),
-        juniper=add_asset(db, JUNIPER_SERIAL, "juniper", "EX4300", "juniper_junos", "JuniperJunosCLIDriver"),
+        cisco=add_asset(db, CISCO_SERIAL, "cisco", "C9300-48P", "cisco_iosxe", "cisco-iosxe-cli"),
+        juniper=add_asset(db, JUNIPER_SERIAL, "juniper", "EX4300", "juniper_junos", "juniper-junos-cli"),
         arista=add_asset(db, ARISTA_SERIAL, "arista", "DCS-7050", "arista_eos", os_version="4.31.2F"),
     )
 
@@ -76,7 +76,7 @@ def serials(service, **kwargs):
         pytest.param("JN2222", [JUNIPER_SERIAL], id="serial number"),
         pytest.param("c9300", [CISCO_SERIAL], id="hardware model"),
         pytest.param("arista", [ARISTA_SERIAL], id="vendor (arista has no ned id, so only vendor matches)"),
-        pytest.param("junosclidriver", [JUNIPER_SERIAL], id="ned id (no other field contains it)"),
+        pytest.param("junos-cli", [JUNIPER_SERIAL], id="ned id (no other field contains it)"),
         pytest.param("eos", [ARISTA_SERIAL], id="operating system (no other field contains it)"),
         pytest.param("4.31.2", [ARISTA_SERIAL], id="operating system version"),
     ],

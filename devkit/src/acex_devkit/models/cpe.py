@@ -66,7 +66,7 @@ class PlatformCpe:
         OS.waystream_ibos: "ibos",
     }
     #: OSes whose CPE product is the hardware model's firmware.
-    FIRMWARE_PER_MODEL: ClassVar[frozenset[OS]] = frozenset({OS.cisco_business})
+    FIRMWARE_PER_MODEL: ClassVar[frozenset[OS]] = frozenset({OS.cisco_smb})
 
     @classmethod
     def os_cpe(cls, vendor: Vendor, os: OS, hardware_model: str) -> Cpe | None:

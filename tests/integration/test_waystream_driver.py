@@ -22,8 +22,8 @@ from acex_devkit.exceptions import ConnectionError as DeviceConnectionError
 from acex_devkit.models.asset import Asset
 from acex_devkit.models.credential import CredentialSecret
 from acex_devkit.models.platform import OS, Vendor
-from acex_driver_waystream_ibos.ibos_cli import WaystreamIBOSCLIDriver
-from acex_driver_waystream_ibos.transport import transport as module
+from acex_driver_waystream_ibos_cli.driver import WaystreamIBOSCLIDriver
+from acex_driver_waystream_ibos_cli.transport import transport as module
 
 M = "<REDACTED>"
 MGMT = "192.0.2.10"

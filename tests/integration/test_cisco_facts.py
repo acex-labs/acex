@@ -5,8 +5,8 @@ import asyncio
 
 import pytest
 from acex_devkit.models.platform import OS, Vendor
-from acex_driver_cisco_ios_classic_cli.state import CiscoIOSState as ClassicState
-from acex_driver_cisco_ioscli.state import CiscoIOSState as XeState
+from acex_driver_cisco_ios_cli.state import CiscoIOSState as ClassicState
+from acex_driver_cisco_iosxe_cli.state import CiscoIOSXEState as XeState
 
 CATALYST_9300 = """\
 Cisco IOS XE Software, Version 17.09.04a

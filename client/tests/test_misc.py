@@ -57,7 +57,7 @@ def test_config_components_drivers(rest):
                 {
                     "ned_id": "cisco-ios",
                     "name": "Cisco IOS",
-                    "package_name": "acex-driver-cisco-ioscli",
+                    "package_name": "acex-driver-cisco-iosxe-cli",
                     "version": "1.0.0",
                     "description": "Cisco IOS driver",
                 },
@@ -107,10 +107,10 @@ def test_neds_list_and_get(rest):
             json=[
                 {
                     "name": "cisco-ios",
-                    "package_name": "acex-driver-cisco-ioscli",
+                    "package_name": "acex-driver-cisco-iosxe-cli",
                     "version": "1.0.0",
                     "description": "Cisco IOS",
-                    "filename": "acex_driver_cisco_ioscli-1.0.0-py3-none-any.whl",
+                    "filename": "acex_driver_cisco_iosxe_cli-1.0.0-py3-none-any.whl",
                 },
             ],
         )
@@ -120,10 +120,10 @@ def test_neds_list_and_get(rest):
             200,
             json={
                 "name": "cisco-ios",
-                "package_name": "acex-driver-cisco-ioscli",
+                "package_name": "acex-driver-cisco-iosxe-cli",
                 "version": "1.0.0",
                 "description": "Cisco IOS",
-                "filename": "acex_driver_cisco_ioscli-1.0.0-py3-none-any.whl",
+                "filename": "acex_driver_cisco_iosxe_cli-1.0.0-py3-none-any.whl",
             },
         )
     )

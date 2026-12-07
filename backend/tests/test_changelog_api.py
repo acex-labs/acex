@@ -446,7 +446,7 @@ class TestRoadmap:
                     "id": "ztp-juniper",
                     "title": "ZTP for Juniper",
                     "status": "considering",
-                    "components": ["acex", "acex-driver-juniper-junoscli"],
+                    "components": ["acex", "acex-driver-juniper-junos-cli"],
                     "planned_date": "Q1 2027",
                 }
             ],
@@ -457,7 +457,7 @@ class TestRoadmap:
         [item] = product.coming
         assert (item.status, item.components, item.planned_date) == (
             "considering",
-            ["acex", "acex-driver-juniper-junoscli"],
+            ["acex", "acex-driver-juniper-junos-cli"],
             "Q1 2027",
         )
 

@@ -29,13 +29,11 @@ def assets(db):
     )
 
 
-@pytest.mark.parametrize(("given", "stored"), [(" FortiOSCLIDriver\t", "FortiOSCLIDriver"), ("   ", None)])
+@pytest.mark.parametrize(("given", "stored"), [(" fortinet-fortios-cli\t", "fortinet-fortios-cli"), ("   ", None)])
 def test_a_driver_name_is_stored_without_the_spaces_around_it(assets, given, stored):
     created = asyncio.run(
         assets.create(
-            Asset(
-                vendor="cisco", os="cisco_business", hardware_model="C1300-48P-4X", serial_number="SN-1", ned_id=given
-            )
+            Asset(vendor="cisco", os="cisco_smb", hardware_model="C1300-48P-4X", serial_number="SN-1", ned_id=given)
         )
     )
 
@@ -44,12 +42,12 @@ def test_a_driver_name_is_stored_without_the_spaces_around_it(assets, given, sto
 
 def test_a_changed_driver_name_is_trimmed_too(assets):
     created = asyncio.run(
-        assets.create(Asset(vendor="cisco", os="cisco_business", hardware_model="C1300-48P-4X", serial_number="SN-2"))
+        assets.create(Asset(vendor="cisco", os="cisco_smb", hardware_model="C1300-48P-4X", serial_number="SN-2"))
     )
 
-    asyncio.run(assets.update(str(created.id), AssetUpdate(ned_id="CiscoIOSCLIDriver ")))
+    asyncio.run(assets.update(str(created.id), AssetUpdate(ned_id="cisco-iosxe-cli ")))
 
-    assert asyncio.run(assets.get(created.id)).ned_id == "CiscoIOSCLIDriver"
+    assert asyncio.run(assets.get(created.id)).ned_id == "cisco-iosxe-cli"
 
 
 @pytest.mark.parametrize("read", ["get", "compile", "get_configuration"])

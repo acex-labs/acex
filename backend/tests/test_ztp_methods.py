@@ -33,7 +33,7 @@ def db():
 
 @pytest.fixture
 def api(db):
-    engine = SimpleNamespace(ztp_methods=ZtpMethodManager(db, neds=lambda: {"CiscoIOSCLIDriver"}))
+    engine = SimpleNamespace(ztp_methods=ZtpMethodManager(db, neds=lambda: {"cisco-iosxe-cli"}))
     app = FastAPI()
     app.include_router(create_router(engine))
     app.dependency_overrides[auth.get_current_user] = lambda: {"preferred_username": "alice"}
@@ -66,11 +66,11 @@ def test_a_method_missing_from_the_database_gets_its_row(api, db):
 
 
 def test_choosing_a_ned_is_kept_with_who_chose_it(api):
-    response = api.put(f"{METHODS}/cisco_iosxe_python", json={"ned": "CiscoIOSCLIDriver"})
+    response = api.put(f"{METHODS}/cisco_iosxe_python", json={"ned": "cisco-iosxe-cli"})
 
     assert response.status_code == 200
     method = api.get(f"{METHODS}/cisco_iosxe_python").json()
-    assert method["ned"] == "CiscoIOSCLIDriver"
+    assert method["ned"] == "cisco-iosxe-cli"
     assert method["updated_by"] == "alice"
     assert method["updated_at"] is not None
 
@@ -83,7 +83,7 @@ def test_a_ned_that_is_not_installed_is_refused(api):
 
 
 def test_the_ned_can_be_cleared(api):
-    api.put(f"{METHODS}/cisco_iosxe_python", json={"ned": "CiscoIOSCLIDriver"})
+    api.put(f"{METHODS}/cisco_iosxe_python", json={"ned": "cisco-iosxe-cli"})
 
     response = api.put(f"{METHODS}/cisco_iosxe_python", json={"ned": None})
 
@@ -106,12 +106,12 @@ def test_the_bootstrap_login_is_kept_and_shown(api):
 
 
 def test_fields_left_out_of_an_update_keep_their_value(api):
-    api.put(f"{METHODS}/cisco_iosxe_python", json={"ned": "CiscoIOSCLIDriver"})
+    api.put(f"{METHODS}/cisco_iosxe_python", json={"ned": "cisco-iosxe-cli"})
 
     api.put(f"{METHODS}/cisco_iosxe_python", json={"bootstrap_username": "acex-ztp"})
 
     method = api.get(f"{METHODS}/cisco_iosxe_python").json()
-    assert method["ned"] == "CiscoIOSCLIDriver"
+    assert method["ned"] == "cisco-iosxe-cli"
     assert method["bootstrap_username"] == "acex-ztp"
 
 
