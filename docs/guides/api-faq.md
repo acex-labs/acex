@@ -126,6 +126,7 @@ A token that holds none of them can still read and write the inventory, so treat
 | `workers.connect` | receive the login to the message broker |
 | `workers.report` | report the state and the result of a job |
 | `audit.read` | read the audit log: who did what, and when |
+| `audit.sessions.read` | read what one session did, given its id, without who it was |
 | `vulnerabilities.accept_risk` | accept the risk of a vulnerability, or grant it an exception until a review date |
 <!-- permissions:end -->
 
@@ -146,6 +147,50 @@ enforce. The runs under Operations and Workflows have permissions of their own, 
 deleted jobs, and who decided what about a vulnerability. `vulnerabilities.accept_risk` lets a person assess a
 vulnerability as an accepted risk, or grant it an exception until a review date; anyone may mark one seen, or
 acknowledge it for remediation or as not applicable. Both follow `ACEX_AUTHZ_MODE`.
+
+The audit log can also record the calls made to the API. Nothing is recorded until you ask for it, and each part is a
+setting of its own:
+
+| Setting | What it does |
+|---|---|
+| `ACEX_AUDIT_CHANGES` | Record every call that changes or runs something (`POST`, `PUT`, `PATCH`, `DELETE`), a refused one too, and every read of a stored device login. Off by default. |
+| `ACEX_AUDIT_READS` | Record every read (`GET`). The web interface reads by itself to stay up to date, so reads that are the same (the same person, session, route, ids and status) are joined into one row with how many they were and when the first and the last came. Off by default. |
+| `ACEX_AUDIT_COLLAPSE_SECONDS` | How long a joined row stays open, counted from its first read (300). With 0 there is a row for every read. Rows still open when the API stops are written then. |
+| `ACEX_AUDIT_CLICKS` | Have the web interface send its click trail: the pages that are opened, the buttons and links that are clicked, with their label, and the errors of the page. What someone types is not sent. Off by default. |
+| `ACEX_AUDIT_DATABASE_ENABLED` | Keep what is recorded in the ACEX database, in the table of the audit log. Calls and steps older than `ACEX_AUDIT_DATABASE_RETENTION_DAYS` (90) are removed; the entries of actions stay. |
+| `ACEX_AUDIT_LOG_ENABLED` | Write each call as one JSON line to the log `acex.audit.requests`. |
+| `ACEX_AUDIT_USER_ID` | `pseudonym` (the default: the same person always gets the same id, made with `ACEX_AUDIT_PSEUDONYM_KEY`), `name` or `none`. |
+| `ACEX_AUDIT_EXCLUDE_CLIENTS` | Clients, comma-separated by the `azp` of their token, whose calls are not recorded, such as the agents and the workers. |
+
+A call is recorded with the time, the person, the method, the route as it is declared (`/api/v1/nodes/{id}`), the ids that
+were in the path, the status and the session id from the header `X-ACEX-Session`. The body, the query, the headers and
+the token are never recorded. A call that has no caller, such as one to a path that is open or one with a token that was
+refused, is not recorded. The API does not start when recording is on without a place to keep the calls, or with
+`pseudonym` and no key. Code can add a place of its own with `engine.add_audit_target(target)`, where `target` has a
+`write(records)` method.
+
+The click trail is for following what someone did before a problem. The web interface asks `GET /api/v1/audit/trail`
+whether to send it and, where it should, sends a small batch every few seconds with `POST /api/v1/audit/trail`, under the
+session id of the tab. A label is the text of the button or link, so it can hold the name of what was clicked, such as a
+node or a site. Text that matches what is in a field of the page and email addresses are replaced before it is sent, and
+the query of an address is never sent. The trail is the browser's own account of what happened: someone who is logged in
+can send steps of their own under their own name, so it is not evidence of what was done. The calls to the API are.
+
+The recorded calls and the trail are read with `GET /api/v1/audit` and `audit.read`. Without `kind` the list holds the
+entries of actions only, so that what was recorded does not bury them. `method` or `status` makes it the calls, `route`
+or `session_id` the calls and the trail, and `kind=calls`, `kind=trail` or `kind=all` asks outright. `actor` is the
+person's id as it was recorded, `since` and `until` bound the time and `route` matches from the start. To follow what led
+up to a problem someone reports with a session id, `GET /api/v1/audit/sessions/{session_id}` lists the calls and the
+trail of that session, the first first, and does not say who it was. It needs `audit.sessions.read`, which lets a person
+do only that, so a support role can have it without `audit.read`. Both follow `ACEX_AUTHZ_MODE`.
+
+With the database target on, **Activity › Usage** shows how much ACEX is used, to whoever has `audit.read`:
+`GET /api/v1/audit/usage` counts the active users per day and per week and lists the most visited pages and the most
+used functions of a period, 30 days unless `since` and `until` say otherwise. Days and weeks are in UTC. It counts page
+views and the calls that change or run something and succeeded, never reads, since the web interface reads by itself,
+and it names nobody. Pages need `ACEX_AUDIT_CLICKS` and functions `ACEX_AUDIT_CHANGES`; with `ACEX_AUDIT_USER_ID=none`
+there are no numbers of users. The agents and workers change things too, so list their clients in
+`ACEX_AUDIT_EXCLUDE_CLIENTS`, or they are counted as users.
 
 What the parts of ACEX call, and so what their accounts need once the checks are on:
 

@@ -54,6 +54,7 @@ PERSON_HOLDS = frozenset(
         "workflows.runs.read",
         "workflows.runs.browse",
         "audit.read",
+        "audit.sessions.read",
         "vulnerabilities.accept_risk",
     }
 )

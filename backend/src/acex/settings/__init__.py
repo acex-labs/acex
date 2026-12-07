@@ -22,6 +22,7 @@ expose it; see `Settings.check`. Development conveniences live behind
 """
 
 from acex.settings.ai_ops import AIChainLevel, AIModelConfig, AIOpsSettings, AIProvider
+from acex.settings.audit import AuditSettings, DatabaseAuditSettings, LogAuditSettings
 from acex.settings.bug_report import (
     AdoBugReportSettings,
     BugReportSettings,
@@ -52,16 +53,19 @@ __all__ = [
     "AIOpsSettings",
     "AIProvider",
     "AdoBugReportSettings",
+    "AuditSettings",
     "AuthorizationSettings",
     "BugReportSettings",
     "ChangelogSettings",
     "CorsSettings",
     "CredentialSettings",
+    "DatabaseAuditSettings",
     "DatabaseSettings",
     "FileBugReportSettings",
     "GitSyncSettings",
     "InfluxDBOutput",
     "InfluxDBSettings",
+    "LogAuditSettings",
     "OidcSettings",
     "RabbitMQSettings",
     "Section",

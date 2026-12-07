@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING
 
 from acex.ai_ops import AIOpsManager
 from acex.api.api import Api
-from acex.audit import AuditLog
+from acex.audit import AuditLog, RequestRecorder
 from acex.automation_engine.integrations import Integrations
 from acex.compilers import ConfigCompiler
 from acex.credentials.credential_manager import CredentialManager
@@ -99,6 +99,7 @@ class AutomationEngine:
         self.integrations = Integrations(self.plugin_manager)
         self.db = DatabaseManager(db_connection)
         self.audit = AuditLog(self.db)
+        self.audit_requests = RequestRecorder(self.settings.audit, self.db)
         self.cves = CveManager(self.db)
         self.config_compiler = ConfigCompiler(self.db)
         self.mgmt_con_manager = ManagementConnectionManager(self.db)
@@ -217,6 +218,11 @@ class AutomationEngine:
 
     def register_datasource_plugin(self, name: str, plugin_factory: "IntegrationPluginFactoryBase"):
         self.plugin_manager.register_generic_plugin(name, plugin_factory)
+
+    def add_audit_target(self, target):
+        """Add somewhere to write the calls the audit log records (see `Settings.audit`): an object with
+        `write(records)`, which gets a list of `RequestRecord` and may block."""
+        self.audit_requests.add_target(target)
 
     def add_integration(self, name, integration):
         """

@@ -32,7 +32,7 @@ Namespaces:
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 
 from acex_client.auth import AuthProvider, create_auth_provider
 from acex_client.http import RestClient
@@ -64,7 +64,12 @@ class Acex:
         auth: AuthProvider | None = None,
         timeout: float = 30.0,
         ned_interfaces: Iterable[int] | None = None,
+        session_id: str | Callable[[], str | None] | None = None,
     ):
+        """`session_id` is sent with every call to the API in the header `X-ACEX-Session`, so that the audit log and a
+        bug report can tell what one session did. Left out, the client makes a random one that it keeps for its
+        lifetime: one for each client instance. A function is asked on every call, for a server that serves several
+        people with one client."""
         # Normalize base_url so concatenation with /api/v{ver} is safe.
         if not base_url.endswith("/"):
             base_url = base_url + "/"
@@ -73,7 +78,7 @@ class Acex:
         self.timeout = timeout
 
         resolved_auth = auth or create_auth_provider(self.api_url, verify)
-        self.rest = RestClient(self.api_url, resolved_auth, verify=verify, timeout=timeout)
+        self.rest = RestClient(self.api_url, resolved_auth, verify=verify, timeout=timeout, session_id=session_id)
 
         # Build all namespaces eagerly. Resources are cheap to construct; the
         # expensive work (HTTP) happens only on method calls.
@@ -104,6 +109,10 @@ class Acex:
             return Ai(self.rest)
         except Exception:
             return None
+
+    @property
+    def session_id(self) -> str | None:
+        return self.rest.session_id
 
     def close(self) -> None:
         self.rest.close()

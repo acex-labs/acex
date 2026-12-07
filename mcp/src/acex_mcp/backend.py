@@ -14,6 +14,12 @@ instance keeps httpx's pool warm; the token travels in a ContextVar that
 `_ContextTokenAuth` reads on each request. `asyncio.to_thread` copies the
 current context, so the token set by the tool coroutine is visible to the
 synchronous client running in the worker thread.
+
+**The session id travels the same way.** It is what the audit log and a bug
+report use to tell what one session did, so a call the assistant makes for a
+user carries the session of that user: the id the caller sent in
+`X-ACEX-Session`, or else one made from the MCP session, and not one id for the
+whole server.
 """
 
 import asyncio
@@ -40,8 +46,19 @@ class _ContextTokenAuth(AuthProvider):
         return _caller_token.get() or ""
 
 
+_caller_session: contextvars.ContextVar[str | None] = contextvars.ContextVar("acex_caller_session", default=None)
+
+
 def set_caller_token(token: str | None) -> None:
     _caller_token.set(token)
+
+
+def set_caller_session(session_id: str | None) -> None:
+    _caller_session.set(session_id)
+
+
+def caller_session() -> str | None:
+    return _caller_session.get()
 
 
 _client: Acex | None = None
@@ -56,17 +73,21 @@ def client() -> Acex:
     global _client
     if _client is None:
         auth: AuthProvider
+        session_id = None
         if settings.is_stdio:
             # No inbound request to borrow a token from — authenticate as the
             # user running us (client-credentials env vars, or browser flow).
             auth = create_auth_provider(f"{settings.api_url}/api/v1", settings.verify_ssl)
         else:
             auth = _ContextTokenAuth()
+            session_id = caller_session
+        # Over stdio there is one caller, so the client's own session id is the caller's.
         _client = Acex(
             base_url=settings.api_url,
             verify=settings.verify_ssl,
             auth=auth,
             timeout=settings.request_timeout,
+            session_id=session_id,
         )
         logger.info("backend client ready (%s, transport=%s)", settings.api_url, settings.transport)
     return _client

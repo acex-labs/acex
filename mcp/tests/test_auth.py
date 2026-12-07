@@ -64,3 +64,50 @@ def test_auth_disabled_backend_serves_without_auth(monkeypatch):
 
     monkeypatch.setattr(auth_module.httpx, "get", fake_get)
     assert auth_module.build_verifier() is None
+
+
+def _session_sent_for(session_id: str | None) -> str | None:
+    """The X-ACEX-Session header acex_client would actually send as the HTTP-mode client is built."""
+    from acex_client.http import RestClient
+    from acex_mcp.backend import caller_session, set_caller_session
+
+    set_caller_session(session_id)
+    rest = RestClient("http://backend/api/v1", _ContextTokenAuth(), session_id=caller_session)
+    try:
+        return rest.session_id
+    finally:
+        rest.close()
+
+
+def test_the_session_of_the_caller_is_forwarded_and_none_is_sent_without_one():
+    assert _session_sent_for("tab-7f3a") == "tab-7f3a"
+    assert _session_sent_for(None) is None
+
+
+async def test_concurrent_callers_do_not_share_a_session():
+    from acex_mcp.backend import caller_session, set_caller_session
+
+    async def seen_by(session_id: str) -> str | None:
+        set_caller_session(session_id)
+        await asyncio.sleep(0)
+        return caller_session()
+
+    first, second = await asyncio.gather(seen_by("alice-tab"), seen_by("bob-tab"))
+    assert (first, second) == ("alice-tab", "bob-tab")
+
+
+@pytest.mark.parametrize(
+    ("headers", "expected"),
+    [
+        ({"x-acex-session": "tab-7f3a", "mcp-session-id": "abc123"}, "tab-7f3a"),
+        ({"mcp-session-id": "0f8fad5b-d9cb-469f-a165-70867728950e"}, "mcp-0f8fad5b-d9cb-469f-a165-70867728950e"),
+        ({"x-acex-session": "bad id!", "mcp-session-id": "abc123"}, "mcp-abc123"),
+        ({"x-acex-session": "bad id!"}, None),
+        ({}, None),
+    ],
+)
+def test_the_session_comes_from_the_header_the_caller_sent_or_from_the_mcp_session(monkeypatch, headers, expected):
+    from acex_mcp import middleware
+
+    monkeypatch.setattr(middleware, "get_http_headers", lambda include_all=False: headers)
+    assert middleware.session_of_request() == expected

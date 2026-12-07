@@ -124,3 +124,22 @@ def should_log_why_azure_devops_refused_the_work_item(devops, caplog, status, an
 
     assert f"ADO refused the work item ({status}): {reason}" in caplog.text
     assert "secret-pat" not in caplog.text
+
+
+def should_show_the_session_and_leave_out_the_reporter_when_there_is_none(devops):
+    host = devops()
+
+    assert asyncio.run(ado.dispatch(REPORT, None, None, target(), "tab-7f3a")) is True
+
+    description = next(f["value"] for f in host.patch if f["path"] == "/fields/System.Description")
+    assert "<b>Session:</b> tab-7f3a" in description
+    assert "Reporter" not in description
+
+
+def should_show_no_session_line_for_a_report_without_one(devops):
+    host = devops()
+
+    assert send(target()) is True
+
+    description = next(f["value"] for f in host.patch if f["path"] == "/fields/System.Description")
+    assert "Session" not in description and "<b>Reporter:</b> anna@example.com" in description

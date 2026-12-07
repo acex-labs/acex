@@ -38,9 +38,10 @@ def _save_screenshots(data_uris: list[str], directory: str, prefix: str) -> list
 
 async def dispatch(
     payload: BugReportCreate,
-    reporter_id: str,
+    reporter_id: str | None,
     reporter_email: str | None,
     settings: FileBugReportSettings,
+    session_id: str | None = None,
 ) -> bool:
     """Write a bug report as a JSON file. Returns True if written, False if not configured."""
     if not settings.configured:
@@ -61,8 +62,8 @@ async def dispatch(
     data = payload.model_dump(exclude={"screenshots"})
     report = {
         "timestamp": timestamp,
-        "reporter_id": reporter_id,
-        "reporter_email": reporter_email,
+        **({"reporter_id": reporter_id, "reporter_email": reporter_email} if reporter_id else {}),
+        "session_id": session_id,
         **data,
         "screenshot_files": screenshot_files,
     }
