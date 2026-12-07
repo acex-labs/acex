@@ -1,4 +1,4 @@
-from sqlalchemy import String, cast, func, or_
+from sqlalchemy import String, cast, func, or_, select
 
 # A Postgres integer holds at most ten digits and the largest nine-digit number always fits. A longer
 # number is not an id, and comparing it to an id column would be refused by the database.
@@ -47,3 +47,28 @@ def exact_any(column, values):
     it does with non-ASCII letters. The column is cast to text, so an enum column (an asset's vendor) works too.
     """
     return func.lower(cast(column, String)).in_([func.lower(str(value)) for value in values])
+
+
+def distinct_values(adapter, columns: dict) -> dict[str, list[str]]:
+    """The values each column holds, for a list's filters to offer: each value once, blanks left out.
+
+    `columns` maps the name to give a set of values to the column to read them from. Values that differ only in case
+    are one value, as the filters see them, and the first spelling in the sorted order is the one offered. Nothing is
+    offered when the adapter has no database to ask.
+    """
+    db = getattr(getattr(adapter, "plugin", None), "db", None)
+    if db is None:
+        return {name: [] for name in columns}
+    session = next(db.get_session())
+    try:
+        found = {name: session.scalars(select(column).distinct()).all() for name, column in columns.items()}
+    finally:
+        session.close()
+
+    def values(raw) -> list[str]:
+        offered: dict[str, str] = {}
+        for value in sorted({str(v) for v in raw if v}, key=lambda v: (v.casefold(), v)):
+            offered.setdefault(value.casefold(), value)
+        return list(offered.values())
+
+    return {name: values(raw) for name, raw in found.items()}

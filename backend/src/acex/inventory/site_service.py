@@ -1,10 +1,21 @@
 import inspect
+from typing import Annotated
 
+from acex.inventory.region_assignment_manager import site_names_allowed
 from acex.models.sites import Site, SiteBase
-from acex.search.match import quick_match
+from acex.search.match import as_list, distinct_values, exact_any, quick_match
 from acex_devkit.models.contact import ContactResponse
 from acex_devkit.models.pagination import PaginatedResponse
 from acex_devkit.models.site import SiteResponse
+from fastapi import Query
+from pydantic import BaseModel
+
+
+class SiteFilterOptions(BaseModel):
+    """The values the site list can be filtered on that are not a fixed set: the ones sites have."""
+
+    country: list[str]
+    city: list[str]
 
 
 class SiteService:
@@ -48,32 +59,43 @@ class SiteService:
         self,
         name: str = None,
         display_name: str = None,
-        city: str = None,
-        country: str = None,
-        region: str = None,
+        city: Annotated[list[str] | None, Query()] = None,
+        country: Annotated[list[str] | None, Query()] = None,
+        region: Annotated[list[str] | None, Query()] = None,
         limit: int | None = 100,  # None: every item
         offset: int = 0,
         q: str | None = None,  # text found in the name, display name, city, country or address
     ) -> PaginatedResponse[SiteResponse]:
+        """The sites, filtered and searched, a page of them.
+
+        `city`, `country` and `region` may each be given more than once: a site matches a filter when it has any of its
+        values. `city` and `country` match a whole value, ignoring case, and a `region` is every site in it. `name` and
+        `display_name` are matched as a part of the name. Every filter narrows the result together with the others,
+        and with `q`.
+        """
 
         query_filters = {
             k: v
             for k, v in {
                 "name": name,
                 "display_name": display_name,
-                "city": city,
-                "country": country,
             }.items()
             if v is not None
         }
 
-        if region and hasattr(self.inventory, "region_assignment_manager"):
-            site_names = self.inventory.region_assignment_manager.site_names_in(region)
-            if not site_names:
-                return PaginatedResponse(items=[], total=0, limit=limit, offset=offset)
-            query_filters["name"] = site_names
-
         extra_filters = []
+        regions = as_list(region) if hasattr(self.inventory, "region_assignment_manager") else []
+        site_names = site_names_allowed(
+            lambda name: self.inventory.region_assignment_manager.site_names_in(name), regions, []
+        )
+        if site_names is not None and not site_names:
+            return PaginatedResponse(items=[], total=0, limit=limit, offset=offset)
+        if site_names:
+            extra_filters.append(exact_any(Site.name, site_names))
+        if as_list(city):
+            extra_filters.append(exact_any(Site.city, as_list(city)))
+        if as_list(country):
+            extra_filters.append(exact_any(Site.country, as_list(country)))
         text = (q or "").strip()
         if text:
             extra_filters.append(
@@ -93,6 +115,10 @@ class SiteService:
     async def delete(self, id: str):
         result = await self._call_method(self.adapter.delete, id)
         return result
+
+    async def filter_options(self) -> SiteFilterOptions:
+        """The countries and cities that sites have, for the list's filters to offer."""
+        return SiteFilterOptions(**distinct_values(self.adapter, {"country": Site.country, "city": Site.city}))
 
     @property
     def capabilities(self):

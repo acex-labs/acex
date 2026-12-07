@@ -1,17 +1,27 @@
 import inspect
-from typing import Literal
+from typing import Annotated, Literal
 
 from acex.inventory.uniqueness import ASSET_SERIAL, as_id, require_text, unique
 from acex.models import Asset
 from acex.models.node import Node
-from acex.search.match import quick_match
+from acex.search.match import as_list, distinct_values, exact_any, quick_match
 from acex.utils.identity import key_of
 from acex_devkit.models.asset import AssetResponse, AssetUpdate
 from acex_devkit.models.node_response import AssetRefType
 from acex_devkit.models.os_version import OsVersionScheme
 from acex_devkit.models.pagination import PaginatedResponse
-from fastapi import HTTPException
+from fastapi import HTTPException, Query
+from pydantic import BaseModel
 from sqlalchemy import select
+
+
+class AssetFilterOptions(BaseModel):
+    """The values the asset list can be filtered on: the ones assets have."""
+
+    vendor: list[str]
+    os: list[str]
+    hardware_model: list[str]
+    ned_id: list[str]
 
 
 class AssetService:
@@ -65,10 +75,10 @@ class AssetService:
 
     async def query(
         self,
-        vendor: str = None,
-        os: str = None,
-        hardware_model: str = None,
-        ned_id: str = None,
+        vendor: Annotated[list[str] | None, Query()] = None,
+        os: Annotated[list[str] | None, Query()] = None,
+        hardware_model: Annotated[list[str] | None, Query()] = None,
+        ned_id: Annotated[list[str] | None, Query()] = None,
         serial_number: str = None,
         assigned: bool | None = None,
         limit: int = 100,
@@ -79,24 +89,26 @@ class AssetService:
     ) -> PaginatedResponse[AssetResponse]:
         """List assets, filtered by the per-field params and/or ``q``.
 
+        `vendor`, `os`, `hardware_model` and `ned_id` may each be given more than once: an asset matches a filter when
+        it has any of its values. They match a whole value, ignoring case (`C9300` is not also `C9300-48P`);
+        `serial_number` is matched as a part of the number.
+
         ``q`` is one search text matched, case-insensitively as a contains, against
         serial number, hardware model, vendor and NED id. It narrows the result
         together with every other filter, and ``total`` counts only what matches.
         """
 
-        query_filters = {
-            k: v
-            for k, v in {
-                "vendor": vendor,
-                "os": os,
-                "hardware_model": hardware_model,
-                "serial_number": serial_number,
-                "ned_id": ned_id,
-            }.items()
-            if v is not None
-        }
+        query_filters = {k: v for k, v in {"serial_number": serial_number}.items() if v is not None}
 
         extra_filters = []
+        for column, given in (
+            (Asset.vendor, vendor),
+            (Asset.os, os),
+            (Asset.hardware_model, hardware_model),
+            (Asset.ned_id, ned_id),
+        ):
+            if as_list(given):
+                extra_filters.append(exact_any(column, as_list(given)))
         if assigned is not None:
             assigned_ids = select(Node.asset_ref_id).where(Node.asset_ref_type == AssetRefType.asset)
             if assigned:
@@ -172,6 +184,23 @@ class AssetService:
     async def delete(self, id: str):
         result = await self._call_method(self.adapter.delete, id)
         return result
+
+    async def filter_options(self) -> AssetFilterOptions:
+        """The vendors, operating systems, models and drivers that assets have, for the list's filters to offer.
+
+        Only values some asset has are given, so picking one never ends in an empty list.
+        """
+        return AssetFilterOptions(
+            **distinct_values(
+                self.adapter,
+                {
+                    "vendor": Asset.vendor,
+                    "os": Asset.os,
+                    "hardware_model": Asset.hardware_model,
+                    "ned_id": Asset.ned_id,
+                },
+            )
+        )
 
     @property
     def capabilities(self):

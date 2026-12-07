@@ -3,6 +3,7 @@ import logging
 from datetime import UTC, datetime
 from typing import Annotated, Literal
 
+from acex.inventory.region_assignment_manager import site_names_allowed
 from acex.inventory.uniqueness import NODE_ASSET, NODE_CLUSTER, NODE_LOGICAL_NODE, unique
 from acex.models import Asset, AssetCluster, LogicalNode, ManagementConnection, Node
 from acex.plugins.neds.manager.ned_manager import NEDManager
@@ -189,23 +190,6 @@ class NodeService:
             conditions.append(by_id)
         return or_(*conditions)
 
-    def _site_names(self, regions: list[str], sites: list[str]) -> list[str] | None:
-        """The site names the `region` and `site` filters together allow, or None when neither is given.
-
-        A region stands for its sites; several regions are every site of any of them. A site filter narrows that
-        further, so naming both a region and a site gives the sites that are in the region, and not just the
-        region's. Names are compared ignoring case, as the filters on the list are.
-        """
-        if not regions:
-            return sites or None
-        in_regions = {
-            name for region in regions for name in self.inventory.region_assignment_manager.site_names_in(region)
-        }
-        if sites:
-            wanted = {site.casefold() for site in sites}
-            in_regions = {name for name in in_regions if name.casefold() in wanted}
-        return sorted(in_regions)
-
     async def query(
         self,
         site: Annotated[list[str] | None, Query()] = None,
@@ -255,7 +239,9 @@ class NodeService:
 
         # What a node is for is on its logical node; what it runs on is on its asset. Each is looked up in its own
         # table and matched by id, so nothing is joined that a filter does not name (as `_quick_match` does).
-        site_names = self._site_names(as_list(region), as_list(site))
+        site_names = site_names_allowed(
+            lambda name: self.inventory.region_assignment_manager.site_names_in(name), as_list(region), as_list(site)
+        )
         if site_names is not None and not site_names:
             return PaginatedResponse(items=[], total=0, limit=limit, offset=offset)
         logical_node_filters = []
