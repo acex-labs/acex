@@ -4,7 +4,7 @@ still there after masking is a leak.
 """
 
 import pytest
-from acex_driver_juniper_junos_cli.normalizer import JunosNormalizer
+from acex_driver_juniper_junos_cli.normalizer import JuniperJunosNormalizer
 
 M = '"<REDACTED>"'
 USER = "set snmp v3 usm local-engine user ops"
@@ -52,10 +52,10 @@ USER = "set snmp v3 usm local-engine user ops"
     ],
 )
 def test_the_secret_of_a_line_is_masked_and_the_rest_is_kept(line, masked):
-    once = JunosNormalizer().mask(line + "\n").config
+    once = JuniperJunosNormalizer().mask(line + "\n").config
 
     assert once == masked + "\n"
-    assert JunosNormalizer().mask(once).config == once
+    assert JuniperJunosNormalizer().mask(once).config == once
 
 
 @pytest.mark.parametrize(
@@ -69,4 +69,4 @@ def test_the_secret_of_a_line_is_masked_and_the_rest_is_kept(line, masked):
     ],
 )
 def test_a_line_without_a_secret_is_left_as_it_is(line):
-    assert JunosNormalizer().mask(line + "\n").config == line + "\n"
+    assert JuniperJunosNormalizer().mask(line + "\n").config == line + "\n"

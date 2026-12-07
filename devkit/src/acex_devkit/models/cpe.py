@@ -35,7 +35,9 @@ class Cpe(BaseModel):
         if len(fields) < 5 or fields[:2] != ["cpe", "2.3"]:
             raise ValueError(f"not a CPE 2.3 name: {name!r}")
         part, vendor, product, version, update = (fields[2:7] + ["*", "*"])[:5]
-        return cls(part=part, vendor=vendor.casefold(), product=product.casefold(), version=version, update=update)
+        return cls(
+            part=part.casefold(), vendor=vendor.casefold(), product=product.casefold(), version=version, update=update
+        )
 
     @property
     def match_string(self) -> str:
@@ -66,7 +68,7 @@ class PlatformCpe:
         OS.waystream_ibos: "ibos",
     }
     #: OSes whose CPE product is the hardware model's firmware.
-    FIRMWARE_PER_MODEL: ClassVar[frozenset[OS]] = frozenset({OS.cisco_business})
+    FIRMWARE_PER_MODEL: ClassVar[frozenset[OS]] = frozenset({OS.cisco_smb})
 
     @classmethod
     def os_cpe(cls, vendor: Vendor, os: OS, hardware_model: str) -> Cpe | None:

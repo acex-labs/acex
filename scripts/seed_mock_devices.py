@@ -126,7 +126,7 @@ def main():
             client.inventory.assets,
             "serial_number", spec["serial_number"],
             {"vendor": "cisco", "serial_number": spec["serial_number"], "os": "cisco_iosxe",
-             "os_version": "17.9.4a", "hardware_model": spec["model"], "ned_id": "CiscoIOSCLIDriver"},
+             "os_version": "17.9.4a", "hardware_model": spec["model"], "ned_id": "cisco-iosxe-cli"},
         )
         ln = get_or_create(
             client.inventory.logical_nodes,

@@ -47,11 +47,11 @@ def register(mcp: FastMCP) -> None:
 
         Args:
             hostname: Exact hostname, e.g. "SW-CORE-01".
-            site: Site name, e.g. "cph01".
+            site: The whole site name, e.g. "cph01" (list_sites() gives the names).
             region: Region name.
-            role: Function, e.g. "core", "access".
-            vendor: Hardware vendor, e.g. "cisco".
-            os: Device OS, e.g. "ios".
+            role: The whole role, e.g. "core", "access".
+            vendor: The whole vendor name, e.g. "cisco".
+            os: The whole OS name as inventory has it, e.g. "cisco_iosxe" ("ios" finds nothing).
             admin_status: Operator intent, one of "planned", "active", "decommissioned".
             provision_status: Provisioning lifecycle, one of "unprovisioned",
                 "adopted" (brownfield), "enrolled" (in ZTP), "provisioning",
@@ -164,9 +164,9 @@ def register(mcp: FastMCP) -> None:
         For questions about configured devices use find_nodes() instead.
 
         Args:
-            vendor: e.g. "cisco".
-            os: e.g. "ios".
-            hardware_model: e.g. "C9300-48P".
+            vendor: The whole vendor name, e.g. "cisco".
+            os: The whole OS name as inventory has it, e.g. "cisco_iosxe" ("ios" finds nothing).
+            hardware_model: The whole model name, e.g. "C9300-48P".
             serial_number: Exact serial number.
             assigned: True for hardware already bound to a node, False for spare.
             limit: Maximum rows to return.
@@ -213,8 +213,8 @@ def register(mcp: FastMCP) -> None:
 
         Args:
             name: Exact site name.
-            city: Filter by city.
-            country: Filter by country.
+            city: The whole city name.
+            country: The whole country name.
             region: Only sites in this region.
             limit: Maximum rows to return.
         """

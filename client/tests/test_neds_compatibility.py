@@ -17,10 +17,10 @@ from httpx import Response
 
 PUBLISHED = {
     "name": "CiscoIOS",
-    "package_name": "acex-driver-cisco-ioscli",
+    "package_name": "acex-driver-cisco-iosxe-cli",
     "version": "5.0.0",
     "description": "Cisco IOS",
-    "filename": "acex_driver_cisco_ioscli-5.0.0-py3-none-any.whl",
+    "filename": "acex_driver_cisco_iosxe_cli-5.0.0-py3-none-any.whl",
 }
 
 
@@ -55,13 +55,14 @@ def describe_on_the_api(ned: dict) -> None:
 
 
 class _FakeDist:
-    name = "acex-driver-cisco-ioscli"
+    name = "acex-driver-cisco-iosxe-cli"
 
     def __init__(self, version):
         self.version = version
 
 
 class _FakeEntryPoint:
+    name = "CiscoIOS"
     value = "pkg:CiscoIOS"
 
     def __init__(self, driver_class, version="5.0.0"):
@@ -161,10 +162,10 @@ def test_a_process_that_names_no_interfaces_gets_every_driver(rest):
 def test_the_other_drivers_are_still_listed(neds):
     list_on_the_api(
         published(interface_version=3),
-        published(name="JunosCLI", package_name="acex-driver-juniper-junoscli", interface_version=2),
+        published(name="juniper-junos-cli", package_name="acex-driver-juniper-junos-cli", interface_version=2),
     )
 
-    assert [n.name for n in neds.get_missing()] == ["JunosCLI"]
+    assert [n.name for n in neds.get_missing()] == ["juniper-junos-cli"]
     assert list(neds.incompatible) == ["CiscoIOS"]
 
 

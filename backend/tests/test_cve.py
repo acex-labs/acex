@@ -17,7 +17,7 @@ from acex.models.cve import Cve, CveCpeMatch, CveState
 from acex.models.logical_node import LogicalNode
 from acex_devkit.models.cpe import CpeConfiguration
 from acex_devkit.models.credential import CredentialCreate
-from acex_devkit.models.cve import CveCreate, CveStateUpdate
+from acex_devkit.models.cve import CveCreate, CveStateUpdate, CveTargetCreate
 from acex_devkit.models.job import JobResponse
 from acex_devkit.models.node_response import AssetRefType
 from cryptography.fernet import Fernet
@@ -184,13 +184,13 @@ def test_what_cannot_be_told_is_unknown_and_never_hides_an_affected_asset():
     assert verdict([nvd_configuration(IOSXE_1794A)], affected, undiscovered) == ("affected", 1)
 
 
-def test_cisco_business_firmware_is_named_by_the_hardware_model():
+def test_cisco_smb_firmware_is_named_by_the_hardware_model():
     configuration = nvd_configuration(
         criterion("cpe:2.3:o:cisco:cbs350-24p-4g_firmware:*:*:*:*:*:*:*:*", versionEndExcluding="3.3.0.16")
     )
-    asset = platform_asset("cisco_business", "3.2.0.84", model="CBS350-24P-4G")
+    asset = platform_asset("cisco_smb", "3.2.0.84", model="CBS350-24P-4G")
     assert verdict([configuration], asset)[0] == "affected"
-    other_model = platform_asset("cisco_business", "3.2.0.84", model="CBS250-8T-D")
+    other_model = platform_asset("cisco_smb", "3.2.0.84", model="CBS250-8T-D")
     assert verdict([configuration], other_model)[0] == "not_applicable"
 
 
@@ -277,6 +277,7 @@ def test_an_upgrade_changes_applicability_without_a_rescan_and_resolves_a_remedi
     full = manager.get(item.id)
 
     assert (str(full.applicability), full.affected_assets, full.resolved) == ("not_applicable", 0, True)
+    assert full.overdue is False
     assert manager.events(item.id)[0].changes["applicability"] == ["affected", "not_applicable"]
     assert manager.query(resolved=True).total == 1
 
@@ -297,22 +298,80 @@ def test_a_decision_is_reopened_when_more_assets_are_affected_than_when_it_was_m
     assert reopened.changes["assessment"] == ["risk_accepted", None]
 
 
-def test_an_exception_is_reopened_when_its_review_date_has_passed():
+def pass_review_date(db, cve_id):
+    with Session(db.engine) as session:
+        session.get(CveState, cve_id).review_by = datetime.now(UTC).date() - timedelta(days=1)
+        session.commit()
+
+
+def test_an_exception_past_its_review_date_is_overdue_and_in_the_backlog():
+    db = _Db()
+    db.add_asset("cisco", "cisco_iosxe", "17.9.4a", hostname="sw1")
+    manager = CveManager(db)
+    [item] = manager.bulk_create([cve("CVE-2026-0001", nvd_configuration(IOSXE_1794A))])
+    tomorrow = datetime.now(UTC).date() + timedelta(days=1)
+    manager.set_state(item.id, CveStateUpdate(status="acknowledged", assessment="exception", review_by=tomorrow), "al")
+    assert manager.query(backlog=True).total == 0
+
+    pass_review_date(db, item.id)
+    full = manager.get(item.id)
+    manager.get(item.id)  # noted once, however often it is read
+
+    assert (str(full.state.status), str(full.state.assessment), full.overdue) == ("acknowledged", "exception", True)
+    passed = [e for e in manager.events(item.id) if e.kind == "review_passed"]
+    assert len(passed) == 1 and passed[0].source == "observation"
+    assert [i.cve_id for i in manager.query(backlog=True).items] == ["CVE-2026-0001"]
+
+
+def test_a_decision_that_a_cve_does_not_apply_goes_back_to_triage_when_its_review_date_passes():
     db = _Db()
     manager = CveManager(db)
     [item] = manager.bulk_create([cve("CVE-2026-0001")])
     tomorrow = datetime.now(UTC).date() + timedelta(days=1)
-    update = CveStateUpdate(status="acknowledged", assessment="exception", review_by=tomorrow)
+    update = CveStateUpdate(status="acknowledged", assessment="not_applicable", review_by=tomorrow)
     manager.set_state(item.id, update, "alice")
-    assert str(manager.get(item.id).state.status) == "acknowledged"
 
-    with Session(db.engine) as session:
-        session.get(CveState, item.id).review_by = tomorrow - timedelta(days=2)
-        session.commit()
+    pass_review_date(db, item.id)
 
     assert str(manager.get(item.id).state.status) == "new"
-    assert "review date" in manager.events(item.id)[0].message
     assert manager.events(item.id)[0].kind == "cve.state.reopened"
+
+
+def test_the_backlog_holds_what_is_to_be_fixed_in_the_order_to_fix_it():
+    db = _Db()
+    db.add_asset("cisco", "cisco_iosxe", "17.9.4a", hostname="sw1")
+    asset = db.add_asset("cisco", "cisco_iosxe", "17.9.4a", hostname="sw2")
+    manager = CveManager(db)
+    affecting = nvd_configuration(IOSXE_1794A)
+    items = manager.bulk_create(
+        [
+            cve("CVE-2026-0001", affecting, cvss_score=9.8),
+            cve("CVE-2026-0002", affecting, cvss_score=5.0, kev_added="2026-11-01", kev_due="2026-11-22"),
+            cve("CVE-2026-0003", affecting, cvss_score=4.0),
+            cve("CVE-2026-0004", affecting, cvss_score=10.0),
+            cve("CVE-2026-0005", affecting),
+        ]
+    )
+    ids = {i.cve_id: i.id for i in items}
+    tomorrow = datetime.now(UTC).date() + timedelta(days=1)
+    remediate = CveStateUpdate(status="acknowledged", assessment="remediate")
+    for cve_id in ("CVE-2026-0001", "CVE-2026-0002"):
+        manager.set_state(ids[cve_id], remediate, "alice")
+    accepted = CveStateUpdate(status="acknowledged", assessment="risk_accepted", review_by=tomorrow)
+    manager.set_state(ids["CVE-2026-0003"], accepted, "bob")
+    manager.set_state(ids["CVE-2026-0004"], accepted, "bob")  # not due: stays out
+    pass_review_date(db, ids["CVE-2026-0003"])
+
+    backlog = manager.query(backlog=True, resolved=False, sort="backlog")
+
+    assert [i.cve_id for i in backlog.items] == ["CVE-2026-0003", "CVE-2026-0002", "CVE-2026-0001"]
+    assert backlog.items[0].overdue is True
+
+    # Fixed everywhere: resolved, out of the open backlog, still there with the resolved.
+    for asset_id in (1, asset):
+        db.upgrade(asset_id, "17.12.3a")
+    assert manager.query(backlog=True, resolved=False).total == 0  # the overdue risk is out too: nothing applies
+    assert manager.query(backlog=True, resolved=True).total == 2
 
 
 # --- API --------------------------------------------------------------------
@@ -519,6 +578,89 @@ def test_accepting_a_risk_needs_its_permission(monkeypatch, assessment, expected
         )
 
     assert response.status_code == expected
+
+
+def test_a_product_people_add_is_fetched_besides_the_inventory_and_only_it_can_be_removed():
+    db = _Db()
+    db.add_asset("cisco", "cisco_iosxe", "17.9.4a", hostname="sw1")
+    with _api(CveManager(db)) as client:
+        added = client.post("/api/v1/cves/targets", json={"cpe": " CPE:2.3:o:Cisco:IOS_XE_SD-WAN "})
+        again = client.post("/api/v1/cves/targets", json={"cpe": "cpe:2.3:o:cisco:ios_xe_sd-wan"})
+        of_inventory = client.post("/api/v1/cves/targets", json={"cpe": "cpe:2.3:o:cisco:ios_xe"})
+        with_version = client.post("/api/v1/cves/targets", json={"cpe": "cpe:2.3:o:cisco:ios_xe:17.9.4a"})
+        targets = client.get("/api/v1/cves/targets").json()
+        remove_inventory = client.delete("/api/v1/cves/targets", params={"cpe": "cpe:2.3:o:cisco:ios_xe"})
+        removed = client.delete("/api/v1/cves/targets", params={"cpe": "cpe:2.3:o:cisco:ios_xe_sd-wan"})
+        after = client.get("/api/v1/cves/targets").json()
+
+    assert added.status_code == 201
+    assert (added.json()["cpe"], added.json()["source"], added.json()["added_by"]) == (
+        "cpe:2.3:o:cisco:ios_xe_sd-wan",
+        "manual",
+        "alice",
+    )
+    assert (again.status_code, of_inventory.status_code, with_version.status_code) == (409, 409, 422)
+    assert [(t["cpe"], t["source"]) for t in targets] == [
+        ("cpe:2.3:o:cisco:ios_xe", "inventory"),
+        ("cpe:2.3:o:cisco:ios_xe_sd-wan", "manual"),
+    ]
+    assert (remove_inventory.status_code, removed.status_code) == (404, 204)
+    assert [t["cpe"] for t in after] == ["cpe:2.3:o:cisco:ios_xe"]
+    assert [e.action for e in AuditLog(db).query(action="cve.target").items] == [
+        "cve.target.removed",
+        "cve.target.added",
+    ]
+
+
+def test_a_product_added_that_the_inventory_comes_to_run_is_listed_once():
+    db = _Db()
+    manager = CveManager(db)
+    manager.add_target(CveTargetCreate(cpe="cpe:2.3:o:juniper:junos"), "alice")
+    db.add_asset("juniper", "juniper_junos", "22.4R1", model="MX204", hostname="mx1")
+
+    assert [(t.cpe, t.source) for t in manager.targets()] == [("cpe:2.3:o:juniper:junos", "inventory")]
+
+
+def test_backlog_false_is_the_rest_also_for_a_decision_without_a_review_date():
+    db = _Db()
+    manager = CveManager(db)
+    [undated, untouched] = manager.bulk_create([cve("CVE-2026-0001"), cve("CVE-2026-0002")])
+    manager.set_state(undated.id, CveStateUpdate(status="acknowledged", assessment="risk_accepted"), "bob")
+
+    assert manager.query(backlog=True).total == 0
+    assert {i.cve_id for i in manager.query(backlog=False).items} == {"CVE-2026-0001", "CVE-2026-0002"}
+    assert manager.get(undated.id).backlog is False
+
+
+def test_saving_an_overdue_decision_again_with_the_same_date_notes_it_once():
+    db = _Db()
+    manager = CveManager(db)
+    [item] = manager.bulk_create([cve("CVE-2026-0001")])
+    tomorrow = datetime.now(UTC).date() + timedelta(days=1)
+    exception = CveStateUpdate(status="acknowledged", assessment="exception", review_by=tomorrow)
+    manager.set_state(item.id, exception, "alice")
+    pass_review_date(db, item.id)
+    manager.get(item.id)
+
+    passed = datetime.now(UTC).date() - timedelta(days=1)
+    commented = CveStateUpdate(status="acknowledged", assessment="exception", review_by=passed, comment="still waiting")
+    manager.set_state(item.id, commented, "alice")
+    manager.get(item.id)
+
+    assert len([e for e in manager.events(item.id) if e.kind == "review_passed"]) == 1
+
+
+def test_a_product_added_is_removed_by_the_spelling_it_was_added_with_but_not_while_the_inventory_runs_it():
+    db = _Db()
+    manager = CveManager(db)
+    manager.add_target(CveTargetCreate(cpe="CPE:2.3:O:Cisco:IOS_XE_SD-WAN"), "alice")
+    manager.add_target(CveTargetCreate(cpe="cpe:2.3:o:juniper:junos"), "alice")
+    db.add_asset("juniper", "juniper_junos", "22.4R1", model="MX204", hostname="mx1")
+
+    assert manager.remove_target(" CPE:2.3:o:Cisco:IOS_XE_SD-WAN ", "alice") is True
+    assert manager.remove_target("cpe:2.3:o:juniper:junos", "alice") is False
+    assert manager.remove_target("not a cpe", "alice") is False
+    assert [t.cpe for t in manager.targets()] == ["cpe:2.3:o:juniper:junos"]
 
 
 @pytest.fixture

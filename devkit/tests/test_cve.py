@@ -5,7 +5,7 @@ from datetime import UTC, date, datetime
 
 import pytest
 from acex_devkit.models.cpe import Cpe, CpeConfiguration, PlatformCpe
-from acex_devkit.models.cve import CveCreate, CveStateUpdate, CveSyncData
+from acex_devkit.models.cve import CveCreate, CveStateUpdate, CveSyncData, CveTargetCreate
 from acex_devkit.models.platform import OS, Vendor
 from pydantic import ValidationError
 
@@ -71,7 +71,7 @@ def test_every_os_has_a_cpe_product():
     for os in OS:
         cpe = PlatformCpe.os_cpe(Vendor.cisco, os, "CBS350-24P-4G")
         assert cpe is not None, os
-    assert PlatformCpe.os_cpe(Vendor.cisco, OS.cisco_business, " CBS350-24P-4G ").product == "cbs350-24p-4g_firmware"
+    assert PlatformCpe.os_cpe(Vendor.cisco, OS.cisco_smb, " CBS350-24P-4G ").product == "cbs350-24p-4g_firmware"
     assert PlatformCpe.os_cpe(Vendor.cisco, OS.cisco_nxos, "N9K").match_string == "cpe:2.3:o:cisco:nx-os"
 
 
@@ -106,3 +106,34 @@ def test_an_exception_has_a_review_date():
 def test_create_validates_incoming_data(data):
     with pytest.raises(ValidationError):
         CveCreate.model_validate(data)
+
+
+@pytest.mark.parametrize(
+    ("given", "kept"),
+    [
+        (" cpe:2.3:o:Cisco:IOS_XE_SD-WAN ", "cpe:2.3:o:cisco:ios_xe_sd-wan"),
+        ("CPE:2.3:O:cisco:ios_xe_sd-wan", "cpe:2.3:o:cisco:ios_xe_sd-wan"),
+        ("cpe:2.3:h:juniper:mx204", "cpe:2.3:h:juniper:mx204"),
+        ("cpe:2.3:a:foo\\:bar:baz", "cpe:2.3:a:foo\\:bar:baz"),
+    ],
+)
+def test_a_target_is_a_whole_product(given, kept):
+    assert CveTargetCreate(cpe=given).cpe == kept
+
+
+@pytest.mark.parametrize(
+    "given",
+    [
+        "cpe:2.3:o:cisco:ios_xe:17.9.4a",
+        "cpe:2.3:o:cisco",
+        "cpe:/o:cisco:ios",
+        "cpe:2.3:x:cisco:ios",
+        "cpe:2.3:o:*:ios",
+        "cpe:2.3:o:cisco:ios xe",
+        "cpe:2.3:o:cisco:i?s",
+        "cpe:2.3:o:cisco:ios\\",
+    ],
+)
+def test_a_target_that_is_not_a_whole_product_is_refused(given):
+    with pytest.raises(ValidationError):
+        CveTargetCreate(cpe=given)

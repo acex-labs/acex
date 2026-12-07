@@ -15,11 +15,11 @@ class CiscoIOSDevice(DeviceType, abstract=True):
     os: list[OS] = [OS.cisco_ios]
 
 
-class CiscoBusinessDevice(DeviceType, abstract=True):
-    """Cisco device running Cisco Business firmware (cisco_business): Catalyst 1300, CBS250 and CBS350."""
+class CiscoSMBDevice(DeviceType, abstract=True):
+    """Cisco device running Cisco Business firmware (cisco_smb): Catalyst 1300, CBS250 and CBS350."""
 
     vendor: Vendor = Vendor.cisco
-    os: list[OS] = [OS.cisco_business]
+    os: list[OS] = [OS.cisco_smb]
     stackable: bool = False
 
 

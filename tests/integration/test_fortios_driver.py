@@ -18,10 +18,10 @@ from acex_devkit.models.composed_configuration import ComposedConfiguration, Sys
 from acex_devkit.models.credential import CredentialSecret
 from acex_devkit.models.platform import OS, Vendor
 from acex_driver_fortinet_fortios_cli import framing
-from acex_driver_fortinet_fortios_cli.codec import FortiOSCodec
-from acex_driver_fortinet_fortios_cli.fortios_cli import FortiOSCLIDriver
-from acex_driver_fortinet_fortios_cli.normalizer import FortiOSNormalizer
-from acex_driver_fortinet_fortios_cli.state import FortiOSState
+from acex_driver_fortinet_fortios_cli.codec import FortinetFortiOSCodec
+from acex_driver_fortinet_fortios_cli.driver import FortinetFortiOSCLIDriver
+from acex_driver_fortinet_fortios_cli.normalizer import FortinetFortiOSNormalizer
+from acex_driver_fortinet_fortios_cli.state import FortinetFortiOSState
 from acex_driver_fortinet_fortios_cli.transport import transport as fortios
 from asyncssh import KeyExchangeFailed, PermissionDenied
 
@@ -87,7 +87,7 @@ def fortinet_asset(os: OS) -> Asset:
 
 
 def test_the_driver_takes_fortios_assets_only():
-    driver = FortiOSCLIDriver()
+    driver = FortinetFortiOSCLIDriver()
 
     assert driver.supports(fortinet_asset(OS.fortinet_fortios))
     assert not driver.supports(
@@ -96,7 +96,7 @@ def test_the_driver_takes_fortios_assets_only():
 
 
 def test_the_driver_lists_what_it_does_for_a_fortigate():
-    capabilities = FortiOSCLIDriver().capabilities
+    capabilities = FortinetFortiOSCLIDriver().capabilities
 
     assert {(p.vendor, p.os) for p in capabilities.platforms} == {(Vendor.fortinet, OS.fortinet_fortios)}
     assert set(capabilities.operations) == {"get_config", "apply", "execute"}
@@ -143,7 +143,7 @@ def test_a_span_read_from_fortios_text_points_at_the_same_lines_when_the_text_is
 def test_the_hostname_is_written_the_way_fortios_writes_it():
     config = ComposedConfiguration(system=System(config=SystemConfig(hostname="FGT-1")))
 
-    result = FortiOSCodec().render(config, None)
+    result = FortinetFortiOSCodec().render(config, None)
 
     assert result.payload == 'config system global\n    set hostname "FGT-1"\nend'
     assert result.metadata.spans == [
@@ -153,7 +153,7 @@ def test_the_hostname_is_written_the_way_fortios_writes_it():
 
 
 def test_the_hostname_is_read_from_show_full_configuration():
-    result = FortiOSCodec().parse(SHOW_FULL_CONFIGURATION, None)
+    result = FortinetFortiOSCodec().parse(SHOW_FULL_CONFIGURATION, None)
 
     assert result.configuration.system.config.hostname.value == "FGT-1"
     assert result.metadata.spans == [Span(start=1, end=5, path=["system", "config"])]
@@ -161,7 +161,7 @@ def test_the_hostname_is_read_from_show_full_configuration():
 
 def test_what_is_written_reads_back_the_same():
     config = ComposedConfiguration(system=System(config=SystemConfig(hostname="FGT-1")))
-    codec = FortiOSCodec()
+    codec = FortinetFortiOSCodec()
 
     read = codec.parse(codec.render(config, None).payload, None).configuration
 
@@ -170,7 +170,7 @@ def test_what_is_written_reads_back_the_same():
 
 
 def test_lines_the_syntax_has_no_field_for_are_unmatched_with_the_indent_the_device_wrote():
-    result = FortiOSCodec().parse(SHOW_FULL_CONFIGURATION, None)
+    result = FortinetFortiOSCodec().parse(SHOW_FULL_CONFIGURATION, None)
 
     unmatched = [(entry.line, entry.parents) for entry in result.metadata.unmatched]
 
@@ -181,17 +181,17 @@ def test_lines_the_syntax_has_no_field_for_are_unmatched_with_the_indent_the_dev
 
 def test_a_patch_leaves_every_change_unrendered_until_fortios_removals_are_written():
     desired = ComposedConfiguration(system=System(config=SystemConfig(hostname="FGT-2")))
-    observed = FortiOSCodec().parse(SHOW_FULL_CONFIGURATION, None).configuration
+    observed = FortinetFortiOSCodec().parse(SHOW_FULL_CONFIGURATION, None).configuration
     diff = ConfigDiffer().diff(desired_config=desired, observed_config=observed)
 
-    result = FortiOSCodec().render_patch(diff, None)
+    result = FortinetFortiOSCodec().render_patch(diff, None)
 
     assert result.payload == ""
     assert result.metadata.unrendered == [["system", "config"]]
 
 
 def test_the_header_the_device_writes_ahead_of_the_configuration_is_dropped():
-    normalized = FortiOSCodec().normalize(SHOW_FULL_CONFIGURATION)
+    normalized = FortinetFortiOSCodec().normalize(SHOW_FULL_CONFIGURATION)
 
     assert normalized.startswith("config system global\n")
     assert "#" not in normalized
@@ -241,19 +241,19 @@ end
 
 
 def test_secrets_are_masked_and_the_rest_of_the_line_and_the_configuration_are_kept():
-    assert FortiOSCodec().mask(UNMASKED) == MASKED
+    assert FortinetFortiOSCodec().mask(UNMASKED) == MASKED
 
 
 def test_masking_twice_changes_nothing():
-    once = FortiOSCodec().mask(UNMASKED)
+    once = FortinetFortiOSCodec().mask(UNMASKED)
 
-    assert FortiOSCodec().mask(once) == once
+    assert FortinetFortiOSCodec().mask(once) == once
 
 
 def test_a_configuration_without_secrets_is_not_changed_by_masking():
     clean = framing.insert(MAPPER_TEXT).text
 
-    assert FortiOSNormalizer().mask(clean).config == clean
+    assert FortinetFortiOSNormalizer().mask(clean).config == clean
 
 
 GET_SYSTEM_STATUS = """\
@@ -271,7 +271,7 @@ def test_the_facts_are_read_from_get_system_status():
         assert commands == ["get system status"]
         return [GET_SYSTEM_STATUS]
 
-    facts = asyncio.run(FortiOSState().get_facts(SimpleNamespace(execute=execute)))
+    facts = asyncio.run(FortinetFortiOSState().get_facts(SimpleNamespace(execute=execute)))
 
     assert (facts.vendor, facts.os) == (Vendor.fortinet, OS.fortinet_fortios)
     assert facts.os_version == "7.4.2"
@@ -284,7 +284,7 @@ def open_failing_with(monkeypatch, error):
         raise error
 
     monkeypatch.setattr(fortios.asyncssh, "connect", connect)
-    asyncio.run(fortios.FortiOSTransport("10.0.0.1", [LOGIN]).open())
+    asyncio.run(fortios.FortinetFortiOSTransport("10.0.0.1", [LOGIN]).open())
 
 
 @pytest.mark.parametrize(
@@ -427,7 +427,7 @@ class FakeSession:
 
 
 def transport_on(connection):
-    transport = fortios.FortiOSTransport("10.0.0.1", [LOGIN])
+    transport = fortios.FortinetFortiOSTransport("10.0.0.1", [LOGIN])
     transport.conn = connection
     return transport
 

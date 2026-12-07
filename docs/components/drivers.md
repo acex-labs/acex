@@ -4,14 +4,29 @@ A NED (Network Element Driver) is a Python package that knows one kind of device
 
 ## Built-in drivers
 
-| Driver | Package | OS |
-|--------|---------|-----|
-| Cisco IOS CLI | `acex-driver-cisco-ioscli` | Cisco IOS XE |
-| Cisco IOS (classic) CLI | `acex-driver-cisco-ios-classic-cli` | Cisco IOS |
-| Juniper JunOS CLI | `acex-driver-juniper-junoscli` | Juniper JunOS |
-| Fortinet FortiOS CLI | `acex-driver-fortinet-fortios-cli` | Fortinet FortiOS |
-| Cisco Business CLI | `acex-driver-cisco-business-cli` | Cisco Business (Catalyst 1300, CBS250, CBS350) |
-| Waystream iBOS CLI | `acex-driver-waystream-ibos-cli` | Waystream iBOS |
+| NED id | Package | Class | OS |
+|--------|---------|-------|----|
+| `cisco-iosxe-cli` | `acex-driver-cisco-iosxe-cli` | `CiscoIOSXECLIDriver` | Cisco IOS XE |
+| `cisco-ios-cli` | `acex-driver-cisco-ios-cli` | `CiscoIOSCLIDriver` | Cisco IOS (classic) |
+| `cisco-smb-cli` | `acex-driver-cisco-smb-cli` | `CiscoSMBCLIDriver` | Cisco SMB (Catalyst 1300, CBS250, CBS350) |
+| `juniper-junos-cli` | `acex-driver-juniper-junos-cli` | `JuniperJunosCLIDriver` | Juniper Junos |
+| `fortinet-fortios-cli` | `acex-driver-fortinet-fortios-cli` | `FortinetFortiOSCLIDriver` | Fortinet FortiOS |
+| `waystream-ibos-cli` | `acex-driver-waystream-ibos-cli` | `WaystreamIBOSCLIDriver` | Waystream iBOS |
+
+### Naming
+
+Every name of a driver follows from its NED id, `<vendor>-<os>-<transport>`. Each part is one word, and the vendor and OS are the values of `Vendor` and `OS` in `acex_devkit.models.platform` (`OS.cisco_iosxe` gives `cisco-iosxe`).
+
+| What | Pattern | Example |
+|---|---|---|
+| NED id, and the name of the `acex.neds` entry point | `<vendor>-<os>-<transport>` | `cisco-iosxe-cli` |
+| Distribution on PyPI | `acex-driver-<id>` | `acex-driver-cisco-iosxe-cli` |
+| Directory | `drivers/<id>` | `drivers/cisco-iosxe-cli` |
+| Import package | `acex_driver_<id with _>` | `acex_driver_cisco_iosxe_cli` |
+| Module with the driver class | `driver.py` | |
+| Class | `<Vendor><OS><Transport>Driver`, CapWords as PEP 8 has it, acronyms in capitals | `CiscoIOSXECLIDriver` |
+
+One driver per package. `tests/integration/test_driver_naming.py` fails for an installed driver that breaks the pattern.
 
 ### The account a FortiGate is read with
 
@@ -21,7 +36,7 @@ The FortiOS driver reads with `get system status` and `show full-configuration` 
 - On a unit with VDOMs, use an administrator that sees all of them (a global one). The read then holds the global part and every VDOM. An account limited to one VDOM is refused with an error, since its read would be partial.
 - A read that is not whole is an error and is never stored: it must begin with the header comment (`#config-version=`), end with the closing line of the last block, hold no `--More--` and, with VDOMs, include `config global`.
 
-### Cisco Business switches
+### Cisco SMB switches
 
 The driver has been checked on a C1300-48T-4G with firmware 4.1.3.36. A CBS250 or CBS350, other firmware, a stack and the names of 10G ports have not been tried on a unit.
 
@@ -123,10 +138,10 @@ A driver registers itself with the `acex.neds` entry point in its `pyproject.tom
 ```toml
 # In a driver's pyproject.toml
 [project.entry-points."acex.neds"]
-cisco-ios-cli = "acex_driver_cisco_ioscli:CiscoIOSCLIDriver"
+cisco-iosxe-cli = "acex_driver_cisco_iosxe_cli.driver:CiscoIOSXECLIDriver"
 ```
 
-- The driver's name is its class name. It is stored as `ned_id` on an asset, and the backend's `NEDManager` finds the driver by that name.
+- The driver's NED id is the name of its entry point, not its class name. It is stored as `ned_id` on an asset and as the NED of a ZTP method, and the backend's `NEDManager` finds the driver by it.
 - A driver declares the platforms it supports with `platforms = [Platform(vendor=..., os=...)]`, and `driver.supports(asset)` checks an asset against them. `Vendor` and `OS` come from the devkit (`acex_devkit.models.platform`), so a new vendor or OS has to be added there first, together with a version scheme (`acex_devkit.os_versions`).
 - The backend lists the installed drivers at `GET /api/v1/neds`, packages each one as a wheel and serves it at `/api/v1/neds/download/{filename}`. Agents and workers fetch the drivers they are missing, or have at another version, and install them with pip.
 
@@ -137,7 +152,7 @@ Agents and workers install their drivers from the backend, so they can meet a dr
 A driver declares the interface it was written for as a number in its class body:
 
 ```python
-class CiscoIOSCLIDriver(NetworkElementDriver):
+class CiscoIOSXECLIDriver(NetworkElementDriver):
     interface_version = 2
 ```
 
@@ -147,15 +162,15 @@ The interfaces so far:
 
 | Interface | What it is | Declared by |
 |---|---|---|
-| 2 | The facades a driver is made of (`Codec`, `Transport`, `State`, `Actions`) and the `Session` that runs them | The Cisco IOS classic, Junos and FortiOS drivers |
-| 3 | Adds the action list of `acex_devkit.models.actions`: the `Actions` of a driver take the params of that list | The Cisco IOS CLI driver, from 6.0.0 |
+| 2 | The facades a driver is made of (`Codec`, `Transport`, `State`, `Actions`) and the `Session` that runs them | The Cisco IOS, Cisco SMB, Junos, FortiOS and iBOS drivers |
+| 3 | Adds the action list of `acex_devkit.models.actions`: the `Actions` of a driver take the params of that list | The Cisco IOS-XE driver |
 
 A process of interface 3 runs a driver written for 2 as it is, so a driver moves to 3 only when it uses what 3 added. A process of interface 2 cannot load such a driver, because the models it imports are not there. A test fails for a driver in this repository that declares an interface the collection agent does not run.
 
 An agent or worker names the interfaces it can run. A driver that declares another one is not installed and not used. The process says why in its log, and what needs the driver fails with the reason, for example:
 
 ```text
-NED 'CiscoIOSCLIDriver' not loaded: CiscoIOSCLIDriver v6.0.0 implements NED interface 3, this process runs 2: update this agent or worker
+NED 'cisco-iosxe-cli' not loaded: cisco-iosxe-cli v0.0.1 implements NED interface 3, this process runs 2: update this agent or worker
 ```
 
 If an agent already has a driver for that NED it keeps using it and only logs the reason. If it has none, every node that needs the NED reports the reason, and the agent tries those nodes again every five minutes, so a driver that is fixed from the outside is picked up without waiting for the next full collection. A worker, which must render what the backend publishes, fails the job with the reason. When the backend serves a driver that is older than the process runs, the message says to update the API instead. A driver whose code cannot be loaded in the process, for example because a dependency is missing, is not used either, and the reason is reported the same way.
@@ -168,8 +183,8 @@ A transport should raise the devkit's exceptions, not the library's, so that cal
 
 ## Writing a new driver
 
-1. Read `devkit/src/acex_devkit/drivers/example_ned.py`, a small NED that runs against a fake device, and then the Cisco IOS driver in `drivers/cisco_ios_cli/`: `transport/transport.py`, `normalizer.py`, `syntax.py`, `state.py` and `codec.py`.
-2. Make a package with the same layout and register it with the `acex.neds` entry point.
+1. Read `devkit/src/acex_devkit/drivers/example_ned.py`, a small NED that runs against a fake device, and then the Cisco IOS-XE driver in `drivers/cisco-iosxe-cli/`: `transport/transport.py`, `normalizer.py`, `syntax.py`, `state.py` and `codec.py`.
+2. Make a package with the same layout, named as in [Naming](#naming), and register it with the `acex.neds` entry point.
 3. Write the transport, then the normalizer rules, then the syntax declarations. Test the codec with text files and the transport against something that speaks the protocol (the repository's `mock-device/` is one), so that no test needs a real device.
 4. Declare the platform, and add the vendor, OS and version scheme to the devkit if they are new.
 5. Add the package to the CI matrices, the README and the cross-package integration test, the way the existing drivers are.

@@ -2,7 +2,7 @@ from typing import Literal
 
 from acex.api import auth as _auth
 from acex.constants import BASE_URL
-from acex.cve.cve_manager import CveManager
+from acex.cve.cve_manager import CveManager, TargetConflict
 from acex.jobs import JobPublishError
 from acex.messaging import MessagingNotConfigured
 from acex_devkit.models.credential import CredentialCreate, CredentialResponse, CredentialUpdate
@@ -19,6 +19,7 @@ from acex_devkit.models.cve import (
     CveStatus,
     CveSyncData,
     CveTarget,
+    CveTargetCreate,
     CveTargetSynced,
 )
 from acex_devkit.models.job import JobResponse, JobState
@@ -110,9 +111,32 @@ def create_router(automation_engine):
 
     @router.get("/targets", response_model=list[CveTarget])
     def targets():
-        """The platform products of the inventory, which a sync fetches CVEs for when given none, each with when it
-        was last synced."""
+        """The platform products CVEs are fetched for, each with when it was last synced: those the inventory runs,
+        which follow it, and those people added."""
         return cves.targets()
+
+    @router.post("/targets", response_model=CveTarget, status_code=status.HTTP_201_CREATED)
+    def add_target(
+        payload: CveTargetCreate,
+        user: dict = Depends(_auth.get_current_user),  # noqa: B008
+    ):
+        """Fetch the CVEs of a product besides those the inventory runs, from the next sync on. One already fetched,
+        by the inventory or added before, answers 409."""
+        try:
+            return cves.add_target(payload, _auth.actor_of(user))
+        except TargetConflict as exc:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+
+    @router.delete("/targets", status_code=status.HTTP_204_NO_CONTENT)
+    def remove_target(
+        cpe: str,
+        user: dict = Depends(_auth.get_current_user),  # noqa: B008
+    ) -> Response:
+        """Stop fetching the CVEs of a product a person added. The CVEs already fetched are kept. The products of the
+        inventory cannot be removed: 404, as for one never added."""
+        if not cves.remove_target(cpe, _auth.actor_of(user)):
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"{cpe} was not added by a person")
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
 
     @router.put("/targets/synced", status_code=status.HTTP_204_NO_CONTENT)
     def target_synced(payload: CveTargetSynced) -> Response:
@@ -131,6 +155,7 @@ def create_router(automation_engine):
         assessment: list[CveAssessment] | None = Query(default=None),  # noqa: B008
         resolved: bool | None = None,
         kev: bool | None = None,
+        backlog: bool | None = None,
         q: str | None = None,
         sort: str = "applicability",
         order: Literal["asc", "desc"] = "asc",
@@ -138,13 +163,16 @@ def create_router(automation_engine):
         offset: int = Query(default=0, ge=0),
     ):
         """CVEs filtered, searched and sorted, a page of them. `applicability`, `status` and `assessment` may be
-        given more than once. Without a `sort` the affected come first, the most severe first."""
+        given more than once. `backlog` keeps what is to be fixed: acknowledged for remediation, and risks accepted or
+        exceptions whose review date has passed while the CVE still applies. Without a `sort` the affected come first,
+        the most severe first; sort `backlog` puts the overdue first, then CISA's due dates."""
         return cves.query(
             applicability=applicability,
             status=status,
             assessment=assessment,
             resolved=resolved,
             kev=kev,
+            backlog=backlog,
             q=q,
             sort=sort,
             order=order,

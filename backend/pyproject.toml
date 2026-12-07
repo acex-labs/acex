@@ -48,9 +48,9 @@ vault = ["hvac"]
 [tool.poetry.group.dev.dependencies]
 pytest = "^8.0.0"
 pytest-asyncio = "^0.23.0"
-acex-driver-cisco-ioscli = { path = "../drivers/cisco_ios_cli", develop = true }
-acex-driver-cisco-ios-classic-cli = { path = "../drivers/cisco_ios_classic_cli", develop = true }
-acex-driver-juniper-junoscli = { path = "../drivers/juniper_junos_cli", develop = true }
+acex-driver-cisco-iosxe-cli = { path = "../drivers/cisco-iosxe-cli", develop = true }
+acex-driver-cisco-ios-cli = { path = "../drivers/cisco-ios-cli", develop = true }
+acex-driver-juniper-junos-cli = { path = "../drivers/juniper-junos-cli", develop = true }
 
 [tool.pytest.ini_options]
 python_functions = ["test_*", "should_*", "when_*"]

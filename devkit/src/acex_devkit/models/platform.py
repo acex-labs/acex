@@ -11,11 +11,11 @@ from enum import StrEnum
 
 class OS(StrEnum):
     arista_eos = "arista_eos"
-    cisco_business = "cisco_business"
     cisco_ios = "cisco_ios"
     cisco_iosxe = "cisco_iosxe"
     cisco_iosxr = "cisco_iosxr"
     cisco_nxos = "cisco_nxos"
+    cisco_smb = "cisco_smb"
     fortinet_fortios = "fortinet_fortios"
     juniper_junos = "juniper_junos"
     mikrotik_routeros = "mikrotik_routeros"
