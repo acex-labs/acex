@@ -110,6 +110,15 @@ class CveStore:
             "configurations": self.configurations(session, [cve_id]).get(cve_id, []),
         }
 
+    def noted(self, session, cve_ids: list[int], kind: str, field: str) -> set[tuple[int, str | None]]:
+        """The values `field` was noted with in each CVE's observations of `kind`, as (CVE, value)."""
+        rows = session.exec(
+            select(CveEvent.cve_id, CveEventChange.new_value)
+            .join(CveEventChange, CveEventChange.event_id == CveEvent.id)
+            .where(CveEvent.cve_id.in_(cve_ids), CveEvent.kind == kind, CveEventChange.field == field)
+        ).all()
+        return set(rows)
+
     def events(self, session, cve_id: int) -> list[CveEventResponse]:
         """What ACEX observed of a CVE, the latest first."""
         rows = session.exec(select(CveEvent).where(CveEvent.cve_id == cve_id).order_by(CveEvent.id.desc())).all()
