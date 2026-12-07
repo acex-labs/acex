@@ -42,6 +42,15 @@ class RequestRecord:
     path_params: dict[str, str] = field(default_factory=dict)
     status: int = 0
     session_id: str | None = None
+    #: The last of the calls this one stands for, and how many they were: more than one only for reads that were joined.
+    last_at: datetime | None = None
+    count: int = 1
+    #: A read that may be joined with the same reads that follow it. Not written anywhere.
+    collapsible: bool = False
+
+    def __post_init__(self):
+        if self.last_at is None:
+            self.last_at = self.at
 
 
 class AuditTarget(Protocol):
@@ -71,6 +80,8 @@ class DatabaseTarget:
                     path_params=json.dumps(r.path_params) if r.path_params else None,
                     status=r.status,
                     session_id=r.session_id,
+                    last_at=r.last_at,
+                    count=r.count,
                 )
                 for r in records
             )
@@ -95,7 +106,9 @@ class LogTarget:
 
     def write(self, records: list[RequestRecord]) -> None:
         for r in records:
-            request_log.info(json.dumps({**asdict(r), "at": r.at.isoformat()}, separators=(",", ":")))
+            entry = asdict(r)
+            del entry["collapsible"]
+            request_log.info(json.dumps(entry, default=datetime.isoformat, separators=(",", ":")))
 
 
 def pseudonym(key: str, subject: str) -> str:
@@ -103,9 +116,44 @@ def pseudonym(key: str, subject: str) -> str:
     return "u-" + hmac.new(key.encode(), subject.encode(), hashlib.sha256).hexdigest()[:20]
 
 
+class ReadCollapser:
+    def __init__(self, seconds: int):
+        self.seconds = seconds
+        self.held: dict[tuple, RequestRecord] = {}
+
+    @staticmethod
+    def _key(r: RequestRecord) -> tuple:
+        return (r.user_id, r.session_id, r.method, r.route, tuple(sorted(r.path_params.items())), r.status)
+
+    def add(self, record: RequestRecord) -> list[RequestRecord]:
+        """Take a record. Returns what is ready to be written: the record itself when it cannot be joined, and what has
+        been open for long enough."""
+        if not record.collapsible or self.seconds == 0:
+            return [record]
+        ready = self.expired(record.at)
+        held = self.held.get(self._key(record))
+        if held is None:
+            self.held[self._key(record)] = record
+        else:
+            held.count += 1
+            held.last_at = record.last_at
+        return ready
+
+    def expired(self, now: datetime) -> list[RequestRecord]:
+        due = [k for k, r in self.held.items() if now - r.at >= timedelta(seconds=self.seconds)]
+        return [self.held.pop(k) for k in due]
+
+    def everything(self) -> list[RequestRecord]:
+        ready, self.held = list(self.held.values()), {}
+        return ready
+
+
 class RequestRecorder:
     def __init__(self, settings: AuditSettings, db):
         self.settings = settings
+        self.collapser = ReadCollapser(settings.collapse_seconds)
+        #: How often a record that has been open for long enough is looked for. Nothing to look for without joining.
+        self.tick = min(5.0, float(settings.collapse_seconds)) or None
         self.queue: asyncio.Queue[RequestRecord | None] = asyncio.Queue(maxsize=QUEUE_SIZE)
         self.targets: list[AuditTarget] = []
         self.database: DatabaseTarget | None = None
@@ -121,7 +169,7 @@ class RequestRecorder:
 
     @property
     def enabled(self) -> bool:
-        return self.settings.changes
+        return self.settings.changes or self.settings.reads
 
     def add_target(self, target: AuditTarget) -> None:
         """Add a target written in code, next to the ones the settings switch on."""
@@ -134,8 +182,9 @@ class RequestRecorder:
             return
         if not self.targets:
             raise ValueError(
-                "ACEX_AUDIT_CHANGES is on but nothing says where to keep the calls. Set ACEX_AUDIT_DATABASE_ENABLED "
-                "or ACEX_AUDIT_LOG_ENABLED, or add a target in code with add_audit_target()."
+                "Recording is on (ACEX_AUDIT_CHANGES or ACEX_AUDIT_READS) but nothing says where to keep the calls. "
+                "Set ACEX_AUDIT_DATABASE_ENABLED or ACEX_AUDIT_LOG_ENABLED, or add a target in code with "
+                "add_audit_target()."
             )
         if self.settings.user_id == "pseudonym" and self.settings.pseudonym_key is None:
             raise ValueError(
@@ -162,7 +211,9 @@ class RequestRecorder:
         if user.get("azp") in self.settings.exclude_clients:
             return
         method = scope["method"]
-        if method not in CHANGING and not self._reads_something_sensitive(route):
+        as_change = self.settings.changes and (method in CHANGING or self._reads_something_sensitive(route))
+        as_read = not as_change and self.settings.reads and method == "GET"
+        if not (as_change or as_read):
             return
         session = None
         for name, value in scope.get("headers", []):
@@ -178,6 +229,7 @@ class RequestRecorder:
             path_params={k: str(v) for k, v in (scope.get("path_params") or {}).items()},
             status=status,
             session_id=session,
+            collapsible=as_read,
         )
         try:
             self.queue.put_nowait(record)
@@ -211,14 +263,24 @@ class RequestRecorder:
     async def _write_loop(self) -> None:
         done = False
         while not done:
-            batch = [await self.queue.get()]
-            while len(batch) < BATCH_SIZE and not self.queue.empty():
-                batch.append(self.queue.get_nowait())
-            if None in batch:
-                done = True
-                batch = [r for r in batch if r is not None]
-            if batch:
-                await asyncio.to_thread(self._write, batch)
+            taken: list[RequestRecord | None] = []
+            try:
+                taken.append(await asyncio.wait_for(self.queue.get(), timeout=self.tick))
+                while len(taken) < BATCH_SIZE and not self.queue.empty():
+                    taken.append(self.queue.get_nowait())
+            except TimeoutError:
+                pass
+            ready: list[RequestRecord] = []
+            for item in taken:
+                if item is None:
+                    done = True
+                else:
+                    ready += self.collapser.add(item)
+            ready += self.collapser.expired(datetime.now(UTC))
+            if done:
+                ready += self.collapser.everything()
+            if ready:
+                await asyncio.to_thread(self._write, ready)
 
     def _write(self, batch: list[RequestRecord]) -> None:
         for target in self.targets:

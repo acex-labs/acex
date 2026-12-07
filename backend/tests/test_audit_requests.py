@@ -1,11 +1,12 @@
 import json
 import logging
+import time
 from datetime import UTC, datetime, timedelta
 
 import pytest
 from acex.api import auth
 from acex.audit import RequestRecord
-from acex.audit.requests import DatabaseTarget, pseudonym
+from acex.audit.requests import DatabaseTarget, ReadCollapser, pseudonym
 from acex.automation_engine.automationengine import AutomationEngine
 from acex.database import Connection
 from acex.models.audit import AuditEvent
@@ -244,3 +245,108 @@ def test_old_calls_are_removed_and_the_entries_that_are_not_calls_stay(make):
     session = next(engine.db.get_session())
     assert session.exec(select(AuditEvent).where(AuditEvent.action == "job.started")).one()
     session.close()
+
+
+READS = {"reads": True, "pseudonym_key": "a-secret-key", "database": {"enabled": True}}
+
+
+def test_reads_are_not_recorded_unless_asked_for_and_then_only_reads(make):
+    build, headers, calls = make
+    engine = build(READS)
+    with TestClient(engine.create_app()) as client:
+        client.get(CREDENTIALS, headers=headers())
+        client.post(CREDENTIALS, json=NEW_CREDENTIAL, headers=headers())
+    assert [(r.method, r.route, r.count) for r in calls(engine)] == [("GET", CREDENTIALS, 1)]
+
+
+def test_identical_reads_are_one_row_with_how_many_they_were_and_when_the_first_and_last_came(make):
+    build, headers, calls = make
+    engine = build(READS)
+    with TestClient(engine.create_app()) as client:
+        for _ in range(5):
+            client.get(CREDENTIALS, headers={**headers(sub="alice"), "X-ACEX-Session": "tab-1"})
+        client.get(CREDENTIALS, headers={**headers(sub="alice"), "X-ACEX-Session": "tab-2"})
+        client.get(CREDENTIALS, headers={**headers(sub="bob"), "X-ACEX-Session": "tab-1"})
+    rows = calls(engine)
+    assert sorted((r.session_id, r.count) for r in rows) == [("tab-1", 1), ("tab-1", 5), ("tab-2", 1)]
+    five = next(r for r in rows if r.count == 5)
+    assert five.last_at >= five.at
+
+
+def test_a_row_for_every_read_when_joining_is_off(make):
+    build, headers, calls = make
+    engine = build({**READS, "collapse_seconds": 0})
+    with TestClient(engine.create_app()) as client:
+        for _ in range(3):
+            client.get(CREDENTIALS, headers=headers())
+    assert [r.count for r in calls(engine)] == [1, 1, 1]
+
+
+def test_reading_a_login_in_the_clear_is_one_row_each_time_also_when_reads_are_joined(make):
+    build, headers, calls = make
+    engine = build({**ON, "reads": True})
+    with TestClient(engine.create_app()) as client:
+        created = client.post(CREDENTIALS, json=NEW_CREDENTIAL, headers=headers(**READER)).json()
+        for _ in range(2):
+            client.get(f"{CREDENTIALS}/{created['id']}/secret", headers=headers(**READER))
+        client.get(CREDENTIALS, headers=headers(**READER))
+        client.get(CREDENTIALS, headers=headers(**READER))
+    assert [(r.method, r.route, r.count) for r in calls(engine)] == [
+        ("POST", CREDENTIALS, 1),
+        ("GET", f"{CREDENTIALS}/{{id}}/secret", 1),
+        ("GET", f"{CREDENTIALS}/{{id}}/secret", 1),
+        ("GET", CREDENTIALS, 2),
+    ]
+
+
+def _read(at, route="/api/v1/ztp/calls", user="u-1", status=200, **ids):
+    return RequestRecord(
+        at=at, user_id=user, method="GET", route=route, path_params=ids, status=status, collapsible=True
+    )
+
+
+def test_a_joined_row_is_open_for_the_time_set_from_its_first_read_and_the_next_read_starts_another():
+    start = datetime(2026, 12, 7, 12, 0, tzinfo=UTC)
+    collapser = ReadCollapser(300)
+    ready = []
+    for second in range(0, 600, 3):
+        ready += collapser.add(_read(start + timedelta(seconds=second)))
+    ready += collapser.everything()
+    assert [(r.count, r.at, r.last_at) for r in ready] == [
+        (100, start, start + timedelta(seconds=297)),
+        (100, start + timedelta(seconds=300), start + timedelta(seconds=597)),
+    ]
+
+
+def test_reads_that_differ_in_route_ids_or_status_are_not_joined():
+    now = datetime(2026, 12, 7, 12, 0, tzinfo=UTC)
+    collapser = ReadCollapser(300)
+    for record in (
+        _read(now),
+        _read(now, route="/other"),
+        _read(now, id="1"),
+        _read(now, id="2"),
+        _read(now, status=404),
+    ):
+        assert collapser.add(record) == []
+    assert len(collapser.everything()) == 5
+
+
+def test_a_row_that_has_been_open_long_enough_is_given_back_without_waiting_for_the_next_read():
+    start = datetime(2026, 12, 7, 12, 0, tzinfo=UTC)
+    collapser = ReadCollapser(300)
+    collapser.add(_read(start))
+    assert collapser.expired(start + timedelta(seconds=299)) == []
+    assert [r.count for r in collapser.expired(start + timedelta(seconds=300))] == [1]
+    assert collapser.everything() == []
+
+
+def test_a_joined_row_is_written_when_its_time_is_up_and_not_only_when_the_api_stops(make):
+    build, headers, calls = make
+    engine = build({**READS, "collapse_seconds": 1})
+    engine.audit_requests.tick = 0.1
+    with TestClient(engine.create_app()) as client:
+        for _ in range(2):
+            client.get(CREDENTIALS, headers=headers())
+        time.sleep(1.6)
+        assert [r.count for r in calls(engine)] == [2]

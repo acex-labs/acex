@@ -26,6 +26,9 @@ class AuditEvent(SQLModel, table=True):
     route: str | None = None
     path_params: str | None = None
     status: int | None = None
+    #: Reads that are the same call (see acex.audit.requests) are one row: the first is `at`, the last is `last_at`.
+    last_at: datetime | None = None
+    count: int | None = None
     session_id: str | None = Field(default=None, index=True)
 
     changes: list["AuditChange"] = Relationship(

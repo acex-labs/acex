@@ -153,6 +153,8 @@ setting of its own:
 | Setting | What it does |
 |---|---|
 | `ACEX_AUDIT_CHANGES` | Record every call that changes or runs something (`POST`, `PUT`, `PATCH`, `DELETE`), a refused one too, and every read of a stored device login. Off by default. |
+| `ACEX_AUDIT_READS` | Record every read (`GET`). The web interface reads by itself to stay up to date, so reads that are the same (the same person, session, route, ids and status) are joined into one row with how many they were and when the first and the last came. Off by default. |
+| `ACEX_AUDIT_COLLAPSE_SECONDS` | How long a joined row stays open, counted from its first read (300). With 0 there is a row for every read. Rows still open when the API stops are written then. |
 | `ACEX_AUDIT_DATABASE_ENABLED` | Keep the calls in the ACEX database, in the table of the audit log. Calls older than `ACEX_AUDIT_DATABASE_RETENTION_DAYS` (90) are removed; the entries that are not calls stay. |
 | `ACEX_AUDIT_LOG_ENABLED` | Write each call as one JSON line to the log `acex.audit.requests`. |
 | `ACEX_AUDIT_USER_ID` | `pseudonym` (the default: the same person always gets the same id, made with `ACEX_AUDIT_PSEUDONYM_KEY`), `name` or `none`. |

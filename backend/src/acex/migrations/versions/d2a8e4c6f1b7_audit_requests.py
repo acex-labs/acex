@@ -26,6 +26,8 @@ def upgrade() -> None:
     op.add_column("audit_event", sa.Column("path_params", TEXT(), nullable=True))
     op.add_column("audit_event", sa.Column("status", sa.Integer(), nullable=True))
     op.add_column("audit_event", sa.Column("session_id", TEXT(), nullable=True))
+    op.add_column("audit_event", sa.Column("last_at", sa.DateTime(timezone=True), nullable=True))
+    op.add_column("audit_event", sa.Column("count", sa.Integer(), nullable=True))
     op.create_index("ix_audit_event_method", "audit_event", ["method"])
     op.create_index("ix_audit_event_session_id", "audit_event", ["session_id"])
 
@@ -34,6 +36,8 @@ def downgrade() -> None:
     op.drop_index("ix_audit_event_session_id", table_name="audit_event")
     op.drop_index("ix_audit_event_method", table_name="audit_event")
     with op.batch_alter_table("audit_event") as batch:
+        batch.drop_column("count")
+        batch.drop_column("last_at")
         batch.drop_column("session_id")
         batch.drop_column("status")
         batch.drop_column("path_params")
