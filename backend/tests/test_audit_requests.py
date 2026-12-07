@@ -474,3 +474,105 @@ def test_the_trail_needs_a_place_to_be_kept(make):
     build, _, _ = make
     with pytest.raises(ValueError, match="where to keep what is recorded"):
         build({"clicks": True, "pseudonym_key": "k"}).create_app()
+
+
+USAGE = "/api/v1/audit/usage"
+ANALYST = {"resource_access": {"acex": {"roles": ["audit.read"]}}}
+
+
+def kept(at, actor, method=None, route="/api/v1/nodes", status=200, action=None) -> AuditEvent:
+    return AuditEvent(
+        at=at,
+        actor=actor,
+        action=action or f"api.{method.lower()}",
+        summary="",
+        method=method,
+        route=route,
+        status=status if method else None,
+    )
+
+
+def with_rows(engine, rows):
+    session = next(engine.db.get_session())
+    try:
+        session.add_all(rows)
+        session.commit()
+    finally:
+        session.close()
+
+
+def test_usage_counts_people_pages_and_functions_from_views_and_changes_but_not_reads(make):
+    build, headers, _ = make
+    engine = build({**ON, "clicks": True})
+    monday = datetime(2026, 11, 30, 10, tzinfo=UTC)
+    tuesday, next_monday = monday + timedelta(days=1), monday + timedelta(days=7)
+    with_rows(
+        engine,
+        [
+            kept(monday, "u-a", action="ui.page", route="/network/nodes/12"),
+            kept(monday, "u-a", action="ui.page", route="/network/nodes/7"),
+            kept(monday, "u-b", "POST", "/api/v1/operations/execute"),
+            kept(tuesday, "u-a", action="ui.page", route="/network/sites"),
+            kept(next_monday, "u-c", "POST", "/api/v1/operations/execute"),
+            # None of these is a use: a read, a refused call, a click, an action's entry and a row without a person.
+            kept(monday, "u-d", "GET"),
+            kept(monday, "u-e", "POST", status=403),
+            kept(monday, "u-f", action="ui.click", route="/network/nodes"),
+            AuditEvent(at=monday, actor="alice", action="job.started", summary="job"),
+            kept(tuesday, "unknown", "DELETE", "/api/v1/credentials/{name}"),
+        ],
+    )
+    period = {"since": "2026-11-30T00:00:00Z", "until": "2026-12-08T00:00:00Z"}
+    with TestClient(engine.create_app()) as client:
+        found = client.get(USAGE, params=period, headers=headers(**ANALYST)).json()
+
+    days = {d["start"]: d["users"] for d in found["users_per_day"]}
+    assert len(days) == 8
+    assert (days["2026-11-30"], days["2026-12-01"], days["2026-12-02"], days["2026-12-07"]) == (2, 1, 0, 1)
+    assert [(w["start"], w["users"]) for w in found["users_per_week"]] == [("2026-11-30", 2), ("2026-12-07", 1)]
+    assert [(p["page"], p["views"]) for p in found["pages"]] == [("/network/nodes/{id}", 2), ("/network/sites", 1)]
+    assert [(f["method"], f["route"], f["count"]) for f in found["functions"]] == [
+        ("POST", "/api/v1/operations/execute", 2),
+        ("DELETE", "/api/v1/credentials/{name}", 1),
+    ]
+    assert (found["changes"], found["clicks"], found["users_counted"]) == (True, True, True)
+    assert "u-a" not in json.dumps(found) and "alice" not in json.dumps(found)
+
+
+def test_usage_says_what_it_cannot_count(make):
+    build, headers, _ = make
+    engine = build({"changes": True, "user_id": "none", "database": {"enabled": True}})
+    with TestClient(engine.create_app()) as client:
+        found = client.get(USAGE, headers=headers(**ANALYST)).json()
+    assert (found["clicks"], found["users_counted"], found["pages"]) == (False, False, [])
+    assert len(found["users_per_day"]) in (30, 31)
+
+
+@pytest.mark.parametrize(
+    "period",
+    [
+        {"since": "2026-12-02T00:00:00Z", "until": "2026-12-01T00:00:00Z"},
+        {"since": "2025-01-01T00:00:00Z", "until": "2026-12-01T00:00:00Z"},
+    ],
+)
+def test_usage_refuses_a_period_that_ends_before_it_starts_or_is_longer_than_a_year(make, period):
+    build, headers, _ = make
+    engine = build(ON)
+    with TestClient(engine.create_app()) as client:
+        assert client.get(USAGE, params=period, headers=headers(**ANALYST)).status_code == 422
+
+
+def test_usage_is_only_there_with_the_database_target(make):
+    build, headers, _ = make
+    engine = build({"changes": True, "pseudonym_key": "k", "log": {"enabled": True}})
+    with TestClient(engine.create_app()) as client:
+        assert client.get(USAGE, headers=headers(**ANALYST)).status_code == 404
+        assert client.get(USAGE + "/access", headers=headers(**ANALYST)).json() == {"available": False}
+
+
+def test_asking_whether_there_are_statistics_is_not_a_read_of_the_session(make):
+    build, headers, calls = make
+    engine = build({**ON, "reads": True, "collapse_seconds": 0})
+    with TestClient(engine.create_app()) as client:
+        assert client.get(USAGE + "/access", headers=headers(**ANALYST)).json() == {"available": True}
+    assert calls(engine) == []

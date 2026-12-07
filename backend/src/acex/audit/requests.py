@@ -10,7 +10,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
 from acex import permissions
-from acex.audit.audit_log import RECORDED
+from acex.audit.audit_log import CHANGING, RECORDED
 from acex.constants import BASE_URL
 from acex.models.audit import AuditEvent
 from acex.settings.audit import AuditSettings
@@ -21,12 +21,10 @@ logger = logging.getLogger("acex.audit.recorder")
 #: The lines of the log target are written here.
 request_log = logging.getLogger("acex.audit.requests")
 
-#: The methods of a call that changes or runs something.
-CHANGING = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 SESSION_HEADER = "x-acex-session"
-#: Where the web interface asks about and sends its click trail. Not recorded as a call: it would add a row for every
-#: batch of the trail it carries.
-TRAIL_PATH = f"{BASE_URL}/audit/trail"
+#: What the web interface calls for the audit's own sake: it asks about and sends its click trail, and asks whether to
+#: show the usage statistics. Not recorded, since they would be in every session without anyone having done anything.
+NOT_RECORDED = frozenset({f"{BASE_URL}/audit/trail", f"{BASE_URL}/audit/usage/access"})
 #: A session id is made by a program, so a value that is not one is dropped instead of kept.
 _SESSION_ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 
@@ -228,7 +226,7 @@ class RequestRecorder:
         user = (scope.get("state") or {}).get("user")
         route = scope.get("route")
         # No caller, no record: a path that is open, a token that was refused, a route that is not there.
-        if user is None or route is None or route.path == TRAIL_PATH:
+        if user is None or route is None or route.path in NOT_RECORDED:
             return
         if user.get("azp") in self.settings.exclude_clients:
             return

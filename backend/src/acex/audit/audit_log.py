@@ -1,14 +1,28 @@
 import json
-from datetime import date, datetime
+import re
+from collections import Counter
+from datetime import UTC, date, datetime, timedelta
 from typing import Literal
 
 from acex.models.audit import AuditChange, AuditEvent
-from acex_devkit.models.audit import AuditEventResponse, AuditList, AuditSessionEntry, AuditSessionList
+from acex_devkit.models.audit import (
+    AuditActiveUsers,
+    AuditEventResponse,
+    AuditFunctionUse,
+    AuditList,
+    AuditPageViews,
+    AuditSessionEntry,
+    AuditSessionList,
+)
 from sqlalchemy import and_, or_
 from sqlmodel import func, select
 
 #: The actor of what ACEX does by itself.
 SYSTEM = "system"
+#: The methods of a call that changes or runs something.
+CHANGING = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+#: A part of a page's path that names one object: a number, a UUID or another long run of hex digits.
+_ID_IN_PATH = re.compile(r"(?<=/)(?:\d+|[0-9a-fA-F]{8}-[0-9a-fA-F-]{27}|[0-9a-fA-F]{16,})(?=/|$)")
 
 #: The rows of the click trail, and every row that was recorded rather than written with an action: a call to the API
 #: or a step of the trail. The retention removes the recorded ones.
@@ -158,6 +172,55 @@ class AuditLog:
             )
         finally:
             session.close()
+
+    def usage(self, since: datetime, until: datetime, top: int = 20) -> dict:
+        """Active users per day and week, and the most visited pages and most used functions, from page views and from
+        calls that change or run something and succeeded."""
+        in_period = (AuditEvent.at >= since, AuditEvent.at < until)
+        views = (*in_period, AuditEvent.action == "ui.page")
+        uses = (*in_period, AuditEvent.method.in_(CHANGING), AuditEvent.status < 400)
+        session = next(self.db.get_session())
+        try:
+            who = session.exec(
+                select(AuditEvent.at, AuditEvent.actor).where(
+                    or_(and_(*views), and_(*uses)), AuditEvent.actor != "unknown"
+                )
+            ).all()
+            pages = Counter()
+            for path, count in session.exec(
+                select(AuditEvent.route, func.count()).where(*views).group_by(AuditEvent.route)
+            ).all():
+                pages[_ID_IN_PATH.sub("{id}", path)] += count
+            functions = session.exec(
+                select(AuditEvent.method, AuditEvent.route, func.count())
+                .where(*uses)
+                .group_by(AuditEvent.method, AuditEvent.route)
+                .order_by(func.count().desc(), AuditEvent.route, AuditEvent.method)
+                .limit(top)
+            ).all()
+        finally:
+            session.close()
+
+        first, last = self._day(since), self._day(until - timedelta(microseconds=1))
+        per_day = {first + timedelta(days=n): set() for n in range((last - first).days + 1)}
+        per_week = {day - timedelta(days=day.weekday()): set() for day in per_day}
+        for at, actor in who:
+            day = self._day(at)
+            per_day[day].add(actor)
+            per_week[day - timedelta(days=day.weekday())].add(actor)
+        return {
+            "users_per_day": [AuditActiveUsers(start=d, users=len(u)) for d, u in per_day.items()],
+            "users_per_week": [AuditActiveUsers(start=d, users=len(u)) for d, u in per_week.items()],
+            "pages": [
+                AuditPageViews(page=page, views=count)
+                for page, count in sorted(pages.items(), key=lambda item: (-item[1], item[0]))[:top]
+            ],
+            "functions": [AuditFunctionUse(method=m, route=r, count=c) for m, r, c in functions],
+        }
+
+    @staticmethod
+    def _day(at: datetime) -> date:
+        return (at.astimezone(UTC) if at.tzinfo else at).date()
 
     def of(self, session, subject_type: str, subject_id) -> list[AuditEventResponse]:
         """Every entry about one subject, the latest first."""

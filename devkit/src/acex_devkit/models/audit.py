@@ -1,7 +1,7 @@
 """The audit log: who did what. An entry is written for the actions chosen to be audited, in the same transaction as
 the action itself, and is never changed or removed by the API."""
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -85,3 +85,44 @@ class AuditTrailSettings(BaseModel):
     """Whether the web interface should send its click trail."""
 
     enabled: bool
+
+
+class AuditActiveUsers(BaseModel):
+    #: The day, or the Monday the week starts with, in UTC.
+    start: date
+    users: int
+
+
+class AuditPageViews(BaseModel):
+    #: The path of the page, with the ids in it written `{id}`.
+    page: str
+    views: int
+
+
+class AuditFunctionUse(BaseModel):
+    method: str
+    route: str
+    count: int
+
+
+class AuditUsage(BaseModel):
+    """How much ACEX was used in a period, without who used it. Counted from page views and from calls that change or
+    run something and succeeded; reads are not counted, since the web interface reads by itself."""
+
+    since: datetime
+    until: datetime
+    #: What is recorded now, to tell an empty figure from one that cannot be had.
+    changes: bool
+    clicks: bool
+    #: False when the installation records nothing about who: then there are no numbers of users.
+    users_counted: bool
+    users_per_day: list[AuditActiveUsers] = Field(default_factory=list)
+    users_per_week: list[AuditActiveUsers] = Field(default_factory=list)
+    pages: list[AuditPageViews] = Field(default_factory=list)
+    functions: list[AuditFunctionUse] = Field(default_factory=list)
+
+
+class AuditUsageAccess(BaseModel):
+    """Whether the caller has usage statistics to look at."""
+
+    available: bool

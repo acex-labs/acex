@@ -184,6 +184,14 @@ up to a problem someone reports with a session id, `GET /api/v1/audit/sessions/{
 trail of that session, the first first, and does not say who it was. It needs `audit.sessions.read`, which lets a person
 do only that, so a support role can have it without `audit.read`. Both follow `ACEX_AUTHZ_MODE`.
 
+With the database target on, **Activity › Usage** shows how much ACEX is used, to whoever has `audit.read`:
+`GET /api/v1/audit/usage` counts the active users per day and per week and lists the most visited pages and the most
+used functions of a period, 30 days unless `since` and `until` say otherwise. Days and weeks are in UTC. It counts page
+views and the calls that change or run something and succeeded, never reads, since the web interface reads by itself,
+and it names nobody. Pages need `ACEX_AUDIT_CLICKS` and functions `ACEX_AUDIT_CHANGES`; with `ACEX_AUDIT_USER_ID=none`
+there are no numbers of users. The agents and workers change things too, so list their clients in
+`ACEX_AUDIT_EXCLUDE_CLIENTS`, or they are counted as users.
+
 What the parts of ACEX call, and so what their accounts need once the checks are on:
 
 | Part | Needs |

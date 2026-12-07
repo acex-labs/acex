@@ -163,3 +163,18 @@ def test_the_filters_are_the_parameters_of_the_route(monkeypatch, log):
         assert [(e["route"], e["actor"]) for e in found["items"]] == [("/api/v1/node_types", "u-b")]
         assert client.get("/api/v1/audit", params={"kind": "all"}).json()["total"] == 7
         assert client.get("/api/v1/audit", params={"kind": "nonsense"}).status_code == 422
+
+
+@pytest.mark.parametrize(("roles", "available"), [([], False), (["audit.read"], True)])
+def test_the_statistics_are_for_those_who_may_read_the_log(monkeypatch, log, roles, available):
+    kept = SimpleNamespace(database=SimpleNamespace(enabled=True), changes=True, clicks=False, user_id="pseudonym")
+    recorder = SimpleNamespace(settings=kept)
+    app = FastAPI()
+    app.include_router(create_router(SimpleNamespace(audit=log, audit_requests=recorder)))
+    app.dependency_overrides[_auth.get_current_user] = lambda: {"sub": "x", "roles": roles}
+    monkeypatch.setattr(_auth, "OIDC_ISSUER_URL", "https://idp.example")
+    monkeypatch.setattr(_auth, "AUTHZ_MODE", "enforce")
+    monkeypatch.setattr(_auth, "_ROLES_CLAIMS", ("roles",))
+    with TestClient(app) as client:
+        assert client.get("/api/v1/audit/usage/access").json() == {"available": available}
+        assert (client.get("/api/v1/audit/usage").status_code == 403) is not available

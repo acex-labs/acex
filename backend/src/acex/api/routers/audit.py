@@ -1,15 +1,26 @@
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from typing import Literal
 
 from acex.api import auth as _auth
 from acex.audit import AuditLog
 from acex.audit.requests import SESSION_HEADER, session_id_from
 from acex.constants import BASE_URL
-from acex_devkit.models.audit import AuditList, AuditSessionList, AuditTrailBatch, AuditTrailSettings
+from acex_devkit.models.audit import (
+    AuditList,
+    AuditSessionList,
+    AuditTrailBatch,
+    AuditTrailSettings,
+    AuditUsage,
+    AuditUsageAccess,
+)
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 _READ = Depends(_auth.require_permission("audit.read"))
 _READ_SESSION = Depends(_auth.require_permission("audit.sessions.read"))
+
+
+def _in_utc(value: datetime) -> datetime:
+    return value if value.tzinfo else value.replace(tzinfo=UTC)
 
 
 def create_router(automation_engine):
@@ -87,5 +98,33 @@ def create_router(automation_engine):
         if session_id is None:
             raise HTTPException(status_code=400, detail="The click trail needs a session id in X-ACEX-Session")
         recorder.note_trail(user, session_id, batch.events)
+
+    @router.get("/usage", response_model=AuditUsage, dependencies=[_READ])
+    def usage(since: datetime | None = None, until: datetime | None = None):
+        """How much ACEX was used: active users per day and week, the most visited pages and the most used functions,
+        in UTC and without who. The last 30 days unless `since` and `until` say otherwise, at most a year. It needs the
+        database target; pages need the click trail and functions the recording of changes."""
+        settings = automation_engine.audit_requests.settings
+        if not settings.database.enabled:
+            raise HTTPException(
+                status_code=404, detail="Usage statistics need the database target (ACEX_AUDIT_DATABASE_ENABLED)"
+            )
+        until = _in_utc(until) if until else datetime.now(UTC)
+        since = _in_utc(since) if since else until - timedelta(days=30)
+        if not timedelta(0) < until - since <= timedelta(days=366):
+            raise HTTPException(status_code=422, detail="`since` must be before `until`, by at most a year")
+        return AuditUsage(
+            since=since,
+            until=until,
+            changes=settings.changes,
+            clicks=settings.clicks,
+            users_counted=settings.user_id != "none",
+            **audit.usage(since, until),
+        )
+
+    @router.get("/usage/access", response_model=AuditUsageAccess)
+    def usage_access(may_read: bool = Depends(_auth.holds_permission("audit.read"))):  # noqa: B008
+        """Whether there are usage statistics for the caller, for the web interface to decide whether to show them."""
+        return AuditUsageAccess(available=may_read and automation_engine.audit_requests.settings.database.enabled)
 
     return router
