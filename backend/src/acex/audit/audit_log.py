@@ -1,7 +1,9 @@
+import json
 from datetime import date, datetime
+from typing import Literal
 
 from acex.models.audit import AuditChange, AuditEvent
-from acex_devkit.models.audit import AuditEventResponse, AuditList
+from acex_devkit.models.audit import AuditEventResponse, AuditList, AuditSessionEntry, AuditSessionList
 from sqlalchemy import or_
 from sqlmodel import func, select
 
@@ -55,12 +57,34 @@ class AuditLog:
         since: datetime | None = None,
         until: datetime | None = None,
         q: str | None = None,
+        kind: Literal["events", "calls", "all"] | None = None,
+        route: str | None = None,
+        method: str | None = None,
+        status: int | None = None,
+        session_id: str | None = None,
         limit: int = 100,
         offset: int = 0,
     ) -> AuditList:
         """A page of entries, the latest first. `action` matches from the start, so "job." is every job action; `q`
-        is a case-insensitive contains on the summary and the subject's name."""
+        is a case-insensitive contains on the summary and the subject's name. `kind` says whether the page holds the
+        entries of actions, the recorded calls to the API, or both. Asked for nothing, it is the entries, and the calls
+        as soon as a filter that only a call has (`route`, `method`, `status`, `session_id`) is given, so that the
+        calls do not bury the entries of jobs and vulnerabilities. `route` matches from the start."""
         where = []
+        if kind is None:
+            kind = "calls" if any(value is not None for value in (route, method, status, session_id)) else "events"
+        if kind == "events":
+            where.append(AuditEvent.method.is_(None))
+        elif kind == "calls":
+            where.append(AuditEvent.method.is_not(None))
+        if route:
+            where.append(AuditEvent.route.startswith(route, autoescape=True))
+        if method:
+            where.append(AuditEvent.method == method.upper())
+        if status is not None:
+            where.append(AuditEvent.status == status)
+        if session_id:
+            where.append(AuditEvent.session_id == session_id)
         if actor:
             where.append(AuditEvent.actor == actor)
         if action:
@@ -70,7 +94,7 @@ class AuditLog:
         if subject_id:
             where.append(AuditEvent.subject_id == subject_id)
         if since:
-            where.append(AuditEvent.at >= since)
+            where.append(or_(AuditEvent.at >= since, AuditEvent.last_at >= since))
         if until:
             where.append(AuditEvent.at < until)
         text = (q or "").strip()
@@ -80,9 +104,42 @@ class AuditLog:
         try:
             total = session.exec(select(func.count()).select_from(AuditEvent).where(*where)).one()
             rows = session.exec(
-                select(AuditEvent).where(*where).order_by(AuditEvent.id.desc()).offset(offset).limit(limit)
+                select(AuditEvent)
+                .where(*where)
+                .order_by(AuditEvent.at.desc(), AuditEvent.id.desc())
+                .offset(offset)
+                .limit(limit)
             ).all()
             return AuditList(items=[self.response(e) for e in rows], total=total, limit=limit, offset=offset)
+        finally:
+            session.close()
+
+    def session_calls(self, session_id: str, limit: int = 100, offset: int = 0) -> AuditSessionList:
+        """What one session did, the first call first, without who made the calls."""
+        where = (AuditEvent.method.is_not(None), AuditEvent.session_id == session_id)
+        session = next(self.db.get_session())
+        try:
+            total = session.exec(select(func.count()).select_from(AuditEvent).where(*where)).one()
+            rows = session.exec(
+                select(AuditEvent).where(*where).order_by(AuditEvent.at, AuditEvent.id).offset(offset).limit(limit)
+            ).all()
+            return AuditSessionList(
+                items=[
+                    AuditSessionEntry(
+                        at=e.at,
+                        last_at=e.last_at,
+                        count=e.count or 1,
+                        method=e.method,
+                        route=e.route,
+                        path_params=json.loads(e.path_params) if e.path_params else {},
+                        status=e.status,
+                    )
+                    for e in rows
+                ],
+                total=total,
+                limit=limit,
+                offset=offset,
+            )
         finally:
             session.close()
 
@@ -107,6 +164,13 @@ class AuditLog:
             subject_label=event.subject_label,
             summary=event.summary,
             changes={c.field: [c.old_value, c.new_value] for c in event.changes},
+            method=event.method,
+            route=event.route,
+            path_params=json.loads(event.path_params) if event.path_params else None,
+            status=event.status,
+            session_id=event.session_id,
+            last_at=event.last_at,
+            count=event.count,
         )
 
     @staticmethod

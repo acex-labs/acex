@@ -74,6 +74,7 @@ _ALL = (
     Permission("workers.connect", "receive the login to the message broker", OPERATIONS, sensitive=True),
     Permission("workers.report", "report the state and the result of a job", OPERATIONS),
     Permission("audit.read", "read the audit log: who did what, and when", AUDIT),
+    Permission("audit.sessions.read", "read what one session did, given its id, without who it was", AUDIT),
     Permission(
         "vulnerabilities.accept_risk",
         "accept the risk of a vulnerability, or grant it an exception until a review date",

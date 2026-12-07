@@ -126,6 +126,7 @@ A token that holds none of them can still read and write the inventory, so treat
 | `workers.connect` | receive the login to the message broker |
 | `workers.report` | report the state and the result of a job |
 | `audit.read` | read the audit log: who did what, and when |
+| `audit.sessions.read` | read what one session did, given its id, without who it was |
 | `vulnerabilities.accept_risk` | accept the risk of a vulnerability, or grant it an exception until a review date |
 <!-- permissions:end -->
 
@@ -166,6 +167,14 @@ the token are never recorded. A call that has no caller, such as one to a path t
 refused, is not recorded. The API does not start when recording is on without a place to keep the calls, or with
 `pseudonym` and no key. Code can add a place of its own with `engine.add_audit_target(target)`, where `target` has a
 `write(records)` method.
+
+The recorded calls are read with `GET /api/v1/audit` and `audit.read`. Without `kind` the list holds the entries of
+actions and not the calls, so that the calls do not bury them; a filter only a call has (`route`, `method`, `status`,
+`session_id`) makes it list the calls, and `kind=calls` or `kind=all` asks for them outright. `actor` is the person's id
+as it was recorded, `since` and `until` bound the time and `route` matches from the start. To follow what led up to a
+problem someone reports with a session id, `GET /api/v1/audit/sessions/{session_id}` lists the calls of that session,
+the first first, and does not say who made them. It needs `audit.sessions.read`, which lets a person do only that, so a
+support role can have it without `audit.read`. Both follow `ACEX_AUTHZ_MODE`.
 
 What the parts of ACEX call, and so what their accounts need once the checks are on:
 

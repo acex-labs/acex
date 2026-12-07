@@ -24,7 +24,32 @@ class AuditEventResponse(BaseModel):
     summary: str
     #: The fields it changed, each as [before, after] in text.
     changes: dict[str, list[str | None]] = Field(default_factory=dict)
+    #: Only for a recorded call to the API: the method, the route as declared, the ids in the path, the status it was
+    #: answered with and the session it belongs to. `at` is the first of the calls it stands for and `last_at` the last.
+    method: str | None = None
+    route: str | None = None
+    path_params: dict[str, str] | None = None
+    status: int | None = None
+    session_id: str | None = None
+    last_at: datetime | None = None
+    count: int | None = None
 
 
 class AuditList(PaginatedResponse[AuditEventResponse]):
     """A page of the audit log, the latest first."""
+
+
+class AuditSessionEntry(BaseModel):
+    """A call made in one session, without who made it."""
+
+    at: datetime
+    last_at: datetime | None = None
+    count: int = 1
+    method: str
+    route: str
+    path_params: dict[str, str] = Field(default_factory=dict)
+    status: int
+
+
+class AuditSessionList(PaginatedResponse[AuditSessionEntry]):
+    """The calls of one session, the first first."""

@@ -1,12 +1,14 @@
 from datetime import datetime
+from typing import Literal
 
 from acex.api import auth as _auth
 from acex.audit import AuditLog
 from acex.constants import BASE_URL
-from acex_devkit.models.audit import AuditList
+from acex_devkit.models.audit import AuditList, AuditSessionList
 from fastapi import APIRouter, Depends, Query
 
 _READ = Depends(_auth.require_permission("audit.read"))
+_READ_SESSION = Depends(_auth.require_permission("audit.sessions.read"))
 
 
 def create_router(automation_engine):
@@ -22,11 +24,22 @@ def create_router(automation_engine):
         since: datetime | None = None,
         until: datetime | None = None,
         q: str | None = None,
+        kind: Literal["events", "calls", "all"] | None = None,
+        route: str | None = None,
+        method: str | None = None,
+        status: int | None = None,
+        session_id: str | None = None,
         limit: int = Query(default=100, ge=1, le=1000),
         offset: int = Query(default=0, ge=0),
     ):
         """Who did what, the latest first. `action` matches from the start ("job." for every job action); `since` and
-        `until` bound the time; `q` searches the summary and the subject's name."""
+        `until` bound the time; `q` searches the summary and the subject's name.
+
+        The log holds the entries of actions (jobs, vulnerabilities) and, when the installation records them, the calls
+        made to the API. `kind` chooses: `events`, `calls` or `all`. Without it the page holds the entries, and the
+        calls as soon as one of `route` (matches from the start), `method`, `status` or `session_id` is given. A call
+        has its method, its `route` as declared (`/api/v1/nodes/{id}`) and the ids of the path, and a read that was
+        repeated is one row with its `count`."""
         return audit.query(
             actor=actor,
             action=action,
@@ -35,8 +48,23 @@ def create_router(automation_engine):
             since=since,
             until=until,
             q=q,
+            kind=kind,
+            route=route,
+            method=method,
+            status=status,
+            session_id=session_id,
             limit=limit,
             offset=offset,
         )
+
+    @router.get("/sessions/{session_id}", response_model=AuditSessionList, dependencies=[_READ_SESSION])
+    def session(
+        session_id: str,
+        limit: int = Query(default=100, ge=1, le=1000),
+        offset: int = Query(default=0, ge=0),
+    ):
+        """What one session did, the first call first, to follow what led up to a problem someone reports with its
+        session id. It does not say who made the calls."""
+        return audit.session_calls(session_id, limit=limit, offset=offset)
 
     return router
