@@ -11,6 +11,7 @@ from acex_devkit.models.cve import (
     CveStateUpdate,
     CveSyncData,
     CveTarget,
+    CveTargetCreate,
     CveTargetSynced,
 )
 from acex_devkit.models.job import JobResponse
@@ -52,13 +53,22 @@ class Cves(Resource, ListMixin, ActionMixin):
         """Bring the CVEs up to date with NVD, or get the sync already under way. Without targets it syncs every
         CPE product the inventory runs."""
 
+    @action("POST", "targets")
+    def add_target(self, payload: CveTargetCreate) -> CveTarget:
+        """Fetch the CVEs of a product besides those the inventory runs."""
+
+    @action("DELETE", "targets")
+    def remove_target(self, cpe: str) -> None:
+        """Stop fetching the CVEs of a product a person added."""
+
     @action("PUT", "targets/synced")
     def target_synced(self, payload: CveTargetSynced) -> None:
         """Report a product's CVEs brought up to date with NVD."""
 
     @action("GET", "targets")
     def targets(self) -> list[CveTarget]:
-        """The CPE products of the inventory, each with when it was last synced."""
+        """The CPE products CVEs are fetched for, the inventory's and those people added, each with when it was last
+        synced."""
 
     @action("GET", "{cve_id}")
     def get(self, cve_id: int) -> CveResponse:

@@ -33,6 +33,7 @@ from acex_devkit.models.cve import (
     CveResponse,
     CveStateUpdate,
     CveSyncData,
+    CveTargetCreate,
     CveTargetSynced,
 )
 from httpx import Response
@@ -202,6 +203,24 @@ def test_cve_state_targets_and_events_actions(rest):
     assert isinstance(updated, CveResponse)
     assert [t.cpe for t in cves.targets()] == ["cpe:2.3:o:cisco:ios_xe"]
     assert isinstance(cves.events(cve_id=3)[0], CveEventResponse)
+
+
+@respx.mock
+def test_cve_target_actions(rest):
+    added = respx.post("http://test/api/v1/cves/targets").mock(
+        return_value=Response(
+            201, json={"cpe": "cpe:2.3:o:cisco:ios_xe_sd-wan", "source": "manual", "vendor": "cisco", "added_by": "al"}
+        )
+    )
+    removed = respx.delete("http://test/api/v1/cves/targets").mock(return_value=Response(204))
+    cves = Cves(rest)
+
+    target = cves.add_target(payload=CveTargetCreate(cpe="cpe:2.3:o:cisco:ios_xe_sd-wan"))
+    cves.remove_target(cpe="cpe:2.3:o:cisco:ios_xe_sd-wan")
+
+    assert json.loads(added.calls.last.request.content) == {"cpe": "cpe:2.3:o:cisco:ios_xe_sd-wan"}
+    assert (target.source, target.added_by) == ("manual", "al")
+    assert removed.calls.last.request.url.params["cpe"] == "cpe:2.3:o:cisco:ios_xe_sd-wan"
 
 
 @respx.mock

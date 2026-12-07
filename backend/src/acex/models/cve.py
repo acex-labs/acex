@@ -151,3 +151,13 @@ class CveSyncState(SQLModel, table=True):
     key: str = Field(primary_key=True)
     value: str
     updated_at: datetime = Field(default_factory=utcnow)
+
+
+class CveManualTarget(SQLModel, table=True):
+    """A CPE product a person added to those CVEs are fetched for, besides the products the inventory runs."""
+
+    __tablename__ = "cve_target"
+
+    cpe: str = Field(primary_key=True)
+    created_by: str
+    created_at: datetime = Field(default_factory=utcnow)

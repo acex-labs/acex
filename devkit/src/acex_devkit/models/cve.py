@@ -6,14 +6,23 @@ people change it, except that a decision is reopened when it no longer covers wh
 has passed.
 """
 
+import re
 from datetime import date, datetime
 from enum import StrEnum
-from typing import Annotated, Literal
+from typing import Annotated, ClassVar, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_serializer, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_serializer,
+    field_validator,
+    model_validator,
+)
 
 from acex_devkit.models.base import PersistedResponse
-from acex_devkit.models.cpe import CpeConfiguration
+from acex_devkit.models.cpe import Cpe, CpeConfiguration
 from acex_devkit.models.pagination import PaginatedResponse
 
 
@@ -132,11 +141,17 @@ class CveListItem(PersistedResponse):
     cvss_score: float | None = None
     base_severity: str | None = None
     kev_added: date | None = None
+    kev_due: date | None = None
     applicability: CveApplicability
     affected_assets: int = 0
     state: CveStateResponse
-    #: Acknowledged for remediation and no longer affecting anything.
+    #: Acknowledged for remediation, and no asset runs what it describes any more.
     resolved: bool = False
+    #: Acknowledged with a review date that has passed. A risk accepted until then, or an exception, is in the
+    #: backlog once it is.
+    overdue: bool = False
+    #: In the backlog: acknowledged for remediation, or a decision to live with it that is overdue while it applies.
+    backlog: bool = False
 
 
 class CveAffectedAsset(BaseModel):
@@ -161,6 +176,8 @@ class CveResponse(PersistedResponse, CveBase):
     evaluated_at: datetime | None = None
     state: CveStateResponse
     resolved: bool = False
+    overdue: bool = False
+    backlog: bool = False
     #: Every asset whose platform the CVE names, affected or not.
     assets: list[CveAffectedAsset] = Field(default_factory=list)
     created_at: datetime
@@ -193,16 +210,49 @@ class CveEventResponse(BaseModel):
 
 
 class CveTarget(BaseModel):
-    """A platform product in the inventory that CVEs are fetched for, with what of it the inventory runs."""
+    """A platform product that CVEs are fetched for: one the inventory runs, with what of it the inventory runs, or
+    one a person added."""
 
     cpe: str
+    #: "inventory" follows the inventory and cannot be changed; "manual" was added by a person and can be removed.
+    source: Literal["inventory", "manual"] = "inventory"
     vendor: str
-    os: str
+    #: The OS of the inventory that runs the product; None for one added by a person.
+    os: str | None = None
     os_versions: list[str] = Field(default_factory=list)
     hardware_models: list[str] = Field(default_factory=list)
     assets: int = 0
     #: NVD's changes up to this moment are in; None until the product's CVEs have been fetched once.
     last_synced: datetime | None = None
+    added_by: str | None = None
+    added_at: datetime | None = None
+
+
+class CveTargetCreate(BaseModel):
+    """A CPE product to fetch CVEs for besides those the inventory runs, as an NVD match string of a whole product:
+    ``cpe:2.3:o:cisco:ios_xe_sd-wan``, every version of it."""
+
+    cpe: str
+
+    #: A vendor or product of a CPE 2.3 formatted string: no wildcards, punctuation other than . _ - escaped.
+    COMPONENT: ClassVar[re.Pattern] = re.compile(r"(?:[a-z0-9._\-]|\\[^a-z0-9\s])+")
+
+    @field_validator("cpe")
+    @classmethod
+    def _a_product(cls, value: str) -> str:
+        """Lower-cased, with the escapes of the CPE 2.3 formatted string kept, as NVD is sent it."""
+        fields = Cpe.UNESCAPED_COLON.split(value.strip().casefold())
+        if len(fields) != 5 or fields[:2] != ["cpe", "2.3"]:
+            raise ValueError("give a whole product, cpe:2.3:<part>:<vendor>:<product>, without a version")
+        part, vendor, product = fields[2:]
+        if part not in ("o", "h", "a"):
+            raise ValueError("the part is o (operating system), h (hardware) or a (application)")
+        if not (cls.COMPONENT.fullmatch(vendor) and cls.COMPONENT.fullmatch(product)):
+            raise ValueError(
+                "name the vendor and the product with letters, digits, '.', '_' and '-', other punctuation escaped "
+                "with a backslash, and no wildcards"
+            )
+        return f"cpe:2.3:{part}:{vendor}:{product}"
 
 
 class CveTargetSynced(BaseModel):
