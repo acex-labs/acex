@@ -5,8 +5,9 @@ from typing import Literal
 from acex.ai_ops.events import NavigateEvent, PlanEvent, ToolCallEvent, UsageEvent
 from acex.ai_ops.web_ui_context import WEB_UI_SYSTEM_PROMPTS
 from acex.api.auth import get_bearer_token
+from acex.audit.requests import SESSION_HEADER, session_id_from
 from acex.constants import BASE_URL
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
@@ -31,6 +32,10 @@ class ConfigAnalysisRequest(BaseModel):
     snap_a_timestamp: str | None = None
     snap_b_timestamp: str | None = None
     model: str | None = None
+
+
+def _session_id(request: Request) -> str | None:
+    return session_id_from(request.headers.get(SESSION_HEADER))
 
 
 def create_router(automation_engine):
@@ -114,7 +119,11 @@ def create_router(automation_engine):
         return f"data: {json.dumps({'error': str(exc)})}\n\n"
 
     @router.post("/ai/ask", tags=tags)
-    async def ask(request: AskRequest, access_token: str | None = Depends(get_bearer_token)):  # noqa: B008
+    async def ask(
+        request: AskRequest,
+        access_token: str | None = Depends(get_bearer_token),  # noqa: B008
+        session_id: str | None = Depends(_session_id),  # noqa: B008
+    ):
         async def sse_stream():
             try:
                 async for chunk in aiom.ask(
@@ -124,6 +133,7 @@ def create_router(automation_engine):
                     extra_system_prompts=WEB_UI_SYSTEM_PROMPTS,
                     model=request.model,
                     access_token=access_token,
+                    session_id=session_id,
                 ):
                     yield _sse(chunk)
             except Exception as exc:
@@ -135,6 +145,7 @@ def create_router(automation_engine):
     async def config_analysis(
         request: ConfigAnalysisRequest,
         access_token: str | None = Depends(get_bearer_token),  # noqa: B008
+        session_id: str | None = Depends(_session_id),  # noqa: B008
     ):
         """Analyse a config diff with a focused task-specific prompt.
 
@@ -163,6 +174,7 @@ def create_router(automation_engine):
                     context,
                     model=request.model,
                     access_token=access_token,
+                    session_id=session_id,
                 ):
                     yield _sse(chunk)
             except Exception as exc:
