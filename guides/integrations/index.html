@@ -1429,6 +1429,7 @@ such as the OIDC provider, is affected by it.</p>
 <a id="__codelineno-6-13" name="__codelineno-6-13" href="#__codelineno-6-13"></a><span class="nv">ACEX_BUG_REPORT_FILE_DIR</span><span class="o">=</span>/var/lib/acex/bug-reports
 </code></pre></div>
 <p>A report is accepted (202) when at least one target took it, and the answer names them in <code>dispatched_to</code>. A report that no target took is not saved anywhere, so it is refused and the web UI says that it was not sent: 502 when every configured target failed, 503 when none is configured. Why a target failed is in the backend log.</p>
+<p>A report shows who sent it, by id and email, and the session it was sent from when the web interface sends one (the header <code>X-ACEX-Session</code>; see <a href="../api-faq/">the audit log</a>). The session id is random, one for each browser tab, and with the audit log recording calls it leads to what the person did and ran before the problem. To keep a report from naming the reporter, set <code>ACEX_BUG_REPORT_INCLUDE_REPORTER=false</code>: the report then carries the session id and neither the id nor the email. The default is <code>true</code>.</p>
 <p>The names carry the <code>ACEX_</code> prefix, like every other setting. A variable without it, such as <code>BUG_REPORT_FILE_DIR</code>, is not read.</p>
 
 

@@ -1879,7 +1879,11 @@ decided where the roles are made, in your identity provider (see below).</p>
 </tr>
 <tr>
 <td><code>operations.jobs</code></td>
-<td>list, read, queue again, cancel, delete and purge jobs</td>
+<td>list, read, queue again, cancel, delete and purge the jobs you started</td>
+</tr>
+<tr>
+<td><code>operations.jobs.all</code></td>
+<td>list, read, queue again, cancel, delete and purge the jobs other people started</td>
 </tr>
 <tr>
 <td><code>workflows.edit</code></td>
@@ -1905,6 +1909,18 @@ decided where the roles are made, in your identity provider (see below).</p>
 <td><code>workers.report</code></td>
 <td>report the state and the result of a job</td>
 </tr>
+<tr>
+<td><code>audit.read</code></td>
+<td>read the audit log: who did what, and when</td>
+</tr>
+<tr>
+<td><code>audit.sessions.read</code></td>
+<td>read what one session did, given its id, without who it was</td>
+</tr>
+<tr>
+<td><code>vulnerabilities.accept_risk</code></td>
+<td>accept the risk of a vulnerability, or grant it an exception until a review date</td>
+</tr>
 </tbody>
 </table>
 <!-- permissions:end -->
@@ -1912,6 +1928,88 @@ decided where the roles are made, in your identity provider (see below).</p>
 <p>A guarded route asks for one of them, and its description in the API reference names it. A token holds a permission when
 it lists it among its roles. A role with any other name counts for nothing in the API, also one called <code>admin</code>.
 <code>GET /api/v1/auth/permissions</code> lists the permissions and how the checks of this installation are set.</p>
+<p><code>operations.jobs</code> lets a person list, read, queue again, cancel and delete the jobs they started. To do the same with
+the jobs other people started, they also need <code>operations.jobs.all</code>. Without it, the job list holds only their own jobs,
+another person's job answers 404 as if there were none, and a purge deletes only their own. A person started a job when
+its <code>created_by</code> is their user name, or their <code>sub</code> for jobs recorded that way. It follows the mode of the other checks:
+nothing changes while <code>ACEX_AUTHZ_OPERATIONS_MODE</code> is <code>off</code>, <code>log</code> writes a line for each caller that would see less, and
+<code>enforce</code> limits them. A role that holds <code>operations.*</code> or <code>*</code> already holds it. A role that lists <code>operations.jobs</code> by
+name does not, so add <code>operations.jobs.all</code> to the roles whose people should keep seeing everyone's jobs before you
+enforce. The runs under Operations and Workflows have permissions of their own, which this does not change.</p>
+<p><code>audit.read</code> lets a person read the audit log under Activity, which records who started, queued again, cancelled and
+deleted jobs, and who decided what about a vulnerability. <code>vulnerabilities.accept_risk</code> lets a person assess a
+vulnerability as an accepted risk, or grant it an exception until a review date; anyone may mark one seen, or
+acknowledge it for remediation or as not applicable. Both follow <code>ACEX_AUTHZ_MODE</code>.</p>
+<p>The audit log can also record the calls made to the API. Nothing is recorded until you ask for it, and each part is a
+setting of its own:</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ACEX_AUDIT_CHANGES</code></td>
+<td>Record every call that changes or runs something (<code>POST</code>, <code>PUT</code>, <code>PATCH</code>, <code>DELETE</code>), a refused one too, and every read of a stored device login. Off by default.</td>
+</tr>
+<tr>
+<td><code>ACEX_AUDIT_READS</code></td>
+<td>Record every read (<code>GET</code>). The web interface reads by itself to stay up to date, so reads that are the same (the same person, session, route, ids and status) are joined into one row with how many they were and when the first and the last came. Off by default.</td>
+</tr>
+<tr>
+<td><code>ACEX_AUDIT_COLLAPSE_SECONDS</code></td>
+<td>How long a joined row stays open, counted from its first read (300). With 0 there is a row for every read. Rows still open when the API stops are written then.</td>
+</tr>
+<tr>
+<td><code>ACEX_AUDIT_CLICKS</code></td>
+<td>Have the web interface send its click trail: the pages that are opened, the buttons and links that are clicked, with their label, and the errors of the page. What someone types is not sent. Off by default.</td>
+</tr>
+<tr>
+<td><code>ACEX_AUDIT_DATABASE_ENABLED</code></td>
+<td>Keep what is recorded in the ACEX database, in the table of the audit log. Calls and steps older than <code>ACEX_AUDIT_DATABASE_RETENTION_DAYS</code> (90) are removed; the entries of actions stay.</td>
+</tr>
+<tr>
+<td><code>ACEX_AUDIT_LOG_ENABLED</code></td>
+<td>Write each call as one JSON line to the log <code>acex.audit.requests</code>.</td>
+</tr>
+<tr>
+<td><code>ACEX_AUDIT_USER_ID</code></td>
+<td><code>pseudonym</code> (the default: the same person always gets the same id, made with <code>ACEX_AUDIT_PSEUDONYM_KEY</code>), <code>name</code> or <code>none</code>.</td>
+</tr>
+<tr>
+<td><code>ACEX_AUDIT_EXCLUDE_CLIENTS</code></td>
+<td>Clients, comma-separated by the <code>azp</code> of their token, whose calls are not recorded, such as the agents and the workers.</td>
+</tr>
+</tbody>
+</table>
+<p>A call is recorded with the time, the person, the method, the route as it is declared (<code>/api/v1/nodes/{id}</code>), the ids that
+were in the path, the status and the session id from the header <code>X-ACEX-Session</code>. The body, the query, the headers and
+the token are never recorded. A call that has no caller, such as one to a path that is open or one with a token that was
+refused, is not recorded. The API does not start when recording is on without a place to keep the calls, or with
+<code>pseudonym</code> and no key. Code can add a place of its own with <code>engine.add_audit_target(target)</code>, where <code>target</code> has a
+<code>write(records)</code> method.</p>
+<p>The click trail is for following what someone did before a problem. The web interface asks <code>GET /api/v1/audit/trail</code>
+whether to send it and, where it should, sends a small batch every few seconds with <code>POST /api/v1/audit/trail</code>, under the
+session id of the tab. A label is the text of the button or link, so it can hold the name of what was clicked, such as a
+node or a site. Text that matches what is in a field of the page and email addresses are replaced before it is sent, and
+the query of an address is never sent. The trail is the browser's own account of what happened: someone who is logged in
+can send steps of their own under their own name, so it is not evidence of what was done. The calls to the API are.</p>
+<p>The recorded calls and the trail are read with <code>GET /api/v1/audit</code> and <code>audit.read</code>. Without <code>kind</code> the list holds the
+entries of actions only, so that what was recorded does not bury them. <code>method</code> or <code>status</code> makes it the calls, <code>route</code>
+or <code>session_id</code> the calls and the trail, and <code>kind=calls</code>, <code>kind=trail</code> or <code>kind=all</code> asks outright. <code>actor</code> is the
+person's id as it was recorded, <code>since</code> and <code>until</code> bound the time and <code>route</code> matches from the start. To follow what led
+up to a problem someone reports with a session id, <code>GET /api/v1/audit/sessions/{session_id}</code> lists the calls and the
+trail of that session, the first first, and does not say who it was. It needs <code>audit.sessions.read</code>, which lets a person
+do only that, so a support role can have it without <code>audit.read</code>. Both follow <code>ACEX_AUTHZ_MODE</code>.</p>
+<p>With the database target on, <strong>Activity › Usage</strong> shows how much ACEX is used, to whoever has <code>audit.read</code>:
+<code>GET /api/v1/audit/usage</code> counts the active users per day and per week and lists the most visited pages and the most
+used functions of a period, 30 days unless <code>since</code> and <code>until</code> say otherwise. Days and weeks are in UTC. It counts page
+views and the calls that change or run something and succeeded, never reads, since the web interface reads by itself,
+and it names nobody. Pages need <code>ACEX_AUDIT_CLICKS</code> and functions <code>ACEX_AUDIT_CHANGES</code>; with <code>ACEX_AUDIT_USER_ID=none</code>
+there are no numbers of users. The agents and workers change things too, so list their clients in
+<code>ACEX_AUDIT_EXCLUDE_CLIENTS</code>, or they are counted as users.</p>
 <p>What the parts of ACEX call, and so what their accounts need once the checks are on:</p>
 <table>
 <thead>
@@ -1931,7 +2029,7 @@ it lists it among its roles. A role with any other name counts for nothing in th
 </tr>
 <tr>
 <td>The web interface</td>
-<td><code>credentials.reveal</code> when someone reveals a login, and the permissions that begin with <code>operations.</code> and <code>workflows.</code> for what someone orders and reads under Operations</td>
+<td><code>credentials.reveal</code> when someone reveals a login, the permissions that begin with <code>operations.</code> and <code>workflows.</code> for what someone orders and reads under Operations, <code>audit.read</code> for the audit log and <code>vulnerabilities.accept_risk</code> to accept the risk of a vulnerability</td>
 </tr>
 </tbody>
 </table>
