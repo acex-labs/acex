@@ -86,15 +86,23 @@ it stays a global permission. `credentials.reveal@region:north` gives nothing.
   let through, so a rollout can show what would be refused before it is.
 - The audit log records the decision with the scope the caller held.
 
-Where a node is decides who may act on it, so changing where things are is a permission of its own,
-`inventory.admin`, and it is global: `inventory.admin@…` gives nothing. It is needed to:
+Where a node is decides who may act on it, so changing where things are is a permission of its own, `sites.edit`:
+"create, change and delete regions and sites, and decide which region a site and which site a node is in". It is
+global: `sites.edit@…` gives nothing. It is needed to:
 
 - create, change and delete regions and sites
 - assign a site to a region and take it out again
 - change the site a node is at
 
+Sites, regions and a node's site are one permission because they guard one thing, which devices a scope covers:
+whoever may put a site in another region can already move every node at it.
+
 A limited `nodes.write` cannot move a node into or out of its scope; it changes everything about a node but where it
 is.
+
+There is no admin permission. A permission says exactly what it allows, and an administrator is a role made of them
+in the identity provider, with the patterns that already work: `inventory-admin = inventory.*, sites.edit`,
+`superadmin = *`.
 
 ## Keycloak
 
@@ -107,7 +115,7 @@ A changed role takes effect when the token is refreshed.
 ## Steps
 
 1. `NodeScope`, parsing `@` in `permissions_of` and bundles, `require_node_access`, `scoped` on `Permission`,
-   the Keycloak export, and `inventory.admin` on the routes for regions, sites, region assignments and a
+   the Keycloak export, and `sites.edit` on the routes for regions, sites, region assignments and a
    node's site.
 2. Operations: render, apply, execute and the actions, checked on the node ids when the run is ordered.
 3. Workflows: the nodes of a run when it starts and at every step that picks nodes.
@@ -118,6 +126,6 @@ A changed role takes effect when the token is refreshed.
 ## Open questions
 
 - A node's role is a dimension too (`@role:access`), so changing it also changes who may act on the node. Should it
-  need `inventory.admin` as well?
+  need `sites.edit` as well?
 - Should a run whose nodes are only partly covered be visible, with the uncovered nodes left out, rather than 404?
 - Does the collection agent's view of nodes need limiting, or do agents always hold global roles?
