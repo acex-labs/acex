@@ -87,7 +87,7 @@ it stays a global permission. `credentials.reveal@region:north` gives nothing.
 - The audit log records the decision with the scope the caller held.
 
 Where a node is decides who may act on it, so changing where things are is a permission of its own,
-`inventory.placement`, and it is global: `inventory.placement@…` gives nothing. It is needed to:
+`inventory.admin`, and it is global: `inventory.admin@…` gives nothing. It is needed to:
 
 - create, change and delete regions and sites
 - assign a site to a region and take it out again
@@ -107,7 +107,7 @@ A changed role takes effect when the token is refreshed.
 ## Steps
 
 1. `NodeScope`, parsing `@` in `permissions_of` and bundles, `require_node_access`, `scoped` on `Permission`,
-   the Keycloak export, and `inventory.placement` on the routes for regions, sites, region assignments and a
+   the Keycloak export, and `inventory.admin` on the routes for regions, sites, region assignments and a
    node's site.
 2. Operations: render, apply, execute and the actions, checked on the node ids when the run is ordered.
 3. Workflows: the nodes of a run when it starts and at every step that picks nodes.
@@ -118,6 +118,6 @@ A changed role takes effect when the token is refreshed.
 ## Open questions
 
 - A node's role is a dimension too (`@role:access`), so changing it also changes who may act on the node. Should it
-  need `inventory.placement` as well?
+  need `inventory.admin` as well?
 - Should a run whose nodes are only partly covered be visible, with the uncovered nodes left out, rather than 404?
 - Does the collection agent's view of nodes need limiting, or do agents always hold global roles?
