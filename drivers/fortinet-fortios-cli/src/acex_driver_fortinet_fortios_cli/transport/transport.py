@@ -28,8 +28,14 @@ MORE_ERASED = re.compile(r"--More--[ ]*\r[ ]+\r")
 # does not cost a round trip for each page. Keys left over when the output ends are typed at the prompt and do no harm.
 PAGE_KEYS = b" " * 32
 
+# A read asks for a terminal: without one, a unit has been seen to end `show full-configuration` early and go back to
+# its prompt. With one, what is typed is echoed, and the echo is wrapped at 80 columns with a space and a backspace.
+TERMINAL = "vt100"
+ECHO_WRAP = " \x08"
+
 # A prompt is `FGT-1 # ` or `FGT-1 (global) # `: the name follows the hostname, which a configuration can change.
-PROMPT_LINE = re.compile(r"^\S+(?: \([^)]*\))? # ?$")
+# The keys left over from the pager are echoed after the last one.
+PROMPT_LINE = re.compile(r"^\S+(?: \([^)]*\))? #[ \x08]*$")
 
 # How long nothing may arrive after what looks like a prompt for it to be the prompt: a line of a configuration can
 # look like one.
@@ -143,12 +149,15 @@ class FortinetFortiOSTransport(Transport[str]):
         return [await self.run(command, self.COMMAND_TIMEOUT) for command in request]
 
     async def run(self, command: str, timeout: float) -> str:
-        """The output of one command, with the pager answered and without the prompt after it."""
+        """The output of one command, with the pager answered, without the echo of the command and the prompt."""
         try:
             text = await asyncio.wait_for(self.read(command), timeout)
         except TimeoutError as e:
             raise ConnectionTimeout(f"{command} did not finish within {timeout:.0f} s") from e
         text = MORE_ERASED.sub("", text).replace("\r", "")
+        first, _, rest = text.partition("\n")
+        if first.replace(ECHO_WRAP, "") == command:
+            text = rest
         if MORE in text:
             raise DriverException(f"The output of {command} was cut off by the pager ({shape(text)})")
         lines = text.split("\n")
@@ -159,7 +168,7 @@ class FortinetFortiOSTransport(Transport[str]):
     async def read(self, command: str) -> str:
         """What the session prints for `command`, up to and including the prompt that follows, with the markers of
         the pager still in it."""
-        process = await self.conn.create_process(encoding=None)
+        process = await self.conn.create_process(encoding=None, term_type=TERMINAL)
         try:
             await self.collect(process, answering=False)
             process.stdin.write(command.encode() + b"\n")
