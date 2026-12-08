@@ -10,8 +10,11 @@ truth) and optionally pruned when removed from ACE-X.
 
 On each poll cycle the agent fetches the full desired state (datasources +
 dashboards) from ACE-X and computes a SHA-256 digest. If the digest matches
-the last successful reconcile, the cycle is a no-op — no writes are sent to
-Grafana. When the digest changes (or the previous reconcile failed), it:
+the last successful reconcile and Grafana still has the datasources and the
+dashboards that were written, the cycle is a no-op — no writes are sent to
+Grafana. A Grafana without a persistent database is empty after a restart, and
+is filled again on the next cycle. When the digest changes, something is
+missing or the previous reconcile failed, it:
 
 1. Ensures the target folder (default uid `acex`, title `ACEX`) exists in
    Grafana via `GET /api/folders/{uid}` + `POST /api/folders`.

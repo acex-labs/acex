@@ -11,6 +11,7 @@ acex-devkit = { path = "../../devkit", develop = true }
 acex-client = { path = "../../client", develop = true }
 acex-collection-agent = { path = "../../agents/collection-agent", develop = true }
 acex-telemetry-agent = { path = "../../agents/telemetry-agent", develop = true }
+acex-grafana-sync = { path = "../../agents/grafana-sync", develop = true }
 acex-driver-cisco-iosxe-cli = { path = "../../drivers/cisco-iosxe-cli", develop = true }
 acex-driver-cisco-ios-cli = { path = "../../drivers/cisco-ios-cli", develop = true }
 acex-driver-juniper-junos-cli = { path = "../../drivers/juniper-junos-cli", develop = true }
