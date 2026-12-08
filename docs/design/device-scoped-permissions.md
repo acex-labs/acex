@@ -61,14 +61,13 @@ Only those about devices. `Permission` gets a flag, `scoped: bool`:
 | `operations.inspect`, `operations.apply`, `operations.execute` | the nodes of the run |
 | `workflows.run` | the nodes a run targets, checked again at every step that picks nodes |
 | `operations.runs.read`, `workflows.runs.read`, `workflows.runs.browse` | runs whose nodes are all covered |
-| `credentials.reveal` | a credential whose nodes are all covered |
-| `nodes.read`, `nodes.write` (new, step 2) | the nodes themselves |
+| `nodes.read`, `nodes.write` (new, step 5) | the nodes themselves |
 
 `@` on any other permission (`audit.read@region:north`) gives nothing and is logged as a misconfigured role. That is
 safer than reading it as global.
 
-A credential is revealed only when every node it is assigned to is covered: a shared login reaches every device that
-uses it.
+`credentials.reveal` is not about devices and is not limited: a credential is not bound to a site or a region, and
+it stays a global permission. `credentials.reveal@region:north` gives nothing.
 
 ## In ACEX
 
@@ -104,9 +103,8 @@ A changed role takes effect when the token is refreshed.
    and the Keycloak export.
 2. Operations: render, apply, execute and the actions, checked on the node ids when the run is ordered.
 3. Workflows: the nodes of a run when it starts and at every step that picks nodes.
-4. `credentials.reveal`.
-5. Runs and jobs: the lists filtered, a single run 404 when not all its nodes are covered.
-6. Reading the inventory: `nodes.read` and `nodes.write`, and everything derived from nodes (configurations, diffs,
+4. Runs and jobs: the lists filtered, a single run 404 when not all its nodes are covered.
+5. Reading the inventory: `nodes.read` and `nodes.write`, and everything derived from nodes (configurations, diffs,
    compliance, CVE, topology, search). This is the largest step and gets its own plan.
 
 ## Open questions
