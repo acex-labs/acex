@@ -101,7 +101,7 @@ A limited `nodes.write` cannot move a node into or out of its scope; it changes 
 is.
 
 There is no admin permission. A permission says exactly what it allows, and an administrator is a role made of them
-in the identity provider, with the patterns that already work: `inventory-admin = inventory.*, sites.edit`,
+in the identity provider, with the patterns that already work: `inventory-admin = nodes.*, sites.edit`,
 `superadmin = *`.
 
 ## Keycloak
