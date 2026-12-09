@@ -21,6 +21,7 @@ class RegionSiteInfo(BaseModel):
 
 
 class RegionZoneInfo(BaseModel):
+    id: int
     name: str
     display_name: str | None = None
     description: str | None = None

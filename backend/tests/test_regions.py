@@ -171,7 +171,7 @@ def test_a_region_lists_its_zones_and_every_site_in_it(inventory):
 
     region = run(inventory.regions.get(north.id))
 
-    assert [z.name for z in region.availability_zones] == ["sto-dc"]
+    assert [(z.id, z.name) for z in region.availability_zones] == [(1, "sto-dc")]
     assert sites_of(inventory, north) == [("sto", "sto-dc"), ("upp", None)]
 
 
