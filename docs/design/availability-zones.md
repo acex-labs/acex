@@ -42,40 +42,15 @@ az      1 ── * site
 Fixed levels rather than a generic parent tree: each level is one value per node, so it becomes one tag in time
 series data, one column in a query and one dimension of a scope, with plain equality and no expansion of a subtree.
 
+## Sites always live in ACEX's database
+
+`Inventory` could take sites from an integration plugin (`sites_plugin`) instead of the database. Nothing uses it,
+and much already assumes sites are rows: the node list filters `LogicalNode.site` in SQL, and the device-scoped
+permissions join node, site and region in SQL. The plugin is removed: sites are always rows in `site`. An external
+source of sites, such as NetBox, becomes a sync into the database later, not a live proxy. Whether assets, logical
+nodes and contacts should do the same is a decision of its own.
+
 ## Model
-
-### Devkit
-
-```python
-class AvailabilityZoneBase(BaseModel):
-    name: str
-    display_name: str | None = None
-    description: str | None = None
-    region: str                       # the region's name
-
-class AvailabilityZoneCreate(AvailabilityZoneBase): ...
-class AvailabilityZoneUpdate(BaseModel): ...      # all optional, region included
-class AvailabilityZoneResponse(PersistedResponse, AvailabilityZoneBase):
-    sites: list[RegionSiteInfo] = []
-
-class SiteBase(BaseModel):
-    ...
-    region: str | None = None             # placed directly in a region
-    availability_zone: str | None = None  # placed in an AZ
-```
-
-`SiteCreate` and `SiteUpdate` refuse a site with both `region` and `availability_zone` set (422). `SiteUpdate` is
-partial: setting one clears the other, and `null` clears the placement.
-
-`SiteResponse` returns both the placement and the effective values, so a client never has to resolve the AZ itself:
-
-```python
-class SiteResponse(PersistedResponse, SiteBase):
-    effective_region: str | None = None
-    contacts: list[ContactResponse] = []
-```
-
-`RegionResponse` lists its AZs and all its sites, directly and through AZs, each with the AZ it is in.
 
 ### Backend
 
@@ -84,18 +59,50 @@ class SiteResponse(PersistedResponse, SiteBase):
   set.
 - References are ids in the database and names in the API, as the rest of the inventory. Renaming a region or an AZ
   then needs no rewrite of the sites.
+- A site's effective region is `coalesce(site.region_id, availability_zone.region_id)`, one outer join.
 - `site_region_assignment` is dropped.
 - Deleting a region that has AZs or sites, or an AZ that has sites, is refused (409). Moving them is a deliberate
   act.
+
+### Devkit
+
+```python
+class AvailabilityZoneBase(BaseModel):
+    name: str
+    display_name: str | None = None
+    description: str | None = None
+
+class AvailabilityZoneCreate(AvailabilityZoneBase):
+    region: str                                   # the region's name
+class AvailabilityZoneUpdate(BaseModel): ...      # all optional, region included
+class AvailabilityZoneResponse(PersistedResponse, AvailabilityZoneBase):
+    region: str
+    sites: list[RegionSiteInfo] = []
+
+class SiteCreate(SiteBase):
+    region: str | None = None                     # placed directly in a region
+    availability_zone: str | None = None          # placed in an AZ
+```
+
+`SiteCreate` and `SiteUpdate` refuse a site with both `region` and `availability_zone` set (422). `SiteUpdate` is
+partial: setting one clears the other, and `null` clears the placement.
+
+`SiteResponse` returns the effective values, so a client never has to resolve the AZ itself: `region` is the
+effective region, `availability_zone` the AZ when the site is in one.
+
+`RegionResponse` lists its AZs and all its sites, directly and through AZs, each with the AZ it is in.
 
 ## API
 
 | Endpoint | Change |
 |---|---|
 | `GET/POST /inventory/availability_zones`, `GET/PATCH/DELETE /inventory/availability_zones/{id}` | new; the list filters on `region` |
-| `/inventory/sites` | `region` and `availability_zone` on create, update and response; `effective_region` on response; list filters `region` (effective) and `availability_zone` |
+| `/inventory/sites` | `region` and `availability_zone` on create, update and response; list filters `region` (effective) and `availability_zone` |
 | `/inventory/regions` | response lists AZs and sites |
 | `/inventory/region_assignments` | removed |
+
+Lists that carry `regions: list[str]` today (nodes, logical nodes, topology nodes, software assets) get
+`region: str | None` and `availability_zone: str | None` instead.
 
 A `region` filter on any list (nodes, logical nodes, sites, compliance, topology) means the effective region. It
 keeps today's matching (`site_names_in_region`): a part of a name matches every region that has it, a whole name
@@ -107,7 +114,7 @@ Everything that reads `SiteRegionAssignment` today moves to the effective region
 
 | Area | Files |
 |---|---|
-| Inventory | `region_assignment_manager.py` (removed; its filter helpers move to the site service), `region_service.py`, `site_service.py`, `node_service.py`, `logical_node_service.py`, `inventory.py` |
+| Inventory | `region_assignment_manager.py` (replaced by a placement module that owns the region and AZ filters), `region_service.py`, `site_service.py`, `node_service.py`, `logical_node_service.py`, `inventory.py` |
 | Topology | `scope.py`, `topology_service.py`; `TopologyNode.regions: list[str]` becomes `region` and `availability_zone` |
 | Compliance | `compliance/service.py`, `routers/compliance.py` |
 | Agents | `collection_agent_manager.py` and the telemetry agent manager: match rules on region use the effective region |
@@ -134,8 +141,8 @@ No AZs are created by the migration.
 ## Unique names
 
 Names are the identity of regions, AZs and sites in the API, but only the code enforces it today. The migration adds
-a unique constraint on `region.name`, `availability_zone.name` and `site.name`. If duplicates exist, it stops before
-changing anything and lists them, so they can be renamed first.
+a unique constraint on `region.name`, `availability_zone.name` and `site.name`. If duplicates exist, it stops before changing anything and lists them, so they can be renamed
+first.
 
 ## Steps
 
