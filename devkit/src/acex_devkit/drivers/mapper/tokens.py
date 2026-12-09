@@ -8,7 +8,8 @@ from acex_devkit.models.reference import Reference
 
 
 class Token:
-    """A single word, kept as text. Subclasses narrow the regex and convert the value."""
+    """A single word, kept as text. Subclasses narrow the regex and convert the value. `parse` raises
+    ValueError for text it can't read, and the line then counts as unmatched."""
 
     regex = r"\S+"
 

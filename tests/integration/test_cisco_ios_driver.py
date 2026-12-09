@@ -1,9 +1,11 @@
 """Which Cisco assets the two CLI drivers take on, and what the IOS driver reads and writes."""
 
+import pytest
 from acex_devkit.models.asset import Asset
 from acex_devkit.models.platform import OS, Vendor
 from acex_driver_cisco_ios_cli.codec import CiscoIOSCodec
 from acex_driver_cisco_ios_cli.driver import CiscoIOSCLIDriver
+from acex_driver_cisco_iosxe_cli.codec import CiscoIOSXECodec
 from acex_driver_cisco_iosxe_cli.driver import CiscoIOSXECLIDriver
 
 
@@ -244,3 +246,31 @@ def test_remarks_in_numbered_access_lists_stay_unmatched():
     result = CiscoIOSCodec().parse("access-list 5 remark management\naccess-list 5 permit any\n", None)
 
     assert [u.line for u in result.metadata.unmatched] == ["access-list 5 remark management"]
+
+
+NON_CONTIGUOUS_WILDCARD = """\
+ip access-list standard MGMT
+ 10 permit 10.99.0.0 0.0.0.255
+ 20 permit 10.5.1.0 0.0.0.254
+ 30 deny any
+!
+ip access-list extended EDGE
+ 10 permit tcp 10.10.0.0 0.0.255.255 any eq 22
+ 20 permit ip 10.20.0.1 0.0.0.254 any
+!
+hostname core-1
+"""
+
+
+@pytest.mark.parametrize("codec", [CiscoIOSCodec, CiscoIOSXECodec], ids=["ios", "iosxe"])
+def test_an_acl_entry_with_a_non_contiguous_wildcard_mask_stays_unmatched(codec):
+    result = codec().parse(NON_CONTIGUOUS_WILDCARD, None)
+
+    config = result.configuration
+    assert list(entries(config, "MGMT")) == ["10", "30"]
+    assert list(entries(config, "EDGE")) == ["10"]
+    assert config.system.config.hostname.value == "core-1"
+    assert [u.line.strip() for u in result.metadata.unmatched] == [
+        "20 permit 10.5.1.0 0.0.0.254",
+        "20 permit ip 10.20.0.1 0.0.0.254 any",
+    ]

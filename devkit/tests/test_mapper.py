@@ -15,6 +15,7 @@ from acex_devkit.drivers.mapper import (
     Section,
     Vlans,
 )
+from acex_devkit.drivers.mapper.tokens import Token
 from acex_devkit.models.composed_configuration import (
     ComposedConfiguration,
     EthernetCsmacdInterface,
@@ -184,6 +185,20 @@ def test_pattern_optional_segment():
     assert pattern.render({"prefer": True}) is None
     assert pattern.match("ntp server 1.1.1.1") == {"address": "1.1.1.1"}
     assert pattern.match("ntp server 1.1.1.1 burst") is None
+
+
+def test_a_token_that_cannot_read_its_text_leaves_the_line_unmatched():
+    class Even(Token):
+        regex = r"\d+"
+
+        def parse(self, text: str) -> int:
+            if int(text) % 2:
+                raise ValueError(text)
+            return int(text)
+
+    pattern = Pattern("queue {depth}", {"depth": Even()})
+    assert pattern.match("queue 4") == {"depth": 4}
+    assert pattern.match("queue 5") is None
 
 
 def test_parse_lines_and_dispatch():
