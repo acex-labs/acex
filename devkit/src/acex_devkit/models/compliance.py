@@ -102,8 +102,9 @@ class SoftwareAssetRow(AssetSoftwareCompliance):
     node_id: int
     hostname: str | None = None
     site: str | None = None
-    #: The regions the node's site is in.
-    regions: list[str] = []
+    #: The region of the node's site, directly or through its availability zone.
+    region: str | None = None
+    availability_zone: str | None = None
     #: The asset cluster the asset is a member of; None for an asset that is a node on its own.
     cluster: str | None = None
 
@@ -135,7 +136,7 @@ class SiteCompliance(BaseModel):
 
 class ComplianceOverview(BaseModel):
     """A region, or the whole installation: a summary per site and over all of them. For the installation, also
-    one per region, where a site in several regions counts in each."""
+    one per region."""
 
     summary: ComplianceSummary = ComplianceSummary()
     sites: dict[str, ComplianceSummary] = {}

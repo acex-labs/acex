@@ -16,6 +16,14 @@ class RegionSiteInfo(BaseModel):
     country: str | None = None
     latitude: float | None = None
     longitude: float | None = None
+    #: The availability zone the site is in; None for a site placed directly in the region.
+    availability_zone: str | None = None
+
+
+class RegionZoneInfo(BaseModel):
+    name: str
+    display_name: str | None = None
+    description: str | None = None
 
 
 class RegionCreate(RegionBase):
@@ -29,4 +37,6 @@ class RegionUpdate(BaseModel):
 
 
 class RegionResponse(PersistedResponse, RegionBase):
+    availability_zones: list[RegionZoneInfo] = []
+    #: Every site in the region, directly and through its availability zones.
     sites: list[RegionSiteInfo] = []

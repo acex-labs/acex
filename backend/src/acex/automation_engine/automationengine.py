@@ -54,7 +54,6 @@ class AutomationEngine:
         db_connection: "Connection|None" = None,
         assets_plugin: "IntegrationPluginBase|None" = None,
         logical_nodes_plugin: "IntegrationPluginBase|None" = None,
-        sites_plugin: "IntegrationPluginBase|None" = None,
         contacts_plugin: "IntegrationPluginBase|None" = None,
         dev_mode: bool | None = None,
         settings: "Settings|None" = None,
@@ -123,9 +122,6 @@ class AutomationEngine:
         if logical_nodes_plugin is not None:
             self.plugin_manager.register_type_plugin("logical_nodes", logical_nodes_plugin)
 
-        if sites_plugin is not None:
-            self.plugin_manager.register_type_plugin("sites", sites_plugin)
-
         if contacts_plugin is not None:
             self.plugin_manager.register_type_plugin("contacts", contacts_plugin)
 
@@ -135,7 +131,6 @@ class AutomationEngine:
             hardware_models=self.hardware_models,
             assets_plugin=self.plugin_manager.get_plugin_for_object_type("assets"),
             logical_nodes_plugin=self.plugin_manager.get_plugin_for_object_type("logical_nodes"),
-            sites_plugin=self.plugin_manager.get_plugin_for_object_type("sites"),
             contacts_plugin=self.plugin_manager.get_plugin_for_object_type("contacts"),
             config_compiler=self.config_compiler,
             integrations=self.integrations,

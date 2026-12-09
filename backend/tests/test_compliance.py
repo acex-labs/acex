@@ -24,6 +24,7 @@ NODES = {
     6: (None, 0, 0),
 }
 REGIONS = {"nordics": ["sto", "got"], "nordics-lab": ["sto-lab"]}
+REGION_OF = {site: region for region, sites in REGIONS.items() for site in sites}
 
 # node id → its assets as (vendor, hardware model, os, version); two make a cluster
 ASSETS = {
@@ -62,7 +63,7 @@ class FakeInventory:
         self.node_instances = SimpleNamespace(get=self.get_node, query=self.query_nodes)
         self.sites = SimpleNamespace(query=self.query_sites)
         self.regions = SimpleNamespace(query=self.query_regions)
-        self.region_assignment_manager = SimpleNamespace(list_assignments=self.list_assignments)
+        self.placements = SimpleNamespace(site_names_in=self.site_names_in)
         self.queries = []
 
     async def get_node(self, id):
@@ -76,7 +77,7 @@ class FakeInventory:
     async def query_nodes(self, site=None, limit=100):
         self.queries.append((site, limit))
         items = [
-            NodeListItem(id=i, asset_ref_id=i, logical_node_id=i, site=n[0])
+            NodeListItem(id=i, asset_ref_id=i, logical_node_id=i, site=n[0], region=REGION_OF.get(n[0]))
             for i, n in NODES.items()
             if site is None or n[0] in site
         ]
@@ -89,13 +90,9 @@ class FakeInventory:
     async def query_regions(self, name, limit=100):
         return SimpleNamespace(items=[SimpleNamespace(name=r) for r in REGIONS if name in r])
 
-    def list_assignments(self, region_name=""):
-        return [
-            SimpleNamespace(region_name=r, site_name=s)
-            for r, sites in REGIONS.items()
-            if region_name in r
-            for s in sites
-        ]
+    def site_names_in(self, region):
+        """A whole region name means that region only, as the placements answer."""
+        return sorted(REGIONS.get(region, []))
 
 
 class FakeDiffer:

@@ -8,10 +8,10 @@ Usage:
         print(node.hostname)
 
 Namespaces:
-    client.inventory         — sites, regions, contacts, assets, asset_clusters,
-                                collection_agents, credentials, logical_nodes,
-                                management_connections, node_instances,
-                                region_assignments, contact_assignments
+    client.inventory         — sites, regions, availability_zones, contacts, assets,
+                                asset_clusters, collection_agents, credentials,
+                                logical_nodes, management_connections, node_instances,
+                                contact_assignments
     client.observability     — agents (with bound outputs/rules/nodes), grafana
     client.operations        — config_history, lldp
     client.compliance        — overview, node, site, region

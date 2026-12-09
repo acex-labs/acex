@@ -2,7 +2,7 @@ from typing import Annotated
 
 from acex.models.logical_node import LogicalNode
 from acex.models.node import Node
-from acex.models.regions import SiteRegionAssignment
+from acex.placements import NOWHERE, Placement, Placements
 from acex.topology.layer_graph import LayerGraph
 from acex.topology.scope import TopologyScope
 from acex_devkit.models.topology import TopologyGraph, TopologyLayer, TopologyNode, TopologyNodeKind
@@ -68,26 +68,24 @@ class TopologyService:
         ).all()
 
         sites = {row.site for row in rows if row.site}
-        regions_of: dict[str, list[str]] = {}
-        if sites:
-            assignments = session.exec(
-                select(SiteRegionAssignment)
-                .where(SiteRegionAssignment.site_name.in_(sites))
-                .order_by(SiteRegionAssignment.region_name)
-            ).all()
-            for assignment in assignments:
-                regions_of.setdefault(assignment.site_name, []).append(assignment.region_name)
+        placements = (
+            {site: Placement(region, zone) for site, region, zone in session.exec(Placements.statement(sites))}
+            if sites
+            else {}
+        )
 
         nodes = {}
         for row in rows:
             node_id = LayerGraph.node_instance_id(row.id)
+            placement = placements.get(row.site, NOWHERE)
             nodes[node_id] = TopologyNode(
                 id=node_id,
                 kind=TopologyNodeKind.NODE_INSTANCE,
                 label=row.hostname or node_id,
                 node_instance_id=row.id,
                 site=row.site,
-                regions=regions_of.get(row.site, []),
+                region=placement.region,
+                availability_zone=placement.availability_zone,
                 role=row.role,
                 in_scope=scope.contains_site(row.site),
             )

@@ -19,12 +19,12 @@ from acex.database import Connection, DatabaseManager
 from acex.inventory.asset_service import AssetService
 from acex.inventory.logical_node_service import LogicalNodeService
 from acex.inventory.node_service import NodeService
-from acex.inventory.region_assignment_manager import RegionAssignmentManager, site_names_allowed
 from acex.inventory.region_service import RegionService
 from acex.inventory.site_service import SiteService
 from acex.models import Asset, LogicalNode, Node, Region, Site
 from acex.models.collection_state import NodeCollectionState
-from acex.models.regions import RegionAssignmentCreate, RegionBase
+from acex.observability.agents import TelemetryAgentManager
+from acex.placements import Placements
 from acex.plugins.adaptors import RegionAdapter, SiteAdapter
 from acex.plugins.adaptors.asset_adapter import AssetAdapter
 from acex.plugins.adaptors.logical_node_adapter import LogicalNodeAdapter
@@ -32,6 +32,8 @@ from acex.plugins.adaptors.node_adapter import NodeAdapter
 from acex.plugins.integrations.database import DatabasePlugin
 from acex.search.match import as_list, distinct_values
 from acex_devkit.models.node_response import AssetRefType, NodeAdminStatus, NodeProvisionStatus
+from acex_devkit.models.region import RegionCreate
+from acex_devkit.models.site import SiteCreate, SiteUpdate
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlmodel import Session
@@ -48,8 +50,9 @@ def inventory(tmp_path, monkeypatch):
     db.create_tables()
     inventory = SimpleNamespace(db=db)
     inventory.sites = SiteService(SiteAdapter(DatabasePlugin(db, Site)), inventory=inventory)
-    inventory.regions = RegionService(RegionAdapter(DatabasePlugin(db, Region)), inventory=inventory)
-    inventory.region_assignment_manager = RegionAssignmentManager(db, inventory)
+    inventory.regions = RegionService(RegionAdapter(DatabasePlugin(db, Region)), db, inventory=inventory)
+    inventory.placements = Placements(db)
+    inventory.telemetry_agent_manager = TelemetryAgentManager(db)
     inventory.logical_nodes = LogicalNodeService(
         LogicalNodeAdapter(DatabasePlugin(db, LogicalNode)), config_compiler=None, integrations=None, db_manager=db
     )
@@ -81,16 +84,23 @@ def add_node(inventory, hostname, site, role, vendor, os, admin, provision):
         return node.id
 
 
+def add_sites(inventory, *names):
+    """Sites by name; one another fixture of the same inventory made already is kept, as names are unique."""
+    existing = {site.name for site in run(inventory.sites.query(limit=None)).items}
+    for name in names:
+        if name not in existing:
+            run(inventory.sites.create(SiteCreate(name=name)))
+
+
 def add_regions(inventory, regions):
-    """`regions` maps a region to the sites it holds; the sites must exist."""
+    """`regions` maps a region to the sites placed in it; the sites must exist."""
+    existing = {region.name for region in run(inventory.regions.query(limit=None)).items}
     for region, sites in regions.items():
-        run(inventory.regions.create(RegionBase(name=region)))
-        for site in sites:
-            run(
-                inventory.region_assignment_manager.create_assignment(
-                    RegionAssignmentCreate(region_name=region, site_name=site)
-                )
-            )
+        if region not in existing:
+            run(inventory.regions.create(RegionCreate(name=region)))
+        for site in run(inventory.sites.query(limit=None)).items:
+            if site.name in sites:
+                run(inventory.sites.update(site.id, SiteUpdate(region=region)))
 
 
 # ── the data ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -112,8 +122,7 @@ def nodes(inventory):
 @pytest.fixture
 def nodes_in_regions(nodes):
     """`north` has hq and Oslo, `south` has lund; hq-2 is in no region."""
-    for site in ("hq", "hq-2", "Oslo", "lund"):
-        run(nodes.sites.create(Site(name=site)))
+    add_sites(nodes, "hq", "hq-2", "Oslo", "lund")
     add_regions(nodes, {"north": ["hq", "Oslo"], "south": ["lund"]})
     return nodes
 
@@ -121,7 +130,7 @@ def nodes_in_regions(nodes):
 @pytest.fixture
 def sites(inventory):
     """`kista` writes its city in lower case. `north` holds three sites, `south` one, and `hq-2` is in no region."""
-    run(inventory.sites.create(Site(name="stockholm-hq", city="Stockholm", country="Sweden")))
+    run(inventory.sites.create(SiteCreate(name="stockholm-hq", city="Stockholm", country="Sweden")))
     for name, city, country in (
         ("kista", "stockholm", "Sweden"),
         ("oslo-dc", "Oslo", "Norway"),
@@ -129,7 +138,7 @@ def sites(inventory):
         ("paris", "Paris", "France"),
         ("hq-2", "Stockholm", "Sweden"),
     ):
-        run(inventory.sites.create(Site(name=name, city=city, country=country)))
+        run(inventory.sites.create(SiteCreate(name=name, city=city, country=country)))
     add_regions(inventory, {"north": ["stockholm-hq", "oslo-dc", "bergen"], "south": ["paris"]})
     return inventory
 
@@ -137,8 +146,7 @@ def sites(inventory):
 @pytest.fixture
 def logical_nodes(inventory):
     """The sites and roles of the nodes, with `Oslo` written with a capital, and `core-d` has a node."""
-    for name in ("hq", "hq-2", "Oslo", "lund"):
-        run(inventory.sites.create(Site(name=name)))
+    add_sites(inventory, "hq", "hq-2", "Oslo", "lund")
     ids = add_rows(
         inventory,
         LogicalNode(hostname="core-a", role="core", site="hq", sequence=1),
@@ -367,7 +375,15 @@ def test_filtered_assets_can_still_be_sorted_and_paged(assets):
 
 # ── regions ───────────────────────────────────────────────────────────────────────────────────────────────────
 
-IN_REGION = {"north": ["hq", "Oslo"], "south": ["lund"]}.__getitem__
+
+class FixedPlacements(Placements):
+    """`north` has hq and Oslo, `south` has lund."""
+
+    def __init__(self):
+        super().__init__(None)
+
+    def site_names_in(self, region):
+        return {"north": ["hq", "Oslo"], "south": ["lund"]}[region]
 
 
 @pytest.mark.parametrize(
@@ -382,7 +398,7 @@ IN_REGION = {"north": ["hq", "Oslo"], "south": ["lund"]}.__getitem__
     ],
 )
 def test_a_region_and_sites_together_allow_the_sites_in_both(regions, sites, expected):
-    assert site_names_allowed(IN_REGION, regions, sites) == expected
+    assert FixedPlacements().allowed(regions, sites) == expected
 
 
 @pytest.mark.parametrize(
@@ -416,7 +432,7 @@ def test_a_region_is_its_sites_and_narrows_together_with_the_other_filters(reque
 )
 def test_a_region_with_no_sites_lists_nothing(request, fixture, names):
     inventory = request.getfixturevalue(fixture)
-    run(inventory.regions.create(RegionBase(name="empty")))
+    run(inventory.regions.create(RegionCreate(name="empty")))
 
     assert names(inventory, region=["empty"]) == []
 

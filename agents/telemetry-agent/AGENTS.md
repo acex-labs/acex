@@ -43,7 +43,7 @@ plus three link tables that define **scope**:
 - `TelemetryAgentNodeLink` — explicit node assignment.
 - `TelemetryAgentMatchRule` — dynamic node matching by `site` / `role` /
   `region` / `vendor` / `os` / `status`, resolved against `Node` /
-  `LogicalNode` / `Asset` / `SiteRegionAssignment` at read time (never
+  `LogicalNode` / `Asset` / the site's region (`acex.placements`) at read time (never
   materialized — see `_resolve_rule_nodes` in `manager.py`).
 
 `TelemetryAgentManager` (`observability/agents/manager.py`) is the whole

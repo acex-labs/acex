@@ -68,8 +68,11 @@ ENTITIES
               Exists whether or not it is deployed.
   logical     The desired-configuration template a node is built from. Its id
     node      appears on a node for traceability; no tool requires it.
-  site        A physical location.
+  site        A physical location. Placed in at most one region, directly or
+              through one of its availability zones.
   region      A logical grouping of sites.
+  availability A part of one region, such as a data centre or a power feed.
+    zone
   NED         The vendor driver used to render and parse a device's config.
               A node whose asset has no NED cannot have its desired config
               rendered.

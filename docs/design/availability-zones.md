@@ -114,7 +114,7 @@ Everything that reads `SiteRegionAssignment` today moves to the effective region
 
 | Area | Files |
 |---|---|
-| Inventory | `region_assignment_manager.py` (replaced by a placement module that owns the region and AZ filters), `region_service.py`, `site_service.py`, `node_service.py`, `logical_node_service.py`, `inventory.py` |
+| Inventory | `region_assignment_manager.py` (replaced by `acex/placements.py`, which owns the region and AZ filters), `region_service.py`, `site_service.py`, `node_service.py`, `logical_node_service.py`, `inventory.py` |
 | Topology | `scope.py`, `topology_service.py`; `TopologyNode.regions: list[str]` becomes `region` and `availability_zone` |
 | Compliance | `compliance/service.py`, `routers/compliance.py` |
 | Agents | `collection_agent_manager.py` and the telemetry agent manager: match rules on region use the effective region |
@@ -141,8 +141,8 @@ No AZs are created by the migration.
 ## Unique names
 
 Names are the identity of regions, AZs and sites in the API, but only the code enforces it today. The migration adds
-a unique constraint on `region.name`, `availability_zone.name` and `site.name`. If duplicates exist, it stops before changing anything and lists them, so they can be renamed
-first.
+a unique constraint on `region.name`, `availability_zone.name` and `site.name`. If duplicates exist, it stops
+before changing anything and lists them, so they can be renamed first.
 
 ## Steps
 

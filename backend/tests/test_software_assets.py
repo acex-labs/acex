@@ -15,6 +15,7 @@ from acex.inventory.logical_node_service import LogicalNodeService
 from acex.inventory.node_service import NodeService
 from acex.models import Asset, AssetCluster, AssetClusterLink, Node
 from acex.models.logical_node import LogicalNode
+from acex.placements import Placement
 from acex.plugins.adaptors.asset_adapter import AssetAdapter
 from acex.plugins.adaptors.logical_node_adapter import LogicalNodeAdapter
 from acex.plugins.adaptors.node_adapter import NodeAdapter
@@ -34,7 +35,8 @@ APPROVED = [
     ("C9300-24T", "17.6.5", False),
     (None, "17.12.3a", True),
 ]
-REGIONS = {"sto": ["nordics"], "got": ["nordics"], "lab": ["nordics-lab", "labs"]}
+# site → where it is placed: a region directly, or a zone in one
+PLACEMENTS = {"sto": Placement("nordics"), "got": Placement("nordics"), "lab": Placement("labs", "lab-hall")}
 
 
 class FakePolicies:
@@ -51,14 +53,9 @@ def policy(id, vendor, hardware_model, os, os_version, golden=False):
     )
 
 
-class FakeRegions:
-    def list_assignments(self, site_names=None):
-        return [
-            SimpleNamespace(site_name=s, region_name=r)
-            for s, regions in REGIONS.items()
-            if site_names is None or s in site_names
-            for r in regions
-        ]
+class FakePlacements:
+    def of(self, site_names=None):
+        return {s: p for s, p in PLACEMENTS.items() if site_names is None or s in site_names}
 
 
 @pytest.fixture
@@ -130,7 +127,7 @@ def inventory(db):
 
 @pytest.fixture
 def service(db, inventory):
-    return SoftwareAssets(db, SoftwareCheck(FakePolicies()), FakeRegions())
+    return SoftwareAssets(db, SoftwareCheck(FakePolicies()), FakePlacements())
 
 
 def serials(page):
@@ -159,12 +156,13 @@ def test_an_asset_no_node_has_is_not_listed(service):
 def test_a_row_says_where_the_asset_is(service, inventory):
     rows = {row.serial_number: row for row in service.query().items}
 
-    assert (rows["SN-GOLDEN"].hostname, rows["SN-GOLDEN"].site, rows["SN-GOLDEN"].regions) == (
+    assert (rows["SN-GOLDEN"].hostname, rows["SN-GOLDEN"].site, rows["SN-GOLDEN"].region) == (
         "sto-sw1",
         "sto",
-        ["nordics"],
+        "nordics",
     )
-    assert rows["SN-JUNIPER"].regions == ["labs", "nordics-lab"]
+    assert (rows["SN-GOLDEN"].availability_zone, rows["SN-JUNIPER"].region) == (None, "labs")
+    assert rows["SN-JUNIPER"].availability_zone == "lab-hall"
     assert rows["SN-GOLDEN"].node_id == inventory.nodes.golden
     assert rows["SN-GOLDEN"].cluster is None
     # A cluster's members are on its node, each with the cluster's name.
@@ -200,7 +198,7 @@ def real_inventory(db):
         ),
         asset_cluster_manager=AssetClusterManager(db),
         credential_manager=None,
-        region_assignment_manager=FakeRegions(),
+        placements=FakePlacements(),
     )
     inventory.node_instances = NodeService(NodeAdapter(DatabasePlugin(db, Node)), inventory)
     return inventory
@@ -392,7 +390,7 @@ def test_an_asset_found_by_the_policy_index_is_the_one_a_scan_of_the_policy_woul
 @pytest.fixture
 def api(db, inventory):
     engine = SimpleNamespace(
-        inventory=SimpleNamespace(region_assignment_manager=FakeRegions()),
+        inventory=SimpleNamespace(placements=FakePlacements()),
         device_config_manager=None,
         software_policies=FakePolicies(),
         db=db,
@@ -409,7 +407,7 @@ def test_the_page_is_served_with_its_filters_from_the_query_string(api):
     assert {row["serial_number"] for row in body["items"]} == {"SN-SILENT", "SN-STACK-2"}
     assert body["limit"] == 2 and body["offset"] == 0
     assert body["status_counts"]["unknown_version"] == 1
-    assert set(body["items"][0]) >= {"asset_id", "node_id", "hostname", "site", "regions", "status", "golden_version"}
+    assert set(body["items"][0]) >= {"asset_id", "node_id", "hostname", "site", "region", "status", "golden_version"}
 
 
 def test_an_unknown_status_or_a_page_out_of_bounds_is_refused(api):
