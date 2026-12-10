@@ -8,7 +8,6 @@ from acex.models.asset import Asset
 from acex.models.authorship import audit_of, touch
 from acex.models.logical_node import LogicalNode
 from acex.models.node import Node
-from acex.models.regions import SiteRegionAssignment
 from acex.observability.agents.models import (
     TelemetryAgent,
     TelemetryAgentCapabilityLink,
@@ -18,6 +17,7 @@ from acex.observability.agents.models import (
 from acex.observability.capability import TelemetryCapability
 from acex.observability.components.base import TelemetryComponent
 from acex.observability.registry import AgentComponents
+from acex.placements import Placements
 from acex.utils.agent_node_links import set_agent_nodes
 from acex.utils.agent_times import now_text, with_zone
 from acex_devkit.models.agent_manifest import AckResult, AgentNodeSet, AgentNodeSetResult
@@ -144,13 +144,7 @@ class TelemetryAgentManager:
                 if rule.role:
                     query = query.where(LogicalNode.role.ilike(f"{rule.role}%"))
                 if rule.region:
-                    site_names = session.exec(
-                        select(SiteRegionAssignment.site_name).where(SiteRegionAssignment.region_name == rule.region)
-                    ).all()
-                    if site_names:
-                        query = query.where(LogicalNode.site.in_(site_names))
-                    else:
-                        continue
+                    query = query.where(LogicalNode.site.in_(Placements.sites_in_regions([rule.region])))
 
             # Join Asset for vendor/os filtering
             needs_asset = any([rule.vendor, rule.os])

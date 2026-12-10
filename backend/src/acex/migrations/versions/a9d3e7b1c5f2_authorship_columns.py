@@ -6,7 +6,7 @@ made them. Added with plain `add_column`, not a batch: on SQLite a batch rebuild
 indexes of asset and logical node.
 
 Revision ID: a9d3e7b1c5f2
-Revises: e5f7a9c1b3d2
+Revises: 19795628be78
 Create Date: 2026-12-08 15:00:00.000000
 
 """
@@ -17,7 +17,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "a9d3e7b1c5f2"
-down_revision: str | Sequence[str] | None = "e5f7a9c1b3d2"
+down_revision: str | Sequence[str] | None = "19795628be78"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
@@ -27,6 +27,7 @@ FULL = (
     "assetcluster",
     "site",
     "region",
+    "availability_zone",
     "contact",
     "logicalnode",
     "credential",

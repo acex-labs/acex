@@ -32,11 +32,15 @@ from .asset import (
 from .assignment import (
     ContactAssignmentCreate,
     ContactAssignmentResponse,
-    RegionAssignmentCreate,
-    RegionAssignmentResponse,
 )
 from .attribute_value import AttributeValue
 from .auth_config import AuthConfig
+from .availability_zone import (
+    AvailabilityZoneBase,
+    AvailabilityZoneCreate,
+    AvailabilityZoneResponse,
+    AvailabilityZoneUpdate,
+)
 from .base import PersistedResponse
 from .capability import TelemetryCapability
 from .collection_agent import (
@@ -145,8 +149,8 @@ from .node_response import (
     NodeUpdate,
 )
 from .pagination import PaginatedResponse
-from .region import RegionBase, RegionCreate, RegionResponse, RegionSiteInfo, RegionUpdate
-from .site import SiteBase, SiteCreate, SiteResponse, SiteUpdate
+from .region import RegionBase, RegionCreate, RegionResponse, RegionSiteInfo, RegionUpdate, RegionZoneInfo
+from .site import SiteBase, SiteCreate, SitePlacementFields, SiteResponse, SiteUpdate
 from .telemetry_agent import (
     InfluxDBVersion,
     TelemetryAgentAck,
@@ -219,6 +223,7 @@ __all__ = [
     "ContactUpdate",
     "SiteBase",
     "SiteCreate",
+    "SitePlacementFields",
     "SiteResponse",
     "SiteUpdate",
     "RegionBase",
@@ -226,8 +231,11 @@ __all__ = [
     "RegionResponse",
     "RegionSiteInfo",
     "RegionUpdate",
-    "RegionAssignmentCreate",
-    "RegionAssignmentResponse",
+    "RegionZoneInfo",
+    "AvailabilityZoneBase",
+    "AvailabilityZoneCreate",
+    "AvailabilityZoneResponse",
+    "AvailabilityZoneUpdate",
     "ContactAssignmentCreate",
     "ContactAssignmentResponse",
     "CollectionAgentBase",

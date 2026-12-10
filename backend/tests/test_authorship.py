@@ -16,6 +16,7 @@ from acex.models.authorship import ACTOR, OPERATIONAL, SYSTEM, AuthoredBy, touch
 from acex.models.collection_agent import CollectionAgent
 from acex.models.credential import Credential
 from acex.models.management_connections import ManagementConnection
+from acex.models.regions import AvailabilityZone
 from acex.observability.agents.models import TelemetryAgent
 from acex_devkit.models.node_response import NodeAdminStatus, NodeProvisionStatus
 from authorship_support import Clock, acting, add, edit, given, running_app, stored
@@ -27,7 +28,7 @@ from sqlmodel import Session, SQLModel
 FIELDS = {"created_by", "updated_by", "created_at", "updated_at"}
 #: The objects people manage get all four columns. A node keeps its own times, so it gets the two "by" columns.
 FULL_TABLES = set("asset assetcluster site region contact logicalnode credential".split())
-FULL_TABLES |= {"collectionagent", "telemetryagent", "mgmt_connection"}
+FULL_TABLES |= {"availability_zone", "collectionagent", "telemetryagent", "mgmt_connection"}
 
 
 def made(by, at):
@@ -172,6 +173,7 @@ SAMPLES = {
     "assetcluster": (lambda: AssetCluster(name="stack-1"), {"name": "stack-2"}),
     "site": (lambda: Site(name="sto"), {"city": "Solna"}),
     "region": (lambda: Region(name="emea"), {"description": "Europe"}),
+    "availability_zone": (lambda: AvailabilityZone(name="dc-1", region_id=1), {"description": "Data centre 1"}),
     "contact": (lambda: Contact(name="ann"), {"email": "ann@example.com"}),
     "logicalnode": (lambda: LogicalNode(hostname="sw-1", role="core"), {"role": "edge"}),
     "credential": (lambda: Credential(name="lab", credential_type="userpass"), {"vault_path": "secret/lab"}),

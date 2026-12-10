@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Seed script for local development — populates the database with regions,
-sites, region assignments, assets, asset clusters, logical nodes, node
+sites (placed in their regions), assets, asset clusters, logical nodes, node
 instances, and configuration history.
 
 Config snapshots are read from scripts/configs/{hostname}/*.conf (sorted
@@ -56,7 +56,7 @@ REGIONS = [
     {"name": "Americas", "display_name": "Americas"},
 ]
 
-# Each site carries a `region` key (removed before POST) used for the assignment.
+# Each site carries the `region` it is placed in.
 SITES = [
     # EMEA
     {"name": "sto-office1", "display_name": "Stockholm Office1", "city": "Stockholm", "country": "Sweden",      "latitude":  59.3293, "longitude":  18.0686, "region": "EMEA"},
@@ -230,22 +230,9 @@ def main():
         get_or_create(client.inventory.regions, "name", r["name"], r)
 
     print("\n=== Sites ===")
-    site_region_map = {}
     for s in SITES:
-        region = s.pop("region")
-        body = dict(s)
-        resp = get_or_create(client.inventory.sites, "name", s["name"], body)
-        if resp:
-            site_region_map[s["name"]] = region
-        s["region"] = region  # restore for re-runs
-
-    print("\n=== Region assignments ===")
-    for site_name, region_name in site_region_map.items():
-        existing = client.inventory.region_assignments.query(site_name=site_name)
-        if existing:
-            print(f"  =    reuse (site={site_name})")
-            continue
-        client.inventory.region_assignments.create(region_name=region_name, site_name=site_name)
+        # A site is created in its region; a reused one keeps the placement it has.
+        get_or_create(client.inventory.sites, "name", s["name"], s)
 
     print("\n=== Assets ===")
     asset_ids: dict[int, int] = {}

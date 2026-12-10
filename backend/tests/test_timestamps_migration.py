@@ -124,6 +124,7 @@ LATER: set[tuple[str, str]] = {
             "assetcluster",
             "site",
             "region",
+            "availability_zone",
             "contact",
             "logicalnode",
             "credential",

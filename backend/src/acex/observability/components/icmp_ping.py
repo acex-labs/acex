@@ -25,12 +25,14 @@ class IcmpPingTelemetry(TelemetryComponent):
         target_ip: str,
         site: str | None = None,
         region: str | None = None,
+        availability_zone: str | None = None,
     ):
         self.node_id = node_id
         self.hostname = hostname
         self.target_ip = target_ip
         self.site = site
         self.region = region
+        self.availability_zone = availability_zone
 
     def target_id(self) -> str:
         return f"node:{self.node_id}"
@@ -47,6 +49,8 @@ class IcmpPingTelemetry(TelemetryComponent):
             tags["site"] = self.site
         if self.region:
             tags["region"] = self.region
+        if self.availability_zone:
+            tags["availability_zone"] = self.availability_zone
         return tags
 
     def telegraf_input(self) -> dict | None:

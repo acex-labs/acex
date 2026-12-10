@@ -56,7 +56,9 @@ class NodeListItem(PersistedResponse, NodeBase, AuthoredByResponse):
     hostname: str | None = None
     site: str | None = None
     role: str | None = None
-    regions: list[str] = []
+    #: The region of the node's site, directly or through its availability zone.
+    region: str | None = None
+    availability_zone: str | None = None
     vendor: str | None = None
     os: str | None = None
     ned_id: str | None = None
@@ -83,7 +85,9 @@ class NodeInstance(PersistedResponse, NodeBase, AuthoredByResponse):
     logical_node: LogicalNodeResponse
     management_connections: list[ManagementConnectionResponse] = []
     credentials: list[CredentialRef] = []
-    regions: list[str] = []
+    #: The region of the node's site, directly or through its availability zone.
+    region: str | None = None
+    availability_zone: str | None = None
     collection: NodeCollectionStateResponse | None = None
     created_at: datetime
     updated_at: datetime | None = None

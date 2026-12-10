@@ -26,7 +26,8 @@ class TopologyNode(BaseModel):
     label: str
     node_instance_id: int | None = None
     site: str | None = None
-    regions: list[str] = []
+    region: str | None = None
+    availability_zone: str | None = None
     role: str | None = None
     in_scope: bool = False
 

@@ -1,12 +1,11 @@
 import inspect
 from typing import Annotated
 
-from acex.inventory.region_assignment_manager import site_names_allowed, site_names_in_region
 from acex.inventory.uniqueness import LOGICAL_NODE_HOSTNAME, as_id, require_text, unique
 from acex.models import LogicalNode
 from acex.models.authorship import dump_with_audit
 from acex.models.node import Node
-from acex.models.regions import SiteRegionAssignment
+from acex.placements import NOWHERE, Placement, Placements
 from acex.search.match import as_list, distinct_values, exact_any, quick_match
 from acex.utils.identity import key_of
 from acex_devkit.models.logical_node import (
@@ -36,6 +35,8 @@ class LogicalNodeService:
         self.integrations = integrations
         self.db_manager = db_manager
         self.telemetry_agent_manager = telemetry_agent_manager
+        # Without a database there is no placement, and a region filter says nothing, as it never did.
+        self.placements = Placements(db_manager) if db_manager else None
 
     async def _call_method(self, method, *args, **kwargs):
         """Helper för att hantera både sync och async metoder."""
@@ -60,15 +61,8 @@ class LogicalNodeService:
             result = await self._call_method(self.adapter.create, logical_node)
         return result
 
-    async def _get_regions(self, site: str) -> list[str]:
-        if not site or not self.db_manager:
-            return []
-        session = next(self.db_manager.get_session())
-        try:
-            assignments = session.exec(select(SiteRegionAssignment).where(SiteRegionAssignment.site_name == site)).all()
-            return [a.region_name for a in assignments]
-        finally:
-            session.close()
+    def _placement(self, site: str | None) -> Placement:
+        return self.placements.of_site(site) if self.placements else NOWHERE
 
     async def _existing(self, id: str):
         """The logical node, or 404."""
@@ -79,8 +73,10 @@ class LogicalNodeService:
 
     async def get(self, id: str) -> LogicalNodeResponse:
         ln = await self._existing(id)
-        regions = await self._get_regions(ln.site)
-        return LogicalNodeResponse(**dump_with_audit(ln), regions=regions)
+        placement = self._placement(ln.site)
+        return LogicalNodeResponse(
+            **dump_with_audit(ln), region=placement.region, availability_zone=placement.availability_zone
+        )
 
     async def compile(self, id: str, resolve: bool = False):
         """The logical node compiled: its composed configuration and the components behind it."""
@@ -89,14 +85,17 @@ class LogicalNodeService:
 
     async def get_configuration(self, id: str, resolve: bool = False) -> LogicalNodeConfigResponse:
         compiled = await self.compile(id, resolve=resolve)
-        regions = await self._get_regions(compiled.logical_node.site if compiled.logical_node else None)
-        return compiled.config_response.model_copy(update={"regions": regions})
+        placement = self._placement(compiled.logical_node.site if compiled.logical_node else None)
+        return compiled.config_response.model_copy(
+            update={"region": placement.region, "availability_zone": placement.availability_zone}
+        )
 
     async def query(
         self,
         role: Annotated[list[str] | None, Query()] = None,
         site: Annotated[list[str] | None, Query()] = None,
         region: Annotated[list[str] | None, Query()] = None,
+        availability_zone: Annotated[list[str] | None, Query()] = None,
         sequence: int = None,
         hostname: str = None,
         assigned: bool | None = None,
@@ -106,11 +105,12 @@ class LogicalNodeService:
     ) -> PaginatedResponse[LogicalNodeListResponse]:
         """The logical nodes, filtered and searched, a page of them.
 
-        `role`, `site` and `region` may each be given more than once: a logical node matches a filter when it has any
-        of its values. `role` and `site` match a whole value, ignoring case (`hq` is not also `hq-2`). A `region` is
-        every site in it, and with `site` too a logical node has to be at one of those sites and in one of those
-        regions. `hostname` is matched as a part of the name. Every filter narrows the result together with the
-        others, and with `q`.
+        `role`, `site`, `region` and `availability_zone` may each be given more than once: a logical node matches a
+        filter when it has any of its values. `role` and `site` match a whole value, ignoring case (`hq` is not also
+        `hq-2`). A `region` is every site in it, directly or through its availability zones, and an
+        `availability_zone` every site in that zone; with `site` too a logical node has to be at one of those sites.
+        `hostname` is matched as a part of the name. Every filter narrows the result together with the others, and
+        with `q`.
         """
 
         query_filters = {
@@ -123,11 +123,10 @@ class LogicalNodeService:
         }
 
         extra_filters = []
-        # Regions are looked up in the database; without one a region filter says nothing, as it never did.
-        regions = as_list(region) if self.db_manager else []
-        site_names = site_names_allowed(
-            lambda name: site_names_in_region(self.db_manager, name), regions, as_list(site)
-        )
+        if self.placements:
+            site_names = self.placements.allowed(as_list(region), as_list(site), as_list(availability_zone))
+        else:
+            site_names = as_list(site) or None
         if site_names is not None and not site_names:
             return PaginatedResponse(items=[], total=0, limit=limit, offset=offset)
         if site_names:
@@ -151,27 +150,16 @@ class LogicalNodeService:
             self.adapter.query, filters=query_filters, extra_filters=extra_filters or None, limit=limit, offset=offset
         )
 
-        # Bulk enrich with region memberships
         items_raw = result["items"]
-        site_region_map: dict = {}
-        if self.db_manager:
-            unique_sites = list({ln.site for ln in items_raw if ln.site})
-            if unique_sites:
-                session = next(self.db_manager.get_session())
-                try:
-                    assignments = session.exec(
-                        select(SiteRegionAssignment).where(SiteRegionAssignment.site_name.in_(unique_sites))
-                    ).all()
-                    for a in assignments:
-                        site_region_map.setdefault(a.site_name, []).append(a.region_name)
-                finally:
-                    session.close()
-
+        placements = self.placements.of(ln.site for ln in items_raw if ln.site) if self.placements else {}
         items = []
         for ln in items_raw:
-            ln_data = dump_with_audit(ln)
-            ln_data["regions"] = site_region_map.get(ln.site, []) if ln.site else []
-            items.append(LogicalNodeListResponse(**ln_data))
+            placement = placements.get(ln.site, NOWHERE)
+            items.append(
+                LogicalNodeListResponse(
+                    **dump_with_audit(ln), region=placement.region, availability_zone=placement.availability_zone
+                )
+            )
 
         return PaginatedResponse(items=items, total=result["total"], limit=limit, offset=offset)
 

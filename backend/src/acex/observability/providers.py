@@ -5,10 +5,10 @@ from typing import Protocol
 from acex.models.logical_node import LogicalNode
 from acex.models.management_connections import ManagementConnection
 from acex.models.node import Node
-from acex.models.regions import SiteRegionAssignment
 from acex.observability.components.base import TelemetryComponent
 from acex.observability.components.icmp_ping import IcmpPingTelemetry
 from acex.observability.components.snmp import SnmpTelemetry
+from acex.placements import NOWHERE, Placements
 from sqlmodel import select
 
 # Stable reason codes for nodes a provider could not render.
@@ -46,6 +46,7 @@ class _NodeComponentFactory(Protocol):
         target_ip: str,
         site: str | None = None,
         region: str | None = None,
+        availability_zone: str | None = None,
     ) -> TelemetryComponent: ...
 
 
@@ -60,9 +61,9 @@ def _per_node_provider(
     node_ids: Iterable[int] | None = None,
 ) -> ProviderResult:
     """
-    Build one component per node-instance (per region when assigned).
-    Shared logic for any TelemetryComponent that maps 1-to-1 with a
-    management IP and inherits site/region tags.
+    Build one component per node-instance. Shared logic for any
+    TelemetryComponent that maps 1-to-1 with a management IP and inherits
+    site, region and availability zone tags.
 
     `node_ids=None` means every node (used for global views such as
     Grafana dashboards); otherwise only the given nodes are loaded, and
@@ -86,15 +87,6 @@ def _per_node_provider(
             else {}
         )
 
-        unique_sites = list({ln.site for ln in ln_map.values() if ln.site})
-        site_region_map: dict[str, list[str]] = {}
-        if unique_sites:
-            assignments = session.exec(
-                select(SiteRegionAssignment).where(SiteRegionAssignment.site_name.in_(unique_sites))
-            ).all()
-            for a in assignments:
-                site_region_map.setdefault(a.site_name, []).append(a.region_name)
-
         found_ids = [n.id for n in nodes]
         conns = (
             session.exec(select(ManagementConnection).where(ManagementConnection.node_id.in_(found_ids))).all()
@@ -112,6 +104,7 @@ def _per_node_provider(
         # sessions (e.g. credential lookups).
         session.close()
 
+    placements = Placements(db_manager).of(ln.site for ln in ln_map.values() if ln.site)
     result = ProviderResult()
     if requested is not None:
         for missing in sorted(requested - set(found_ids)):
@@ -127,24 +120,22 @@ def _per_node_provider(
             result.skipped.append(SkippedNode(n.id, NO_MANAGEMENT_IP))
             continue
 
-        regions = site_region_map.get(ln.site, [None]) if ln.site else [None]
+        placement = placements.get(ln.site, NOWHERE)
         try:
-            node_components = [
-                component_cls(
-                    node_id=n.id,
-                    hostname=ln.hostname,
-                    target_ip=ip,
-                    site=ln.site,
-                    region=region,
-                )
-                for region in regions
-            ]
+            component = component_cls(
+                node_id=n.id,
+                hostname=ln.hostname,
+                target_ip=ip,
+                site=ln.site,
+                region=placement.region,
+                availability_zone=placement.availability_zone,
+            )
         except Exception as e:
             # One broken node (e.g. an undecryptable credential) must not
             # take down rendering for every other node.
             result.skipped.append(SkippedNode(n.id, COMPONENT_ERROR, _error_detail(e)))
             continue
-        result.components.extend(node_components)
+        result.components.append(component)
 
     return result
 
@@ -154,7 +145,7 @@ def icmp_ping_provider(db_manager, node_ids: Iterable[int] | None = None) -> Pro
 
 
 def snmp_provider(db_manager, node_ids: Iterable[int] | None = None, credential_manager=None) -> ProviderResult:
-    def _factory(*, node_id, hostname, target_ip, site=None, region=None) -> TelemetryComponent:
+    def _factory(*, node_id, hostname, target_ip, site=None, region=None, availability_zone=None) -> TelemetryComponent:
         community = "public"
         if credential_manager is not None:
             node_community = credential_manager.get_node_community(node_id)
@@ -168,6 +159,7 @@ def snmp_provider(db_manager, node_ids: Iterable[int] | None = None, credential_
             target_ip=target_ip,
             site=site,
             region=region,
+            availability_zone=availability_zone,
             community=community,
         )
 

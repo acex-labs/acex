@@ -32,6 +32,7 @@ class GrafanaAgent:
         self.base = f"{client.api_url}/observability/grafana"
         self._last_digest: str | None = None
         self._last_apply_succeeded = False
+        self._synced_uids: set[str] = set()
 
     def run(self):
         logger.info(
@@ -62,7 +63,8 @@ class GrafanaAgent:
             return
 
         digest = self._digest(desired)
-        if digest == self._last_digest and self._last_apply_succeeded:
+        unchanged = digest == self._last_digest and self._last_apply_succeeded
+        if unchanged and self._grafana_holds(desired):
             logger.debug(f"Desired state unchanged (digest={digest[:8]}), skipping reconcile")
             return
 
@@ -70,6 +72,8 @@ class GrafanaAgent:
             logger.info(f"Initial reconcile (digest={digest[:8]})")
         elif digest != self._last_digest:
             logger.info(f"Desired state changed ({self._last_digest[:8]} -> {digest[:8]}), reconciling")
+        elif unchanged:
+            logger.info("Grafana no longer holds what was synced, reconciling")
         else:
             logger.info("Retrying reconcile after previous failure")
 
@@ -110,6 +114,13 @@ class GrafanaAgent:
 
     # --- Apply ---
 
+    def _grafana_holds(self, desired: dict) -> bool:
+        """A Grafana without a persistent database starts over empty on every restart."""
+        if not all(self.grafana.datasource_exists(body["uid"]) for body in desired["datasources"]):
+            return False
+        present = {entry.get("uid") for entry in self.grafana.list_dashboards_in_folder(self.folder_uid)}
+        return self._synced_uids <= present
+
     def _apply(self, desired: dict) -> bool:
         ok = True
 
@@ -149,6 +160,8 @@ class GrafanaAgent:
             except requests.HTTPError as e:
                 ok = False
                 logger.error(f"Failed to upsert dashboard {uid}: {e.response.status_code} {e.response.text}")
+
+        self._synced_uids = applied_uids
 
         if self.prune_dashboards:
             desired_uids = {d["uid"] for d in desired["dashboards"]}

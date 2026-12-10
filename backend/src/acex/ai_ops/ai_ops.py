@@ -9,6 +9,7 @@ AIOpsManager   tasks, prompts, MCP session
 import logging
 from contextlib import AsyncExitStack
 
+from acex.audit.requests import SESSION_HEADER
 from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
 
@@ -88,6 +89,7 @@ class AIOpsManager:
         extra_system_prompts: list[str] | None = None,
         model: str | None = None,
         access_token: str | None = None,
+        session_id: str | None = None,
     ):
         """Stream a chat answer, with tool calling and conversation history.
 
@@ -99,6 +101,8 @@ class AIOpsManager:
             model: Explicit model ("provider/model" or "model"); runs without failover.
             access_token: The requesting user's bearer token, forwarded to the MCP
                 tool server so lookups are authorized as that user.
+            session_id: The requesting user's session, forwarded with the token so
+                the audit log counts the lookups to it.
         """
         conversation: list[ConversationItem] = [
             *self.system_messages,
@@ -111,7 +115,9 @@ class AIOpsManager:
             ),
             Message("user", prompt),
         ]
-        async for chunk in self._run("chat", model, conversation, CHAT_LOCAL_TOOLS, access_token, CHAT_MAX_TOKENS):
+        async for chunk in self._run(
+            "chat", model, conversation, CHAT_LOCAL_TOOLS, access_token, CHAT_MAX_TOKENS, session_id
+        ):
             yield chunk
 
     async def analyze_config_diff(
@@ -121,6 +127,7 @@ class AIOpsManager:
         context: str = "",
         model: str | None = None,
         access_token: str | None = None,
+        session_id: str | None = None,
     ):
         """Stream a focused config-diff analysis.
 
@@ -135,6 +142,7 @@ class AIOpsManager:
             context: Optional freeform context (hostname, snapshot timestamps, ...).
             model:   Explicit model ("provider/model" or "model"); runs without failover.
             access_token: The requesting user's bearer token, forwarded to MCP.
+            session_id: The requesting user's session, forwarded to MCP.
         """
         template = CONFIG_ANALYSIS_TASK_PROMPTS.get(task)
         if template is None:
@@ -145,7 +153,7 @@ class AIOpsManager:
         ]
         logger.info(f"[AI] analyze_config_diff: task={task} diff_len={len(diff)}")
         async for chunk in self._run(
-            "analysis", model, conversation, ANALYSIS_LOCAL_TOOLS, access_token, ANALYSIS_MAX_TOKENS
+            "analysis", model, conversation, ANALYSIS_LOCAL_TOOLS, access_token, ANALYSIS_MAX_TOKENS, session_id
         ):
             yield chunk
 
@@ -157,9 +165,10 @@ class AIOpsManager:
         local_tools: tuple[str, ...],
         access_token: str | None,
         max_tokens: int | None,
+        session_id: str | None,
     ):
         async with AsyncExitStack() as stack:
-            mcp, mcp_tools = await self._open_mcp(stack, access_token)
+            mcp, mcp_tools = await self._open_mcp(stack, access_token, session_id)
             loop = ToolLoop(
                 self.router.session(task, model),
                 self.catalog,
@@ -173,7 +182,7 @@ class AIOpsManager:
     # MCP
     # ------------------------------------------------------------------
 
-    def _mcp_client(self, access_token: str | None) -> Client | None:
+    def _mcp_client(self, access_token: str | None, session_id: str | None = None) -> Client | None:
         """An MCP client that acts as the caller.
 
         Built per request on purpose: transport headers are fixed at
@@ -183,16 +192,18 @@ class AIOpsManager:
         """
         if self.settings.mcp_server_url is None:
             return None
-        headers = {"Authorization": f"Bearer {access_token}"} if access_token else None
-        return Client(StreamableHttpTransport(url=self.settings.mcp_server_url, headers=headers))
+        headers = {"Authorization": f"Bearer {access_token}"} if access_token else {}
+        if session_id:
+            headers[SESSION_HEADER] = session_id
+        return Client(StreamableHttpTransport(url=self.settings.mcp_server_url, headers=headers or None))
 
-    async def _open_mcp(self, stack: AsyncExitStack, access_token: str | None):
+    async def _open_mcp(self, stack: AsyncExitStack, access_token: str | None, session_id: str | None = None):
         """Enter an MCP session for this request: (client, tools).
 
         Both are empty when MCP is unconfigured or unreachable — the request
         then runs with the local tools rather than failing.
         """
-        mcp = self._mcp_client(access_token)
+        mcp = self._mcp_client(access_token, session_id)
         if mcp is None:
             return None, []
         try:

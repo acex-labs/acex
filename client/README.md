@@ -42,7 +42,7 @@ with Acex(base_url="...", auth=auth) as client:
 
 | Namespace | Resources / actions |
 |---|---|
-| `client.inventory` | `sites`, `regions`, `region_assignments`, `contacts`, `contact_assignments`, `assets`, `asset_clusters`, `collection_agents`, `credentials`, `logical_nodes`, `management_connections`, `node_instances`, `node_credentials(node_id)`, `site_credentials(site_name)` |
+| `client.inventory` | `sites`, `regions`, `availability_zones`, `contacts`, `contact_assignments`, `assets`, `asset_clusters`, `collection_agents`, `credentials`, `logical_nodes`, `management_connections`, `node_instances`, `node_credentials(node_id)`, `site_credentials(site_name)` |
 | `client.observability` | `agents` (with bound `outputs`, `rules`, `nodes`), `grafana` |
 | `client.operations` | `config_history.list_changes()`, `lldp` (`.upload()`, `.topology()`, `.by_site()`, `.get()`, `.reverse()`) |
 | `client.config_components` | `catalog()`, `generate()`, `reconcile()`, `drivers()`, `translate()` |

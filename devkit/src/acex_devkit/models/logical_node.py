@@ -25,18 +25,24 @@ class LogicalNodeUpdate(BaseModel):
 
 
 class LogicalNodeRowResponse(PersistedResponse, LogicalNodeBase, AuthoredResponse):
-    """The logical node itself, as create and edit return it, without the regions that a read looks up."""
+    """The logical node itself, as create and edit return it, without the region and zone that a read looks up."""
 
 
 class LogicalNodeListResponse(PersistedResponse, LogicalNodeBase, AuthoredResponse):
-    regions: list[str] = []
+    #: The region of the node's site, directly or through its availability zone.
+    region: str | None = None
+    availability_zone: str | None = None
 
 
 class LogicalNodeResponse(PersistedResponse, LogicalNodeBase, AuthoredResponse):
-    regions: list[str] = []
+    #: The region of the node's site, directly or through its availability zone.
+    region: str | None = None
+    availability_zone: str | None = None
 
 
 class LogicalNodeConfigResponse(PersistedResponse, LogicalNodeBase):
     configuration: ComposedConfiguration
     meta_data: dict[str, Any] = {}
-    regions: list[str] = []
+    #: The region of the node's site, directly or through its availability zone.
+    region: str | None = None
+    availability_zone: str | None = None

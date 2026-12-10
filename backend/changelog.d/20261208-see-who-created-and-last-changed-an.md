@@ -2,7 +2,7 @@
 kind: added
 title: See who created and last changed an object, and when
 ---
-Assets, asset clusters, sites, regions, contacts, logical nodes, credentials, collection agents, telemetry agents and
+Assets, asset clusters, sites, regions, availability zones, contacts, logical nodes, credentials, collection agents, telemetry agents and
 management connections now record who created them, who last changed them and when. Nodes record who, next to the
 times they already had. The API returns `created_by`, `updated_by`, `created_at` and `updated_at` with each of them.
 

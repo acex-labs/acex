@@ -1,19 +1,21 @@
 from acex.inventory.asset_cluster_manager import AssetClusterManager
 from acex.inventory.asset_service import AssetService
+from acex.inventory.availability_zone_service import AvailabilityZoneService
 from acex.inventory.collection_agent_manager import CollectionAgentManager
 from acex.inventory.contact_assignment_manager import ContactAssignmentManager
 from acex.inventory.contact_service import ContactService
 from acex.inventory.logical_node_service import LogicalNodeService
 from acex.inventory.node_service import NodeService
-from acex.inventory.region_assignment_manager import RegionAssignmentManager
 from acex.inventory.region_service import RegionService
 from acex.inventory.site_service import SiteService
-from acex.models import Asset, Contact, LogicalNode, Node, Region, Site
+from acex.models import Asset, AvailabilityZone, Contact, LogicalNode, Node, Region, Site
 from acex.observability import TelemetryRegistry
 from acex.observability.agents import TelemetryAgentManager
 from acex.observability.renderers import GrafanaRenderer
+from acex.placements import Placements
 from acex.plugins.adaptors import (
     AssetAdapter,
+    AvailabilityZoneAdapter,
     ContactAdapter,
     LogicalNodeAdapter,
     NodeAdapter,
@@ -30,7 +32,6 @@ class Inventory:
         hardware_models=None,
         assets_plugin=None,
         logical_nodes_plugin=None,
-        sites_plugin=None,
         contacts_plugin=None,
         config_compiler=None,
         integrations=None,
@@ -103,16 +104,13 @@ class Inventory:
         # Contact assignments (alltid databasbackad - limmet mellan contacts och sites)
         self.contact_assignment_manager = ContactAssignmentManager(db_connection, self)
 
-        # Sites
-        if sites_plugin:
-            site_adapter = SiteAdapter(sites_plugin)
-        else:
-            default_sites_plugin = DatabasePlugin(db_connection, Site)
-            site_adapter = SiteAdapter(default_sites_plugin)
-        self.sites = SiteService(site_adapter, inventory=self)
-
-        # Regions
-        default_regions_plugin = DatabasePlugin(db_connection, Region)
-        region_adapter = RegionAdapter(default_regions_plugin)
-        self.regions = RegionService(region_adapter, inventory=self)
-        self.region_assignment_manager = RegionAssignmentManager(db_connection, self)
+        # Sites, regions and availability zones, always in the database. Where each site is placed is asked of
+        # `placements`, so the rule that a zone's region is its sites' lives in one place.
+        self.placements = Placements(db_connection)
+        self.sites = SiteService(SiteAdapter(DatabasePlugin(db_connection, Site)), inventory=self)
+        self.regions = RegionService(
+            RegionAdapter(DatabasePlugin(db_connection, Region)), db_connection, inventory=self
+        )
+        self.availability_zones = AvailabilityZoneService(
+            AvailabilityZoneAdapter(DatabasePlugin(db_connection, AvailabilityZone)), db_connection, inventory=self
+        )

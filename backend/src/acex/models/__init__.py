@@ -17,7 +17,7 @@ from .logical_node import LogicalNode, LogicalNodeConfigResponse, LogicalNodeLis
 from .management_connections import ManagementConnection, ManagementConnectionBase, ManagementConnectionResponse
 from .node import Node, NodeAdminStatus, NodeInstance, NodeListResponse, NodeProvisionStatus
 from .pagination import PaginatedResponse
-from .regions import Region, RegionResponse, SiteRegionAssignment
+from .regions import AvailabilityZone, Region, RegionResponse
 from .sites import Site, SiteResponse
 
 system_models = [
@@ -29,7 +29,7 @@ system_models = [
     Contact,
     ContactAssignment,
     Region,
-    SiteRegionAssignment,
+    AvailabilityZone,
     TelemetryAgent,
     TelemetryAgentNodeLink,
     TelemetryAgentCapabilityLink,
@@ -87,7 +87,7 @@ __all__ = [
     "PaginatedResponse",
     "Region",
     "RegionResponse",
-    "SiteRegionAssignment",
+    "AvailabilityZone",
     "Site",
     "SiteResponse",
     "system_models",

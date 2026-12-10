@@ -356,11 +356,11 @@ The connection with `primary: true`. A node's connections are returned with the 
 
 ### Who created or last changed an object, and when?
 
-Assets, asset clusters, sites, regions, contacts, logical nodes, credentials, collection agents, telemetry agents and
-management connections have `created_by`, `updated_by`, `created_at` and `updated_at`. A node has `created_by` and
-`updated_by` beside the `created_at` and `updated_at` it had before. They are in every answer that shows the object:
-the one to `POST` and `PATCH`, the read of one, the lists, and the asset, logical node and management connections
-inside a node.
+Assets, asset clusters, sites, regions, availability zones, contacts, logical nodes, credentials, collection agents,
+telemetry agents and management connections have `created_by`, `updated_by`, `created_at` and `updated_at`. A node has
+`created_by` and `updated_by` beside the `created_at` and `updated_at` it had before. They are in every answer that shows
+the object: the one to `POST` and `PATCH`, the read of one, the lists, and the asset, logical node and management
+connections inside a node.
 
 - The name is the `preferred_username` of the token, or its `sub` when the token has none. A request without an identity
   (the API in dev mode, and the ZTP routes that devices call) is `anonymous`. An object that ACEX creates on its own,

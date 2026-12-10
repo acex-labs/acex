@@ -218,7 +218,12 @@ class Pattern:
         m = self.regex.fullmatch(text)
         if m is None:
             return None
-        return {name: self.fields[name].parse(raw) for name, raw in m.groupdict().items() if raw is not None}
+        try:
+            return {name: self.fields[name].parse(raw) for name, raw in m.groupdict().items() if raw is not None}
+        except ValueError:
+            # The text has the right shape but a token can't read it (a wildcard mask the model can't hold).
+            # Like any line no pattern fits, it ends up unmatched instead of failing the whole parse.
+            return None
 
 
 class Item:

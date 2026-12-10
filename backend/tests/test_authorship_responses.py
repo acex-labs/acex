@@ -10,6 +10,7 @@ import pytest
 from acex.models import Asset, AssetCluster, Contact, LogicalNode, Region, Site
 from acex.models.collection_agent import CollectionAgent
 from acex.models.credential import Credential
+from acex.models.regions import AvailabilityZone
 from acex.observability.agents.models import TelemetryAgent
 from authorship_support import running_app
 from sqlalchemy import text
@@ -31,6 +32,12 @@ CREDENTIAL = {"name": "lab", "credential_type": "userpass", "fields": {"username
 OBJECTS = {
     "site": (Site, f"{INVENTORY}/sites", {"name": "sto"}, {"city": "Solna"}),
     "region": (Region, f"{INVENTORY}/regions", {"name": "emea"}, {"description": "Europe"}),
+    "zone": (
+        AvailabilityZone,
+        f"{INVENTORY}/availability_zones",
+        {"name": "dc-1", "region": "emea"},
+        {"description": "Data centre 1"},
+    ),
     "contact": (Contact, f"{INVENTORY}/contacts", {"name": "ann"}, {"email": "ann@example.com"}),
     "asset": (Asset, f"{INVENTORY}/assets", ASSET, {"serial_number": "S2"}),
     "cluster": (AssetCluster, f"{INVENTORY}/asset_clusters", {"name": "stack"}, {"name": "stack-2"}),
@@ -71,6 +78,8 @@ def call(api, method, path, body, user):
 
 
 def create(api, path, body):
+    if path.endswith("/availability_zones"):  # a zone is in a region, which has to be there first
+        call(api, "post", f"{INVENTORY}/regions", {"name": body["region"]}, "alice")
     return call(api, "post", path, body, "alice")
 
 
