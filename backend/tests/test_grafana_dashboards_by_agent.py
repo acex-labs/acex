@@ -11,6 +11,7 @@ from acex.observability.agents.models import TelemetryAgent, TelemetryAgentCapab
 from acex.observability.capability import TelemetryCapability
 from acex.observability.registry import TelemetryRegistry
 from acex.observability.renderers.grafana.renderer import GrafanaRenderer
+from acex.settings.influxdb import InfluxDBSettings
 from fastapi import HTTPException
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine
@@ -35,7 +36,7 @@ def db():
 
 @pytest.fixture
 def renderer(db):
-    return GrafanaRenderer(TelemetryRegistry(db))
+    return GrafanaRenderer(TelemetryRegistry(db), InfluxDBSettings(url="http://influx:8181", database="acex"))
 
 
 def _add_node(db, hostname: str = "got-sw-1", ip: str = "192.0.2.1") -> int:

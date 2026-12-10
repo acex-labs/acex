@@ -180,6 +180,34 @@ class Panels:
             panel["fieldConfig"]["defaults"]["noValue"] = "0"  # nothing counted is none
         return panel
 
+    def trend(
+        self,
+        title: str,
+        query: str,
+        period: str,
+        unit: str = "short",
+        thresholds=None,
+        better: str = "up",
+        description=None,
+        signals=(),
+    ):
+        """A value now with its line over the period and how much it changed since the period's start, green when it
+        went the better way."""
+        if not self.collected.has(*signals):
+            return None
+        panel = stat_panel(0, title, [sql_target(query)], {}, unit=unit, thresholds=thresholds, description=description)
+        panel["options"].update(
+            {
+                "graphMode": "area",
+                "showPercentChange": True,
+                "percentChangeColorMode": "standard" if better == "up" else "inverted",
+            }
+        )
+        panel["timeFrom"] = period
+        # A bucket of a day over a week, of an hour over a day: compliance is written every hour.
+        panel["interval"] = "1d" if period.endswith("d") and period != "1d" else "1h"
+        return panel
+
     def series(self, title: str, signal: Signal, by: list[str], description=None, thresholds=None):
         """A line per series of `by`; a state as a timeline of its states."""
         if not signal.present(self.collected):

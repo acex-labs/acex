@@ -2,6 +2,7 @@ from acex.observability.registry import TelemetryRegistry
 from acex.observability.renderers.grafana import datasources as ds_renderer
 from acex.observability.renderers.grafana.dashboards import DASHBOARDS, Collected
 from acex.observability.settings import InfluxDBSettings
+from acex_devkit.models.telemetry_agent import InfluxDBVersion
 from fastapi import HTTPException
 
 
@@ -20,9 +21,16 @@ class GrafanaRenderer:
         self.registry = registry
         self.influxdb_settings = influxdb_settings
 
+    def readable(self) -> bool:
+        """Whether there is an InfluxDB 3 for the dashboards to read: without one every panel would fail."""
+        output = self.influxdb_settings.primary_output if self.influxdb_settings else None
+        return output is not None and output.version == InfluxDBVersion.v3
+
     def list_dashboards(self) -> list[dict]:
-        """The dashboards worth having: those of which some metric is collected. A dashboard that is not listed is
-        not synced into Grafana, and is removed from it if it was."""
+        """The dashboards worth having: those of which something is collected, with an InfluxDB 3 to read it from.
+        A dashboard that is not listed is not synced into Grafana, and is removed from it if it was."""
+        if not self.readable():
+            return []
         collected = Collected(self.registry.collected())
         return [{"uid": d.uid, "title": d.title} for d in DASHBOARDS.values() if d.offered(collected)]
 
@@ -30,6 +38,11 @@ class GrafanaRenderer:
         dashboard = DASHBOARDS.get(uid)
         if dashboard is None:
             raise HTTPException(status_code=404, detail=f"Dashboard '{uid}' not found")
+        if not self.readable():
+            raise HTTPException(
+                status_code=404,
+                detail=f"Dashboard '{uid}' reads InfluxDB 3, and none is configured: set ACEX_INFLUXDB_URL.",
+            )
         rendered = dashboard.render(Collected(self.registry.collected()))
         if rendered is None:
             raise HTTPException(

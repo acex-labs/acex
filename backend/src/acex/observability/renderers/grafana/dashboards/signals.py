@@ -84,6 +84,23 @@ class Signals:
     COMPONENTS_NOT_OK = Signal(
         "health", "components_not_ok", needs=frozenset({"hardware.fan_status", "hardware.psu_status"})
     )
+    #: Interfaces whose traffic in or out is above 80 % of their speed.
+    INTERFACES_HOT = Signal(
+        "health", "interfaces_hot", needs=frozenset({"interface.in_octets", "interface.out_octets"})
+    )
+    #: Interfaces whose oper status changed since the agent's last summary.
+    INTERFACES_FLAPPING = Signal("health", "interfaces_flapping", needs=frozenset({"interface.oper_status"}))
+
+    # The inventory, written by ACEX every hour: each node it holds, and how long ago its configuration was last
+    # collected. Beside what telemetry writes, it shows what is not measured.
+    INVENTORY = Signal("inventory", "present")
+    CONFIGURATION_AGE = Signal("inventory", "configuration_age", unit="s")
+
+    # Exposure to CVEs, written by ACEX every hour: per node, the CVEs that affect it and are not resolved, by
+    # severity, and those nobody has looked at yet.
+    CVE_CRITICAL = Signal("cve", "critical")
+    CVE_HIGH = Signal("cve", "high")
+    CVE_UNTRIAGED = Signal("cve", "untriaged")
 
     # Compliance of each node, written by ACEX when it is measured and every hour: the same counts its compliance
     # pages sum, so that a percentage here is the percentage there.
@@ -179,6 +196,8 @@ class Sql:
     COMPLIANCE = "2 hours"
     #: A counter of bytes is shown in bits per second, as speeds are.
     BITS_PER_BYTE = 8
+    #: A configuration collected within a day is fresh.
+    FRESH = 86400
     TIME_RANGE = "$__timeFilter(time)"
     BUCKET = "$__dateBin(time) AS time"
 
@@ -258,6 +277,54 @@ class Sql:
         return (
             f'WITH b AS ({inner}) SELECT time, {self.leading(by)}{self.ratio(part, whole)} AS "{name}" FROM b'
             f"{self.grouped(by, 'time')} ORDER BY time"
+        )
+
+    def inventory(self, presence: Signal, by: list[str]) -> str:
+        """Each node of the inventory with whether telemetry reaches it now and how old its configuration is."""
+        inventory = self.latest(
+            {"present": Signals.INVENTORY, "configuration_age": Signals.CONFIGURATION_AGE},
+            ["node", *by],
+            self.COMPLIANCE,
+        )
+        seen = (
+            f'SELECT DISTINCT "node" AS "seen" FROM "{presence.measurement}" '
+            f"{self.where(self.within(self.NOW), self.present(presence))}"
+        )
+        return f'WITH i AS ({inventory}), s AS ({seen}) SELECT * FROM i LEFT JOIN s ON i."node" = s."seen"'
+
+    def coverage(self, presence: Signal, by: list[str], name: str) -> str:
+        """The share of the nodes of the inventory that telemetry reaches now."""
+        return (
+            f'WITH n AS ({self.inventory(presence, by)}) SELECT {self.leading(by)}count("seen") * 100.0 / count(*) '
+            f'AS "{name}" FROM n{self.grouped(by)}'
+        )
+
+    def fresh(self, by: list[str], name: str) -> str:
+        """The share of the nodes of the inventory whose configuration was collected within a day."""
+        inventory = self.latest(
+            {"present": Signals.INVENTORY, "age": Signals.CONFIGURATION_AGE}, ["node", *by], self.COMPLIANCE
+        )
+        share = f'sum(CASE WHEN "age" < {self.FRESH} THEN 1 ELSE 0 END) * 100.0 / count(*)'
+        return self.over_latest(inventory, f'{share} AS "{name}"', by)
+
+    def blind_spots(self, presence: Signal) -> str:
+        """The nodes of the inventory that no telemetry reaches now."""
+        return (
+            f'WITH n AS ({self.inventory(presence, ["site"])}) SELECT "node" AS "Node", "site" AS "Site", '
+            f'"configuration_age" AS "Configuration collected" FROM n WHERE "seen" IS NULL ORDER BY "node"'
+        )
+
+    def flagged_over_time(self, signals: list[Signal], name: str) -> str:
+        """Per bucket, the nodes with any of the flags raised: the nodes with a problem."""
+        values = ", ".join(f'last_value("{s.field}" ORDER BY time) AS "{s.field}"' for s in signals)
+        inner = (
+            f'SELECT {self.BUCKET}, "node", {values} FROM "{signals[0].measurement}" '
+            f'{self.where(self.TIME_RANGE, self.present(signals[0]))} GROUP BY 1, "node"'
+        )
+        raised = " OR ".join(f'"{s.field}" > 0' for s in signals)
+        return (
+            f'WITH b AS ({inner}) SELECT time, sum(CASE WHEN {raised} THEN 1 ELSE 0 END) AS "{name}" FROM b '
+            "GROUP BY time ORDER BY time"
         )
 
     def nodes_over_time(self, signal: Signal, by: list[str], condition: str, name: str) -> str:

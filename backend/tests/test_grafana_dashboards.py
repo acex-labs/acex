@@ -11,6 +11,7 @@ from acex.observability.components.icmp_ping import IcmpPingTelemetry
 from acex.observability.components.snmp import SnmpTelemetry
 from acex.observability.renderers.grafana.dashboards import CATALOG, DASHBOARDS, Collected
 from acex.observability.renderers.grafana.renderer import GrafanaRenderer
+from acex.settings.influxdb import InfluxDBSettings
 from acex_devkit.metrics import BindingCatalog, MetricSource, NodePlatform
 
 BINDINGS = BindingCatalog()
@@ -42,8 +43,11 @@ def target(node_id=1, hostname="sto-core-01", site="sto", **places) -> NodeTarge
     return NodeTarget(node_id=node_id, hostname=hostname, target_ip="192.0.2.1", site=site, **places)
 
 
-def renderer(*components) -> GrafanaRenderer:
-    return GrafanaRenderer(SimpleNamespace(collected=lambda: list(components)))
+INFLUXDB = InfluxDBSettings(url="http://influx:8181", database="acex", token="t")
+
+
+def renderer(*components, influxdb=INFLUXDB) -> GrafanaRenderer:
+    return GrafanaRenderer(SimpleNamespace(collected=lambda: list(components)), influxdb)
 
 
 def fleet() -> list:
@@ -267,3 +271,41 @@ def should_give_grafana_a_datasource_that_reads_influxdb_3_with_sql():
     assert datasource["secureJsonData"] == {"token": "t"}
     tls = make_datasource(InfluxDBOutput(url="https://influx:8181", database="acex"), 0)
     assert tls["jsonData"]["insecureGrpc"] is False
+
+
+def should_offer_no_dashboard_without_an_influxdb_3_to_read():
+    """Every panel would fail: no InfluxDB is the same as nothing collected, and so is one that is not version 3."""
+    assert renderer(*fleet(), influxdb=None).list_dashboards() == []
+    assert renderer(*fleet(), influxdb=InfluxDBSettings()).list_dashboards() == []
+    assert renderer(*fleet(), influxdb=InfluxDBSettings(url="http://influx:8086", version="v2")).list_dashboards() == []
+    with pytest.raises(Exception) as refused:
+        renderer(*fleet(), influxdb=None).get_dashboard("acex-global")
+    assert refused.value.status_code == 404 and "InfluxDB 3" in refused.value.detail
+
+
+def should_count_the_nodes_of_the_inventory_that_telemetry_reaches():
+    """Coverage: the share of the inventory that is measured, and the nodes that are not, by name."""
+    panels = by_title(render("acex-global", *fleet()))
+    measured = panels["Measured"]["targets"][0]["rawSql"]
+    assert 'FROM "inventory"' in measured and 'LEFT JOIN s ON i."node" = s."seen"' in measured
+    assert 'count("seen") * 100.0 / count(*)' in measured
+    blind = by_title(render("acex-site", *fleet()))["Not measured"]["targets"][0]["rawSql"]
+    assert blind.endswith('WHERE "seen" IS NULL ORDER BY "node"')
+
+
+def should_show_risk_and_where_things_are_heading_on_the_network_overview():
+    panels = by_title(render("acex-global", *fleet()))
+    assert 'FROM "cve"' in panels["Exposed to critical CVEs"]["targets"][0]["rawSql"]
+    trends = [p for p in panels.values() if p.get("timeFrom")]
+    assert {p["timeFrom"] for p in trends} == {"7d", "24h"}
+    assert all(p["options"]["showPercentChange"] for p in trends)
+    shadow = panels["Shadow changes per day (7 d)"]
+    assert shadow["options"]["percentChangeColorMode"] == "inverted" and shadow["interval"] == "1d"
+
+
+def should_flag_full_and_flapping_links_from_the_health_of_each_node():
+    panels = by_title(render("acex-global", *fleet()))
+    assert '"interfaces_hot"' in panels["Nodes with full links"]["targets"][0]["rawSql"]
+    assert '"interfaces_flapping"' in panels["Nodes with flapping links"]["targets"][0]["rawSql"]
+    only_ping = titles(render("acex-global", IcmpPingTelemetry(target(), PING)))
+    assert not only_ping & {"Nodes with full links", "Nodes with flapping links", "Nodes with a problem (24 h)"}
