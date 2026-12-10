@@ -1,8 +1,9 @@
 from enum import StrEnum
-from ipaddress import IPv4Network, IPv6Network
+from ipaddress import IPv4Address, IPv4Network, IPv6Network
 from typing import Annotated, ClassVar, Literal
 
 from pydantic import BaseModel
+from pydantic.dataclasses import dataclass
 
 from acex_devkit.models.attribute_value import AttributeValue
 from acex_devkit.models.container_entry import ContainerEntry
@@ -16,6 +17,22 @@ class AclProtoclOptions(StrEnum):
     OSPF = "ospf"
     IP = "ip"
     ANY = "any"
+
+
+@dataclass(frozen=True)
+class AddressWildcard:
+    address: IPv4Address
+    wildcard: IPv4Address
+
+    def __str__(self) -> str:
+        return f"{self.address} {self.wildcard}"
+
+
+def acl_address(address: str, wildcard: str) -> IPv4Network | AddressWildcard:
+    mask = int(IPv4Address(wildcard))
+    if mask & (mask + 1):  # a contiguous mask is 0..0 followed by 1..1, so mask + 1 clears all of its bits
+        return AddressWildcard(address=IPv4Address(address), wildcard=IPv4Address(wildcard))
+    return IPv4Network((int(IPv4Address(address)), 32 - mask.bit_length()), strict=False)
 
 
 class IpAclOptions(ContainerEntry, BaseModel):
@@ -35,49 +52,14 @@ class IpAclOptions(ContainerEntry, BaseModel):
 
 
 class Ipv4AclEntryAttributes(IpAclOptions):
-    """
-    Docstring for AclIpv4
-
-    * description: Description of the ACL entry. Remark in Cisco language.
-    * sequence_id: Sequence number of the ACL entry.
-    * log: Enable logging for matching packets.
-    * source_port: Source port or port range.
-    * destination_port: Destination port or port range.
-    * source_address: Source IPv4 address or prefix.
-    * destination_address: Destination IPv4 address or prefix.
-    * dscp: Value of diffserv codepoint.
-    * action: Action to be taken for matching packets. e.g., "permit" or "deny" in Cisco or ACCEPT, DROP in Juniper
-    * ipv4acl: Reference to the ACL this entry belongs to.
-
-    * protocol: tcp, udp, icmp, ospf, ip, any # The protocol carried in the IP packet, expressed
-      either as its IP protocol number, or by a defined identity.
-    """
-
     derived_fields: ClassVar[tuple[str, ...]] = ("ipv4_acl",)  # placement
-    source_address: AttributeValue[IPv4Network | Literal["any"]] | None = None  # Source IPv4 address prefix.
-    destination_address: AttributeValue[IPv4Network | Literal["any"]] | None = None  # Destination IPv4 address prefix.
+    # A prefix, or the address and wildcard mask of a pair that is no prefix (see AddressWildcard).
+    source_address: AttributeValue[IPv4Network | AddressWildcard | Literal["any"]] | None = None
+    destination_address: AttributeValue[IPv4Network | AddressWildcard | Literal["any"]] | None = None
     ipv4_acl: AttributeValue[str] | None = None  # Reference to the ACL Set this entry belongs to.
 
 
 class Ipv6AclEntryAttributes(IpAclOptions):
-    """
-    Docstring for AclIpv6
-
-    * description: Description of the ACL entry. Remark in Cisco language.
-    * sequence_id: Sequence number of the ACL entry.
-    * log: Enable logging for matching packets.
-    * source_port: Source port or port range.
-    * destination_port: Destination port or port range.
-    * source: Source IPv6 address or prefix.
-    * destination: Destination IPv6 address or prefix.
-    * dscp: Value of diffserv codepoint.
-    * action: Action to be taken for matching packets. e.g., "permit" or "deny" in Cisco or ACCEPT, DROP in Juniper
-    * ipv6acl: Reference to the ACL this entry belongs to.
-
-    * protocol: tcp, udp, icmp, ospf, ip, any # The protocol carried in the IP packet, expressed
-      either as its IP protocol number, or by a defined identity.
-    """
-
     source_address: AttributeValue[IPv6Network | Literal["any"]] | None = None  # Source IPv6 address prefix.
     destination_address: AttributeValue[IPv6Network | Literal["any"]] | None = None  # Destination IPv6 address prefix.
     ipv6_acl: AttributeValue[str] | None = None  # Reference to the ACL Set this entry belongs to.
