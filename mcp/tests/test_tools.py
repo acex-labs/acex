@@ -25,6 +25,9 @@ EXPECTED_TOOLS = {
     "traceroute",
     "get_interface_status",
     "get_action_run",
+    "list_metrics",
+    "query_metrics",
+    "get_oper_state",
 }
 
 

@@ -4,6 +4,7 @@ from acex_devkit.models.platform import OS, Vendor
 
 from acex_driver_cisco_iosxe_cli.actions import CiscoIOSXEActions
 from acex_driver_cisco_iosxe_cli.codec import CiscoIOSXECodec
+from acex_driver_cisco_iosxe_cli.naming import CiscoInterfaceNaming
 from acex_driver_cisco_iosxe_cli.state import CiscoIOSXEState
 from acex_driver_cisco_iosxe_cli.transport.transport import CiscoIOSXETransport
 
@@ -15,6 +16,7 @@ class CiscoIOSXECLIDriver(NetworkElementDriver):
     transport_class = CiscoIOSXETransport
     state_class = CiscoIOSXEState
     actions_class = CiscoIOSXEActions
+    port_naming_class = CiscoInterfaceNaming
 
     platforms = [Platform(vendor=Vendor.cisco, os=OS.cisco_iosxe)]
 

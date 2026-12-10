@@ -9,7 +9,7 @@ and any future global rendering share the same input source.
 from collections.abc import Iterable
 from typing import Any
 
-from acex.observability.components.base import TelemetryComponent
+from acex.observability.components.base import TelegrafProcessor, TelemetryComponent
 
 
 def _format_value(value: Any) -> str:
@@ -23,6 +23,11 @@ def _format_value(value: Any) -> str:
     if isinstance(value, list):
         return "[" + ", ".join(_format_value(v) for v in value) + "]"
     raise TypeError(f"Unsupported telegraf TOML value: {type(value).__name__}")
+
+
+def _format_key(key: str) -> str:
+    """A bare key when TOML takes it as one, else a quoted key (a state's value, `"2"`)."""
+    return key if key.replace("_", "").replace("-", "").isalnum() and not key.isdigit() else _format_value(key)
 
 
 def _render_kv_block(table: str, items: dict[str, Any], indent: str = "  ") -> list[str]:
@@ -85,6 +90,58 @@ def render_inputs(components: Iterable[TelemetryComponent]) -> str:
             )
         )
     return "\n".join(lines)
+
+
+class ProcessorBlocks:
+    """The processors of a set of components, each block once: blocks alike are joined, and the nodes they are
+    narrowed to are the nodes of all of them."""
+
+    def __init__(self, components: Iterable[TelemetryComponent]):
+        self.blocks: dict[tuple, TelegrafProcessor] = {}
+        for component in components:
+            for block in component.telegraf_processors():
+                known = self.blocks.get(block.key)
+                if known is None:
+                    self.blocks[block.key] = block
+                elif known.node_ids is not None:
+                    nodes = None if block.node_ids is None else known.node_ids | block.node_ids
+                    self.blocks[block.key] = TelegrafProcessor(block.plugin, block.config, nodes)
+
+    def render(self) -> str:
+        lines: list[str] = []
+        for block in self.blocks.values():
+            config = dict(block.config)
+            if block.node_ids is not None:
+                tagpass = dict(config.get("tagpass", {}))
+                tagpass["node_id"] = [str(node_id) for node_id in sorted(block.node_ids)]
+                config["tagpass"] = tagpass
+            lines += self.table(f"processors.{block.plugin}", config, array=True)
+            lines.append("")
+        return "\n".join(lines)
+
+    @classmethod
+    def table(cls, name: str, items: dict[str, Any], array: bool = False, depth: int = 0) -> list[str]:
+        """A TOML table: its plain keys first, then its tables, then its arrays of tables."""
+        indent = "  " * depth
+        lines = [f"{indent}[[{name}]]" if array else f"{indent}[{name}]"]
+        plain = {k: v for k, v in items.items() if not isinstance(v, dict) and not cls._is_tables(v)}
+        lines += [f"{indent}  {_format_key(k)} = {_format_value(v)}" for k, v in plain.items()]
+        for key, value in items.items():
+            if isinstance(value, dict):
+                lines += cls.table(f"{name}.{key}", value, depth=depth + 1)
+            elif cls._is_tables(value):
+                for item in value:
+                    lines += cls.table(f"{name}.{key}", item, array=True, depth=depth + 1)
+        return lines
+
+    @staticmethod
+    def _is_tables(value: Any) -> bool:
+        return isinstance(value, list) and bool(value) and all(isinstance(item, dict) for item in value)
+
+
+def render_processors(components: Iterable[TelemetryComponent]) -> str:
+    """Render the [[processors.X]] blocks the given components need, each once."""
+    return ProcessorBlocks(components).render()
 
 
 def render_snmp_trap_input(

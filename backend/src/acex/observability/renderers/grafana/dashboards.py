@@ -50,9 +50,11 @@ POLLED_THRESHOLDS = [
     {"color": "green", "value": 1},
 ]
 
-# `sysUpTime` is TimeTicks, hundredths of a second.
-TICKS_PER_SECOND = 100
-TICKS_PER_DAY = TICKS_PER_SECOND * 86400
+SECONDS_PER_DAY = 86400
+
+# The metrics the dashboards read, by measurement (the domain) and field (the rest of the metric's name).
+REACHABILITY = IcmpPingTelemetry.measurement
+SYSTEM = "system"
 
 
 def icmp_overview_dashboard(registry: TelemetryRegistry) -> dict | None:
@@ -61,7 +63,7 @@ def icmp_overview_dashboard(registry: TelemetryRegistry) -> dict | None:
     if not pings:
         return None
 
-    measurement = IcmpPingTelemetry.measurement
+    measurement = REACHABILITY
     tag_filter = '"node" =~ /^($node)$/ AND "site" =~ /^($site)$/'
 
     templating = [
@@ -81,47 +83,47 @@ def icmp_overview_dashboard(registry: TelemetryRegistry) -> dict | None:
 
     nodes_seen_query = (
         f'SELECT count("v") FROM ('
-        f'SELECT mean("percent_packet_loss") AS v FROM "{measurement}" '
+        f'SELECT mean("packet_loss") AS v FROM "{measurement}" '
         f'WHERE time > now() - 5m GROUP BY "node")'
     )
     nodes_up_query = (
         f'SELECT count("v") FROM ('
-        f'SELECT mean("percent_packet_loss") AS v FROM "{measurement}" '
+        f'SELECT mean("packet_loss") AS v FROM "{measurement}" '
         f'WHERE time > now() - 5m GROUP BY "node") '
         f'WHERE "v" < 100'
     )
-    avg_latency_query = f'SELECT mean("average_response_ms") FROM "{measurement}" WHERE $timeFilter AND {tag_filter}'
-    avg_loss_query = f'SELECT mean("percent_packet_loss") FROM "{measurement}" WHERE $timeFilter AND {tag_filter}'
+    avg_latency_query = f'SELECT mean("latency") FROM "{measurement}" WHERE $timeFilter AND {tag_filter}'
+    avg_loss_query = f'SELECT mean("packet_loss") FROM "{measurement}" WHERE $timeFilter AND {tag_filter}'
     latency_query = (
-        f'SELECT mean("average_response_ms") FROM "{measurement}" '
+        f'SELECT mean("latency") FROM "{measurement}" '
         f"WHERE $timeFilter AND {tag_filter} "
         f'GROUP BY time($__interval), "node" fill(null)'
     )
     jitter_query = (
-        f'SELECT mean("standard_deviation_ms") FROM "{measurement}" '
+        f'SELECT mean("jitter") FROM "{measurement}" '
         f"WHERE $timeFilter AND {tag_filter} "
         f'GROUP BY time($__interval), "node" fill(null)'
     )
     loss_query = (
-        f'SELECT mean("percent_packet_loss") FROM "{measurement}" '
+        f'SELECT mean("packet_loss") FROM "{measurement}" '
         f"WHERE $timeFilter AND {tag_filter} "
         f'GROUP BY time($__interval), "node" fill(null)'
     )
     latency_by_site_query = (
-        f'SELECT mean("average_response_ms") FROM "{measurement}" '
+        f'SELECT mean("latency") FROM "{measurement}" '
         f"WHERE $timeFilter AND {tag_filter} "
         f'GROUP BY time($__interval), "site" fill(null)'
     )
     loss_by_site_query = (
-        f'SELECT mean("percent_packet_loss") FROM "{measurement}" '
+        f'SELECT mean("packet_loss") FROM "{measurement}" '
         f"WHERE $timeFilter AND {tag_filter} "
         f'GROUP BY time($__interval), "site" fill(null)'
     )
     top_latency_query = (
-        f'SELECT mean("average_response_ms") FROM "{measurement}" WHERE $timeFilter AND {tag_filter} GROUP BY "node"'
+        f'SELECT mean("latency") FROM "{measurement}" WHERE $timeFilter AND {tag_filter} GROUP BY "node"'
     )
     top_loss_query = (
-        f'SELECT mean("percent_packet_loss") FROM "{measurement}" WHERE $timeFilter AND {tag_filter} GROUP BY "node"'
+        f'SELECT mean("packet_loss") FROM "{measurement}" WHERE $timeFilter AND {tag_filter} GROUP BY "node"'
     )
 
     panels = [
@@ -243,11 +245,12 @@ def icmp_overview_dashboard(registry: TelemetryRegistry) -> dict | None:
 
 def snmp_overview_dashboard(registry: TelemetryRegistry) -> dict | None:
     """SNMP overview with site/node filters: which nodes answer, how long they were up, when they were not polled."""
-    nodes: list[SnmpTelemetry] = registry.by_kind(SnmpTelemetry.kind)
+    polled: list[SnmpTelemetry] = [c for c in registry.by_kind(SnmpTelemetry.kind) if c.measurement == SYSTEM]
+    nodes = {c.target_node() for c in polled}
     if not nodes:
         return None
 
-    measurement = SnmpTelemetry.measurement
+    measurement = SYSTEM
     tag_filter = '"node" =~ /^($node)$/ AND "site" =~ /^($site)$/'
 
     templating = [
@@ -274,17 +277,15 @@ def snmp_overview_dashboard(registry: TelemetryRegistry) -> dict | None:
 
     # The newest uptime of each node in the range, in seconds; the extremes of those are the stats below.
     newest_uptime = (
-        f'SELECT last("uptime") / {TICKS_PER_SECOND} AS v FROM "{measurement}" '
-        f'WHERE $timeFilter AND {tag_filter} GROUP BY "node"'
+        f'SELECT last("uptime") AS v FROM "{measurement}" WHERE $timeFilter AND {tag_filter} GROUP BY "node"'
     )
     shortest_query = f'SELECT min("v") FROM ({newest_uptime})'
     longest_query = f'SELECT max("v") FROM ({newest_uptime})'
     uptime_by_node_query = (
-        f'SELECT last("uptime") / {TICKS_PER_SECOND} FROM "{measurement}" '
-        f'WHERE $timeFilter AND {tag_filter} GROUP BY "node"'
+        f'SELECT last("uptime") FROM "{measurement}" WHERE $timeFilter AND {tag_filter} GROUP BY "node"'
     )
     uptime_query = (
-        f'SELECT mean("uptime") / {TICKS_PER_DAY} FROM "{measurement}" '
+        f'SELECT mean("uptime") / {SECONDS_PER_DAY} FROM "{measurement}" '
         f'WHERE $timeFilter AND {tag_filter} GROUP BY time($__interval), "node" fill(null)'
     )
     polled_query = (

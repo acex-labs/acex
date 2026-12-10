@@ -33,6 +33,9 @@ what every other tool takes.
 | `diff_observed_configs` | What changed on a device between two snapshots |
 | `get_config_drift` | How a device differs from its intended configuration, compared per component |
 | `get_neighbors` | What is physically cabled to a device, per LLDP |
+| `get_oper_state` | What the drivers last read from devices: facts or LLDP neighbours, one snapshot per node |
+| `list_metrics` | Which metrics ACE-X collects as time series, and the labels each is filtered and grouped on |
+| `query_metrics` | A metric over a window: statistics per series, points when asked for, and a baseline to compare with |
 
 `get_desired_config` and `get_observed_config` take a `section` argument that
 keeps only matching configuration blocks, so a question about one interface does

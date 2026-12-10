@@ -16,6 +16,7 @@ from .lldp_neighbor import LldpNeighbor
 from .logical_node import LogicalNode, LogicalNodeConfigResponse, LogicalNodeListResponse, LogicalNodeResponse
 from .management_connections import ManagementConnection, ManagementConnectionBase, ManagementConnectionResponse
 from .node import Node, NodeAdminStatus, NodeInstance, NodeListResponse, NodeProvisionStatus
+from .oper_snapshot import OperSnapshotRow
 from .pagination import PaginatedResponse
 from .regions import AvailabilityZone, Region, RegionResponse
 from .sites import Site, SiteResponse
@@ -38,6 +39,7 @@ system_models = [
     CollectionAgentNodeLink,
     CollectionAgentMatchRule,
     LldpNeighbor,
+    OperSnapshotRow,
     Credential,
     CredentialField,
     NodeCredential,
@@ -72,6 +74,7 @@ __all__ = [
     "DeviceConfigResponse",
     "StoredDeviceConfig",
     "LldpNeighbor",
+    "OperSnapshotRow",
     "LogicalNode",
     "LogicalNodeConfigResponse",
     "LogicalNodeListResponse",

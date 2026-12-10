@@ -151,10 +151,10 @@ A dashboard is offered only when a telemetry agent is granted the capability it 
 
 | Dashboard | UID | Measurement | What it shows |
 |---|---|---|---|
-| ACEX — ICMP Ping Overview | `acex-icmp-overview` | `ping` | Latency, jitter and packet loss per node and site, the worst ten, and a reachability timeline |
-| ACEX — SNMP Overview | `acex-snmp-overview` | `snmp` | Nodes reporting, uptime per node and over time (a drop is a restart), and a timeline of when a node was not polled |
+| ACEX — ICMP Ping Overview | `acex-icmp-overview` | `reachability` | Latency, jitter and packet loss per node and site, the worst ten, and a reachability timeline |
+| ACEX — SNMP Overview | `acex-snmp-overview` | `system` | Nodes reporting, uptime per node and over time (a drop is a restart), and a timeline of when a node was not polled |
 
-The SNMP input writes the field `uptime` (`sysUpTime`, in hundredths of a second) and the tags `node`, `node_id`, `site`, `region` and `source` (the node's own `sysName`). An installation that polled SNMP before this dashboard existed has its samples in one measurement per node name; they stay where they are, and new samples go to `snmp`.
+Telemetry is written in the canonical schema of the [metrics API](../design/metrics-api.md): the measurement is the metric's domain and the field the rest of its name. Ping writes `latency`, `jitter` and `packet_loss` to `reachability`; SNMP writes `uptime` (`sysUpTime`, in seconds) to `system`. Every value has the tags `node`, `node_id`, `site`, `availability_zone` and `region` where the node has them, `source` (`icmp`, `snmp`) and `telemetry_agent`, the agent that collected it. What is read from which OID on which platform is declared in devkit's metric bindings. Samples written before as `ping` and `snmp` (and, before that, in one measurement per node name) stay where they are.
 
 ### Configuration
 

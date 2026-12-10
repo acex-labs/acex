@@ -32,6 +32,9 @@ acex status
 - `acex list` - List available automations
 - `acex status` - Check system status
 - `acex config` - Manage configuration
+- `acex metrics list` - List the metrics ACEX collects
+- `acex metrics query <metric> [label=value ...] -r 1h --by <label> [--instant] [--stats] [--rate|--increase] [--bits]` - Query a metric
+- `acex oper kinds` / `acex oper show <kind> [--node-id N] [--site S]` - Operational state the drivers last collected
 
 ## Documentation
 

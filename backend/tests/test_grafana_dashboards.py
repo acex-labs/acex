@@ -6,11 +6,13 @@ from types import SimpleNamespace
 
 import pytest
 from acex.observability.capability import TelemetryCapability
+from acex.observability.components.base import NodeTarget
 from acex.observability.components.icmp_ping import IcmpPingTelemetry
 from acex.observability.components.snmp import SnmpTelemetry
 from acex.observability.renderers.grafana.dashboards import DASHBOARD_CAPABILITIES, DASHBOARDS, snmp_overview_dashboard
 from acex.observability.renderers.grafana.renderer import GrafanaRenderer
 from acex.observability.renderers.telegraf import render_inputs
+from acex_devkit.metrics import BindingCatalog, MetricSource, NodePlatform
 from fastapi import HTTPException
 
 UID = "acex-snmp-overview"
@@ -24,8 +26,13 @@ def registry(*components, granted=(TelemetryCapability.snmp, TelemetryCapability
     )
 
 
+BINDINGS = BindingCatalog()
+UPTIME = {"system.uptime": BINDINGS.binding("system.uptime", MetricSource.snmp, NodePlatform())}
+
+
 def snmp_node(node_id=1, hostname="got-sw-1", site="got", region="EMEA"):
-    return SnmpTelemetry(node_id=node_id, hostname=hostname, target_ip="192.0.2.1", site=site, region=region)
+    target = NodeTarget(node_id=node_id, hostname=hostname, target_ip="192.0.2.1", site=site, region=region)
+    return SnmpTelemetry(target, "system", UPTIME)
 
 
 def queries(dashboard) -> list[str]:
@@ -36,7 +43,7 @@ def queries(dashboard) -> list[str]:
 
 def should_have_no_dashboard_without_snmp_nodes():
     assert snmp_overview_dashboard(registry()) is None
-    ping_only = registry(IcmpPingTelemetry(node_id=1, hostname="r1", target_ip="192.0.2.9"))
+    ping_only = registry(IcmpPingTelemetry(NodeTarget(node_id=1, hostname="r1", target_ip="192.0.2.9"), {}))
     assert snmp_overview_dashboard(ping_only) is None
 
 
@@ -69,7 +76,7 @@ def should_offer_only_the_dashboards_of_a_kind_some_agent_measures():
 def should_refuse_a_dashboard_no_agent_measures_even_with_nodes_to_measure():
     nodes = registry(
         snmp_node(),
-        IcmpPingTelemetry(node_id=2, hostname="r1", target_ip="192.0.2.9"),
+        IcmpPingTelemetry(NodeTarget(node_id=2, hostname="r1", target_ip="192.0.2.9"), {}),
         granted={TelemetryCapability.snmp},
     )
     renderer = GrafanaRenderer(nodes)
@@ -94,19 +101,19 @@ def should_always_offer_a_dashboard_that_names_no_capability(monkeypatch):
 def should_query_only_the_measurement_the_snmp_input_writes():
     dashboard = snmp_overview_dashboard(registry(snmp_node(), snmp_node(2, "sto-sw-1", "sto")))
     measurements = {m for q in queries(dashboard) for m in re.findall(r'FROM "([^"]+)"', q)}
-    assert measurements == {SnmpTelemetry.measurement}
+    assert measurements == {"system"}
     assert not any("ping" in q for q in queries(dashboard))
 
 
 def should_write_the_measurement_the_dashboard_reads_with_the_node_as_a_tag():
     node = snmp_node()
     config = node.telegraf_input()["config"]
-    assert config["name"] == SnmpTelemetry.measurement == "snmp"
-    assert node.hostname not in config["name"]
-    assert node.telegraf_input()["tags"]["node"] == node.hostname
+    assert config["name"] == node.measurement == "system"
+    assert node.target.hostname not in config["name"]
+    assert node.telegraf_input()["tags"]["node"] == node.target.hostname
     assert node.telegraf_input()["tags"]["site"] == "got"
     rendered = render_inputs([node])
-    assert 'name = "snmp"' in rendered
+    assert 'name = "system"' in rendered
     assert 'name = "got-sw-1"' not in rendered
 
 
@@ -121,14 +128,15 @@ def should_filter_on_the_tags_the_input_writes():
     assert all('"site" =~ /^($site)$/' in q for q in filtered)
 
 
-def should_read_uptime_as_hundredths_of_a_second():
+def should_read_uptime_in_seconds_as_the_input_converts_it():
+    assert 'conversion = "float(2)"' in render_inputs([snmp_node()])  # TimeTicks are hundredths of a second
     dashboard = snmp_overview_dashboard(registry(snmp_node()))
     by_title = {p["title"]: p for p in dashboard["panels"]}
     in_seconds = by_title["Uptime by node"]["targets"][0]["query"]
-    assert 'last("uptime") / 100' in in_seconds
+    assert 'last("uptime") FROM' in in_seconds
     assert by_title["Uptime by node"]["fieldConfig"]["defaults"]["unit"] == "dtdurations"
     in_days = by_title["Uptime over time (days)"]["targets"][0]["query"]
-    assert '"uptime") / 8640000' in in_days
+    assert '"uptime") / 86400 ' in in_days
     assert by_title["Uptime over time (days)"]["fieldConfig"]["defaults"]["custom"]["spanNulls"] is True
 
 
@@ -169,7 +177,9 @@ def should_show_a_bar_for_every_node_in_the_ranked_panels():
     from acex.observability.renderers.grafana.dashboards import icmp_overview_dashboard
 
     snmp = snmp_overview_dashboard(registry(snmp_node()))
-    icmp = icmp_overview_dashboard(registry(IcmpPingTelemetry(node_id=1, hostname="r1", target_ip="192.0.2.9")))
+    icmp = icmp_overview_dashboard(
+        registry(IcmpPingTelemetry(NodeTarget(node_id=1, hostname="r1", target_ip="192.0.2.9"), {}))
+    )
     ranked = [p for d in (snmp, icmp) for p in d["panels"] if p["type"] == "bargauge"]
     assert len(ranked) == 3
     assert all(p["options"]["reduceOptions"]["values"] is True for p in ranked)
