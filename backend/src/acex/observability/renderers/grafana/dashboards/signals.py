@@ -31,9 +31,9 @@ class Signal:
         definition = CATALOG.get(name)
         measurement, short = name.split(".", 1)
         labels = ((INTERFACE_NAME,) if definition.interface else ()) + tuple(definition.labels)
-        return cls(
-            measurement, short, definition.kind, definition.unit, labels, dict(definition.states), frozenset({name})
-        )
+        # A node's health is written wherever the agent collects what it sums up.
+        needs = frozenset(CATALOG.sources_of(definition))
+        return cls(measurement, short, definition.kind, definition.unit, labels, dict(definition.states), needs)
 
     def present(self, collected: "Collected") -> bool:
         return not self.needs or bool(self.needs & collected.metrics)
@@ -72,24 +72,14 @@ class Signals:
     OPER_STATUS = Signal.metric("interface.oper_status")
     ADMIN_STATUS = Signal.metric("interface.admin_status")
 
-    # A node's health, summed up by the telemetry agent that collects it: the number of its interfaces or components
-    # in a bad state now. The levels above a node read these, never the interfaces themselves.
-    INTERFACES_DOWN = Signal("health", "interfaces_down", needs=frozenset({"interface.oper_status"}))
-    INTERFACES_DISCARDING = Signal(
-        "health", "interfaces_discarding", needs=frozenset({"interface.in_discards", "interface.out_discards"})
-    )
-    INTERFACES_ERRORING = Signal(
-        "health", "interfaces_erroring", needs=frozenset({"interface.in_errors", "interface.out_errors"})
-    )
-    COMPONENTS_NOT_OK = Signal(
-        "health", "components_not_ok", needs=frozenset({"hardware.fan_status", "hardware.psu_status"})
-    )
-    #: Interfaces whose traffic in or out is above 80 % of their speed.
-    INTERFACES_HOT = Signal(
-        "health", "interfaces_hot", needs=frozenset({"interface.in_octets", "interface.out_octets"})
-    )
-    #: Interfaces whose oper status changed since the agent's last summary.
-    INTERFACES_FLAPPING = Signal("health", "interfaces_flapping", needs=frozenset({"interface.oper_status"}))
+    # A node's health, summed up by the telemetry agent that collects it (`health.*` of the catalog): the number of
+    # its interfaces or components in a bad state now. The levels above a node read these, never the interfaces.
+    INTERFACES_DOWN = Signal.metric("health.interfaces_down")
+    INTERFACES_DISCARDING = Signal.metric("health.interfaces_discarding")
+    INTERFACES_ERRORING = Signal.metric("health.interfaces_erroring")
+    INTERFACES_HOT = Signal.metric("health.interfaces_hot")
+    INTERFACES_FLAPPING = Signal.metric("health.interfaces_flapping")
+    COMPONENTS_NOT_OK = Signal.metric("health.components_not_ok")
 
     # The inventory, written by ACEX every hour: each node it holds, and how long ago its configuration was last
     # collected. Beside what telemetry writes, it shows what is not measured.

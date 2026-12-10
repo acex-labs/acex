@@ -25,7 +25,7 @@ def problems(**query) -> list[str]:
 def test_every_domain_of_the_first_version_is_there():
     domains = {d.name.split(".")[0] for d in CATALOG}
 
-    assert domains == {"reachability", "system", "hardware", "interface"}
+    assert domains == {"reachability", "system", "hardware", "interface", "health"}
     assert CATALOG.get("reachability.latency").unit == "ms"
     assert CATALOG.get("nothing.like.this") is None
 
@@ -206,3 +206,21 @@ def test_top_n_is_an_instant_query():
 def test_a_batch_has_at_least_one_query():
     with pytest.raises(ValidationError):
         MetricsQueryRequest(queries=[])
+
+
+def test_a_nodes_health_is_summed_up_from_what_is_read_and_is_there_where_any_of_it_is():
+    """Above a node, places count their nodes by these flags; a flag is written wherever one of its sources is."""
+    down = CATALOG.get("health.interfaces_down")
+    assert not down.bound and CATALOG.sources_of(down) == ["interface.oper_status", "interface.admin_status"]
+    assert CATALOG.is_collected(down, {"interface.oper_status"})
+    assert not CATALOG.is_collected(down, {"reachability.latency"})
+    utilization = CATALOG.get("interface.in_utilization")
+    assert not CATALOG.is_collected(utilization, {"interface.in_octets"})  # a derived metric needs all it comes from
+    assert CATALOG.is_collected(utilization, {"interface.in_octets", "interface.speed"})
+    assert CATALOG.is_collected(CATALOG.get("system.uptime"), {"system.uptime"})
+
+
+def test_a_summary_comes_from_metrics_read_from_devices():
+    bad = MetricDefinition(name="health.x", kind=MetricKind.gauge, description="x", summary_of=["no.such"])
+    with pytest.raises(ValueError, match="no metric read from devices"):
+        MetricCatalog([*CATALOG, bad])

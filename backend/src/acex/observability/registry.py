@@ -119,6 +119,10 @@ class TelemetryRegistry:
         granted = self.granted_capabilities()
         return [c for c in self.build() if c.capability is None or c.capability in granted]
 
+    def collected_metrics(self) -> set[str]:
+        """The metrics of the catalog that some telemetry agent collects now, for some node."""
+        return {metric for component in self.collected() for metric in component.metrics()}
+
     def granted_capabilities(self) -> set[TelemetryCapability]:
         """The capabilities that at least one telemetry agent is granted: what is being measured, or can be. A kind
         of telemetry no agent measures has no data to show, however many nodes could be measured."""

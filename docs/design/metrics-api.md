@@ -74,8 +74,11 @@ A derived metric is computed by the server from others; clients cannot send expr
 | | `speed` | Mbit/s | gauge | |
 | | `oper_status`, `admin_status` | | state | |
 | | `in_utilization`, `out_utilization` | percent | derived: `rate(octets) × 8 / speed` | |
+| health | `unreachable` | | gauge, 0 or 1 | |
+| | `interfaces_down`, `interfaces_discarding`, `interfaces_erroring`, `interfaces_hot`, `interfaces_flapping` | interfaces | gauge | |
+| | `components_not_ok` | components | gauge | |
 
-32 metrics. CPUs and memory pools are listed one by one; a query without `group_by` folds them to the node's mean.
+39 metrics. CPUs and memory pools are listed one by one; a query without `group_by` folds them to the node's mean.
 
 States:
 
@@ -84,6 +87,12 @@ States:
 - `fan_status`, `psu_status`: ordered by severity, so `max` over several components is the worst of them:
   `0 not_present, 1 ok, 2 unknown, 3 warning, 4 critical, 5 failed`. Each vendor's values are mapped to these in the
   binding (Cisco `normal` → `ok`, `shutdown` → `failed`; Juniper `running` → `ok`, `down` → `failed`).
+
+A node's health (`health.*`) is summed up by the telemetry agent that collects the node, from the metrics it reads
+(`summary_of` in the definition): the number of its interfaces or components in a bad state now, and whether it answered
+no ping. Nothing binds these. Above a node, a place counts its nodes by them, `sum` over the nodes of a site is the
+nodes down or the interfaces discarding, so that neither a dashboard nor a client reads every interface of the network
+to know where something is wrong.
 
 Later, each a feature of its own: temperature, optics (rx/tx power, laser bias, transceiver temperature), routing (BGP and OSPF
 neighbours, prefixes), QoS per queue, and table sizes (MAC, ARP, routes, TCAM), which exist as values of the moment
@@ -179,6 +188,13 @@ Under the observability router, next to Grafana:
 | `GET /observability/metrics/labels/{label}/values?metric=&...` | values to filter on; the last 24 hours by default |
 | `POST /observability/metrics/query` | a batch of queries, answered in the same order |
 
+The catalog says of each metric whether it is `collected` now: some telemetry agent collects it for some node (for a
+summed up or derived metric, what it comes from). A client shows nothing of a metric that is not.
+
+Without an InfluxDB 3 the query endpoints answer 503 with `{"code": "not_configured"}`, and when the store does not
+answer, 502 with `{"code": "unavailable"}`; in a batch each failed query has `error_code`: `invalid`, `unavailable` or
+`failed`. A client shows no metrics at all for the first, what it last had for the second.
+
 Permission: `observability.metrics.read`. A device scope on it (`@region:north`) becomes a filter on `node_id` in
 every query.
 
@@ -246,6 +262,7 @@ class MetricResult(BaseModel):
     series: list[Series] = []
     truncated: bool = False
     error: str | None = None           # one query failing does not fail the batch
+    error_code: str | None = None      # invalid, unavailable or failed
 ```
 
 ### In the backend

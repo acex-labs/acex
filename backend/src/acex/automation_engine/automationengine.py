@@ -146,7 +146,9 @@ class AutomationEngine:
         self.lldp_neighbor_manager = LldpNeighborManager(self.db)
 
         # Metrics, read from the store the telemetry writes to, and the operational state drivers collect.
-        self.metrics = MetricsService(self.influxdb_settings, self.inventory.node_instances)
+        self.metrics = MetricsService(
+            self.influxdb_settings, self.inventory.node_instances, registry=self.inventory.telemetry_registry
+        )
         self.oper = OperState(self.db, self.inventory.node_instances, self.lldp_neighbor_manager)
 
         # Topology over layers of links; LLDP/CDP is the only layer so far.

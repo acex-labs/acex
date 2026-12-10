@@ -185,11 +185,11 @@ class BindingCatalog:
         return max(rules, key=lambda rule: rule.match.rank, default=None)
 
     def coverage(self) -> dict[str, dict[Vendor, list[MetricSource]]]:
-        """Per metric that is read rather than derived, and per vendor: the sources with a rule that can hold for it.
+        """Per metric that is read from devices, and per vendor: the sources with a rule that can hold for it.
         A rule for a model or OS counts for its vendor."""
         report: dict[str, dict[Vendor, list[MetricSource]]] = {}
         for definition in self.metrics:
-            if definition.derivation is not None:
+            if not definition.bound:
                 continue
             found = self._by_metric.get(definition.name) or MetricBindings()
             report[definition.name] = {
@@ -215,6 +215,8 @@ class BindingCatalog:
             return [f"{name} is not a metric of the catalog"]
         if definition.derivation is not None:
             return [f"{name} is derived by the server, so nothing collects it"]
+        if definition.summary_of:
+            return [f"{name} is summed up by the telemetry agents, so nothing binds it"]
         problems: list[str] = []
         for source in MetricSource:
             rules = found.of(source)

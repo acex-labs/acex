@@ -51,7 +51,13 @@ def test_the_coverage_table_has_a_row_per_metric_and_a_column_per_vendor():
 
     assert header.split() == ["metric", *Vendor]
     assert rows[0].split()[0] == "reachability.latency"
-    assert len(rows) == len([d for d in BINDINGS.metrics if d.derivation is None])
+    assert len(rows) == len([d for d in BINDINGS.metrics if d.bound])
+    assert not any(row.startswith("health.") for row in rows)  # summed up by the agents, bound by nobody
+
+
+def test_a_summed_up_metric_cannot_be_bound():
+    with pytest.raises(ValueError, match="summed up by the telemetry agents"):
+        BindingCatalog({"health.unreachable": MetricBindings(icmp=[IcmpBinding(field="x")])})
 
 
 def test_a_file_binds_the_metrics_of_its_own_domain(tmp_path):
