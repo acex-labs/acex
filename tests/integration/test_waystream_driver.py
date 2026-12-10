@@ -19,6 +19,7 @@ from acex.configuration.configuration import Configuration
 from acex_devkit.configdiffer import ConfigDiffer
 from acex_devkit.exceptions import AuthenticationFailed, DriverException
 from acex_devkit.exceptions import ConnectionError as DeviceConnectionError
+from acex_devkit.models.acl_model import AddressWildcard
 from acex_devkit.models.asset import Asset
 from acex_devkit.models.credential import CredentialSecret
 from acex_devkit.models.platform import OS, Vendor
@@ -648,6 +649,13 @@ def test_an_access_list_entry_is_replaced_in_place_and_the_extra_ones_are_pruned
     assert " no seq 10" not in written
     assert written[written.index(" no seq 20") - 1] == "access-list mgmt"
     assert "no access-list mgmt" not in written
+
+
+def test_an_access_list_entry_the_switch_cannot_write_stops_the_write():
+    entry = {**SSH_ENTRY, "source_address": AddressWildcard(address="10.0.1.1", wildcard="0.0.255.0")}
+
+    with pytest.raises(DriverException, match="10.0.1.1 0.0.255.0"):
+        patch(*access_list(entry), prune=True, observed=FEATURES)
 
 
 def test_an_access_list_nobody_declares_is_left_alone():

@@ -19,6 +19,7 @@ class UnmatchedLine(BaseModel):
 
     line: str  # as written on the device, indentation included
     parents: list[str] = []  # header lines of the blocks it sits in, outermost first
+    reason: str | None = None
 
 
 class RenderMetadata(BaseModel):

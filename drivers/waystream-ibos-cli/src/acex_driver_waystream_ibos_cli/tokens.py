@@ -4,6 +4,8 @@ import ipaddress
 from typing import Any
 
 from acex_devkit.drivers.mapper.tokens import Token
+from acex_devkit.exceptions import RenderingError
+from acex_devkit.models.acl_model import AddressWildcard
 
 
 class Text(Token):
@@ -39,6 +41,9 @@ class AclAddress(Token):
     def render(self, value: Any) -> str | None:
         if value == "any":
             return "any"
+        if isinstance(value, AddressWildcard):
+            # Dropping the entry would change what the list lets through, so nothing is written for it.
+            raise RenderingError(f"iBOS writes an ACL address as a prefix, and '{value}' is not one")
         network = ipaddress.IPv4Network(value)
         return f"host {network.network_address}" if network.prefixlen == 32 else str(network)
 

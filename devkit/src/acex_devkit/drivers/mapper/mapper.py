@@ -7,7 +7,7 @@ from pydantic import BaseModel
 
 from acex_devkit.configdiffer import Diff
 from acex_devkit.drivers.mapper.patch import Patch
-from acex_devkit.drivers.mapper.syntax import Block, Capture, Item, Mount, Section, Tree
+from acex_devkit.drivers.mapper.syntax import Block, Capture, Item, Mount, Section, Tree, unreadable
 from acex_devkit.models.attribute_value import AttributeValue
 from acex_devkit.models.codec_result import (
     ParseMetadata,
@@ -288,6 +288,7 @@ class ParseRun:
         self.mounts: dict[tuple[tuple[str, ...], int], list[tuple[Mount, dict, str, UnmatchedLine]]] = {}
         self.mount_defaults: dict[tuple[tuple[str, ...], int], tuple[Mount, dict, str]] = {}
         self.unmatched: list[UnmatchedLine] = []
+        self.unreadable: list[str] = []  # why the line being read failed in a token; cleared for each line
         self.orphans: list[tuple[int, str]] = []  # unmatched lines whose deeper lines read as their body
         self.spans: list[tuple[int, int, tuple[str, ...]]] = []
         self.raw = ""
@@ -295,6 +296,13 @@ class ParseRun:
         self.depth = 0
 
     def run(self, text: str) -> ParseResult:
+        reset = unreadable.set(self.unreadable)
+        try:
+            return self._run(text)
+        finally:
+            unreadable.reset(reset)
+
+    def _run(self, text: str) -> ParseResult:
         for block in self.stack[0].entries:
             if not block.keyed and block.header is None and block.preexists:
                 self.assign(block.locate(self.root, create=True), block.defaults[block.types[0]])
@@ -322,6 +330,7 @@ class ParseRun:
         text = raw.strip()
         if not text:
             return
+        self.unreadable.clear()
         self.depth = depth = self.mapper.depth(raw)
         while len(self.stack) > 1 and depth <= self.stack[-1].depth:
             self.pop()
@@ -333,7 +342,9 @@ class ParseRun:
         frame = self.stack[-1]
         # A line deeper than the frame's body belongs to something the frame doesn't model.
         if depth != frame.depth + 1 or not any(self.match(entry, frame, text, depth) for entry in frame.entries):
-            self.unmatched.append(self.unmatched_line())
+            line = self.unmatched_line()
+            line.reason = "; ".join(self.unreadable) or None
+            self.unmatched.append(line)
             self.orphans.append((depth, raw))
 
     def unmatched_line(self) -> UnmatchedLine:
