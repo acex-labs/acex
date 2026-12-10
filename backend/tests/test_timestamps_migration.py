@@ -116,6 +116,23 @@ LATER: set[tuple[str, str]] = {
     ("audit_event", "at"),
     ("cve_target", "created_at"),
     ("audit_event", "last_at"),
+    # created_at and updated_at of the objects that record who made and changed them (a9d3e7b1c5f2).
+    *(
+        (table, column)
+        for table in (
+            "asset",
+            "assetcluster",
+            "site",
+            "region",
+            "contact",
+            "logicalnode",
+            "credential",
+            "collectionagent",
+            "telemetryagent",
+            "mgmt_connection",
+        )
+        for column in ("created_at", "updated_at")
+    ),
 }
 #: Datetime columns that migrations after this one drop, with their table.
 DROPPED: set[tuple[str, str]] = {("sync_state", "last_sync")}

@@ -1,3 +1,4 @@
+from acex.models.authorship import Authored
 from acex.utils.identity import key_expr
 from acex_devkit.models.asset import (
     Asset as AssetSchema,
@@ -32,7 +33,7 @@ class AssetClusterLink(SQLModel, table=True):
     order: int = Field(default=0)
 
 
-class Asset(AssetBase, table=True):
+class Asset(AssetBase, Authored, table=True):
     # Unique serial number, ignoring case and padding. Created by a migration only when the data is clean.
     __table_args__ = (Index("uq_asset_serial_number_norm", key_expr(column("serial_number")), unique=True),)
 
@@ -43,7 +44,7 @@ class AssetClusterBase(AssetClusterSchema, SQLModel):
     pass
 
 
-class AssetCluster(AssetClusterBase, table=True):
+class AssetCluster(AssetClusterBase, Authored, table=True):
     id: int | None = Field(default=None, primary_key=True)
 
     assets: list[Asset] = Relationship(back_populates="clusters", link_model=AssetClusterLink)

@@ -1,5 +1,6 @@
 """Declarative explicit-node membership shared by telemetry and collection agents."""
 
+from acex.models.authorship import touch
 from acex.models.node import Node
 from acex_devkit.models.agent_manifest import AgentNodeSetResult
 from fastapi import HTTPException
@@ -58,6 +59,9 @@ def set_agent_nodes(
         session.rollback()
         raise HTTPException(status_code=409, detail="Agent changed concurrently; reload and retry")
 
+    # The update above is a statement and never reaches the model's listener, and the links are rows of their own:
+    # only here is the agent marked as changed by the user who set its nodes.
+    touch(session, agent)
     if removed:
         session.exec(delete(link_model).where(fk == agent_id, link_model.node_id.in_(removed)))
     for node_id in added:

@@ -1,6 +1,6 @@
 from pydantic import BaseModel, Field
 
-from acex_devkit.models.base import PersistedResponse
+from acex_devkit.models.base import AuthoredResponse, PersistedResponse
 from acex_devkit.models.contact import ContactResponse
 
 
@@ -30,5 +30,5 @@ class SiteUpdate(BaseModel):
     description: str | None = None
 
 
-class SiteResponse(PersistedResponse, SiteBase):
+class SiteResponse(PersistedResponse, SiteBase, AuthoredResponse):
     contacts: list[ContactResponse] = []

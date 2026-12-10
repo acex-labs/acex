@@ -5,6 +5,7 @@ from collections.abc import Awaitable, Callable
 
 from acex.config_map import ConfigMap, ConfigMapContext
 from acex.configuration import Configuration
+from acex.models.authorship import dump_with_audit
 from acex_devkit.models.logical_node import LogicalNodeConfigResponse, LogicalNodeResponse
 
 
@@ -21,7 +22,7 @@ class CompiledLogicalNode:
 
     @property
     def response(self) -> LogicalNodeResponse:
-        return LogicalNodeResponse(**self.logical_node.model_dump())
+        return LogicalNodeResponse(**dump_with_audit(self.logical_node))
 
     @property
     def config_response(self) -> LogicalNodeConfigResponse:

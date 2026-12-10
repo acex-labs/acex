@@ -4,11 +4,17 @@ from typing import Annotated
 from acex.inventory.region_assignment_manager import site_names_allowed, site_names_in_region
 from acex.inventory.uniqueness import LOGICAL_NODE_HOSTNAME, as_id, require_text, unique
 from acex.models import LogicalNode
+from acex.models.authorship import dump_with_audit
 from acex.models.node import Node
 from acex.models.regions import SiteRegionAssignment
 from acex.search.match import as_list, distinct_values, exact_any, quick_match
 from acex.utils.identity import key_of
-from acex_devkit.models.logical_node import LogicalNodeConfigResponse, LogicalNodeListResponse, LogicalNodeResponse
+from acex_devkit.models.logical_node import (
+    LogicalNodeConfigResponse,
+    LogicalNodeListResponse,
+    LogicalNodeResponse,
+    LogicalNodeRowResponse,
+)
 from acex_devkit.models.pagination import PaginatedResponse
 from fastapi import HTTPException, Query
 from pydantic import BaseModel
@@ -47,7 +53,7 @@ class LogicalNodeService:
                 return self.config_compiler.compile(logical_node, self.integrations, resolve)
         return logical_node
 
-    async def create(self, logical_node: LogicalNode):
+    async def create(self, logical_node: LogicalNode) -> LogicalNodeRowResponse:
         """Add a logical node; 409 if its hostname is taken."""
         logical_node.hostname = require_text(logical_node.hostname, "hostname")
         async with unique(self.adapter, LOGICAL_NODE_HOSTNAME, logical_node.hostname):
@@ -74,7 +80,7 @@ class LogicalNodeService:
     async def get(self, id: str) -> LogicalNodeResponse:
         ln = await self._existing(id)
         regions = await self._get_regions(ln.site)
-        return LogicalNodeResponse(**ln.model_dump(), regions=regions)
+        return LogicalNodeResponse(**dump_with_audit(ln), regions=regions)
 
     async def compile(self, id: str, resolve: bool = False):
         """The logical node compiled: its composed configuration and the components behind it."""
@@ -163,7 +169,7 @@ class LogicalNodeService:
 
         items = []
         for ln in items_raw:
-            ln_data = ln.model_dump()
+            ln_data = dump_with_audit(ln)
             ln_data["regions"] = site_region_map.get(ln.site, []) if ln.site else []
             items.append(LogicalNodeListResponse(**ln_data))
 
@@ -187,7 +193,7 @@ class LogicalNodeService:
         finally:
             session.close()
 
-    async def update(self, id: str, logical_node: LogicalNode):
+    async def update(self, id: str, logical_node: LogicalNode) -> LogicalNodeRowResponse:
         # A changed hostname must be free. One left as it is is not checked (the frontend sends every field).
         hostname = None
         hostname_changed = False

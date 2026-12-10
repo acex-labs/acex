@@ -2,6 +2,7 @@ import inspect
 from typing import Annotated
 
 from acex.inventory.region_assignment_manager import site_names_allowed
+from acex.models.authorship import dump_with_audit
 from acex.models.sites import Site, SiteBase
 from acex.search.match import as_list, distinct_values, exact_any, quick_match
 from acex_devkit.models.contact import ContactResponse
@@ -36,7 +37,7 @@ class SiteService:
         """Berika site med tillhörande kontakter via assignments."""
         if site is None:
             return None
-        data = site.model_dump() if hasattr(site, "model_dump") else dict(site)
+        data = dump_with_audit(site) if hasattr(site, "model_dump") else dict(site)
         contacts = []
         if self.inventory and hasattr(self.inventory, "contact_assignment_manager"):
             assignments = self.inventory.contact_assignment_manager.list_assignments(site_name=site.name)
@@ -47,7 +48,7 @@ class SiteService:
         data["contacts"] = contacts
         return SiteResponse(**data)
 
-    async def create(self, site: SiteBase):
+    async def create(self, site: SiteBase) -> SiteResponse:
         result = await self._call_method(self.adapter.create, Site(**site.model_dump()))
         return result
 
@@ -109,7 +110,7 @@ class SiteService:
         items = [await self._enrich_data(s) for s in result["items"]]
         return PaginatedResponse(items=items, total=result["total"], limit=limit, offset=offset)
 
-    async def update(self, id: str, site: Site):
+    async def update(self, id: str, site: Site) -> SiteResponse | None:
         result = await self._call_method(self.adapter.update, id, site)
         return result
 

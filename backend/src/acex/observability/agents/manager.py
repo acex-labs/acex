@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 
 from acex.models.asset import Asset
+from acex.models.authorship import audit_of, touch
 from acex.models.logical_node import LogicalNode
 from acex.models.node import Node
 from acex.models.regions import SiteRegionAssignment
@@ -244,6 +245,7 @@ class TelemetryAgentManager:
             snmpv3_sec_name=agent.snmpv3_sec_name,
             snmpv2c_credential_id=agent.snmpv2c_credential_id,
             snmpv3_credential_id=agent.snmpv3_credential_id,
+            **audit_of(agent),
             capabilities=capabilities,
             nodes=explicit_node_ids,
             rules=[
@@ -359,6 +361,10 @@ class TelemetryAgentManager:
                     setattr(agent, field, value)
 
             if payload.capabilities is not None:
+                # The capabilities are rows of their own, and the edit page sends them back with every save: only a
+                # different set is a change of the agent.
+                if set(payload.capabilities) != set(self._agent_capabilities(session, id)):
+                    touch(session, agent)
                 session.exec(
                     delete(TelemetryAgentCapabilityLink).where(TelemetryAgentCapabilityLink.telemetry_agent_id == id)
                 )
@@ -416,6 +422,7 @@ class TelemetryAgentManager:
             link = TelemetryAgentNodeLink(telemetry_agent_id=id, node_id=node_id)
             session.add(link)
             self._bump_revision(session, id)
+            touch(session, agent)
             session.commit()
         finally:
             session.close()
@@ -434,6 +441,7 @@ class TelemetryAgentManager:
 
             session.delete(link)
             self._bump_revision(session, id)
+            touch(session, session.get(TelemetryAgent, id))
             session.commit()
         finally:
             session.close()
@@ -474,6 +482,7 @@ class TelemetryAgentManager:
             )
             session.add(rule)
             self._bump_revision(session, id)
+            touch(session, agent)
             session.commit()
             session.refresh(rule)
             return TelemetryAgentMatchRuleResponse(
@@ -502,6 +511,7 @@ class TelemetryAgentManager:
 
             session.delete(rule)
             self._bump_revision(session, id)
+            touch(session, session.get(TelemetryAgent, id))
             session.commit()
         finally:
             session.close()

@@ -1,3 +1,4 @@
+from acex.models.authorship import Authored
 from acex_devkit.models.credential import (
     CredentialBase as CredentialSchema,
 )
@@ -43,7 +44,7 @@ CREDENTIAL_TYPE_FIELDS = {
 }
 
 
-class Credential(CredentialSchema, SQLModel, table=True):
+class Credential(CredentialSchema, SQLModel, Authored, table=True):
     id: int | None = Field(default=None, primary_key=True)
     name: str = Field(unique=True, index=True)
 

@@ -1,5 +1,6 @@
 import inspect
 
+from acex.models.authorship import dump_with_audit
 from acex.models.regions import Region, RegionBase
 from acex.search.match import quick_match
 from acex_devkit.models.pagination import PaginatedResponse
@@ -20,7 +21,7 @@ class RegionService:
     async def _enrich_data(self, region):
         if region is None:
             return None
-        data = region.model_dump() if hasattr(region, "model_dump") else dict(region)
+        data = dump_with_audit(region) if hasattr(region, "model_dump") else dict(region)
         sites = []
         if self.inventory and hasattr(self.inventory, "region_assignment_manager"):
             for a in self.inventory.region_assignment_manager.list_assignments_of(region.name):
@@ -41,7 +42,7 @@ class RegionService:
         data["sites"] = sites
         return RegionResponse(**data)
 
-    async def create(self, region: RegionBase):
+    async def create(self, region: RegionBase) -> RegionResponse:
         result = await self._call_method(self.adapter.create, Region(**region.model_dump()))
         return result
 
@@ -79,10 +80,10 @@ class RegionService:
         if include_sites:
             items = [await self._enrich_data(r) for r in result["items"]]
         else:
-            items = [RegionResponse(**r.model_dump()) for r in result["items"]]
+            items = [RegionResponse.model_validate(r) for r in result["items"]]
         return PaginatedResponse(items=items, total=result["total"], limit=limit, offset=offset)
 
-    async def update(self, id: str, region: Region):
+    async def update(self, id: str, region: Region) -> RegionResponse | None:
         result = await self._call_method(self.adapter.update, id, region)
         return result
 

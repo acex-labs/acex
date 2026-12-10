@@ -1,3 +1,4 @@
+from acex.models.authorship import Authored
 from acex_devkit.models.assignment import (
     RegionAssignmentCreate as _RegionAssignmentCreateSchema,
 )
@@ -10,7 +11,7 @@ class RegionBase(RegionSchema, SQLModel):
     pass
 
 
-class Region(RegionBase, table=True):
+class Region(RegionBase, Authored, table=True):
     id: int | None = Field(default=None, primary_key=True)
 
 
