@@ -35,6 +35,9 @@ CLIENT_METHODS = [
     ("operations.lldp", "reverse"),
     ("operations.actions", "run"),
     ("operations.runs", "get"),
+    ("observability.metrics", "list"),
+    ("observability.metrics", "query"),
+    ("oper", "list"),
 ]
 
 #: Paths the tools reach, relative to /api/v1.
@@ -54,6 +57,9 @@ BACKEND_PATHS = [
     "/operations/lldp_neighbors/{node_instance_id}/reverse",
     *(f"/operations/actions/{name}" for name in ACTIONS),
     "/operations/runs/{run_id}",
+    "/observability/metrics",
+    "/observability/metrics/query",
+    "/oper/{kind}",
 ]
 
 

@@ -18,6 +18,8 @@ from acex_devkit.models.collection_state import CollectionFailure
 from acex_devkit.models.config_snapshot import DeviceConfigUpload
 from acex_devkit.models.credential import CredentialSecret
 from acex_devkit.models.lldp_neighbor import LldpNeighborEntry, LldpNeighborUpload
+from acex_devkit.models.oper import FactsUpload
+from acex_devkit.models.state import DeviceFacts
 
 logger = logging.getLogger("acex_collection_agent")
 
@@ -116,6 +118,7 @@ class Collector:
 
                 config_result = await asyncio.to_thread(self._upload_config, node_id, hostname, running_config)
                 await self._collect_neighbors(session, node_id, hostname)
+                await self._collect_facts(session, node_id, hostname)
             return config_result
         except AuthenticationFailed as e:
             logger.warning(f"  {hostname} ({target_ip}): Authentication failed")
@@ -138,6 +141,17 @@ class Collector:
                 logger.info(f"  {hostname}: {len(neighbors)} neighbors uploaded")
         except Exception as e:
             logger.warning(f"  {hostname}: neighbor collection failed: {e}")
+
+    async def _collect_facts(self, session: Session, node_id: int, hostname: str) -> None:
+        """Upload what the device says it is when the driver reads it. Never fails the collection."""
+        if session.state is None or "get_facts" not in session.state.implemented():
+            return
+        try:
+            facts = await session.get_facts()
+            await asyncio.to_thread(self._upload_facts, node_id, facts)
+            logger.info(f"  {hostname}: facts uploaded")
+        except Exception as e:
+            logger.warning(f"  {hostname}: facts collection failed: {e}")
 
     def _upload_config(self, node_id: int, hostname: str, config_content: str) -> dict:
         """Upload collected config to ACEX observed-configuration API."""
@@ -187,3 +201,7 @@ class Collector:
                 logger.warning(f"  Node #{node_id}: neighbor upload failed ({e.status_code})")
         except Exception as e:
             logger.warning(f"  Node #{node_id}: neighbor upload failed: {e}")
+
+    def _upload_facts(self, node_id: int, facts: DeviceFacts) -> None:
+        """Upload the node's facts to the ACEX oper API."""
+        self.client.oper.upload(payload=FactsUpload(node_id=node_id, data=facts))
