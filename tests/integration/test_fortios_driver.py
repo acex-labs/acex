@@ -322,9 +322,23 @@ class FakeFortiOS:
     """What `asyncssh.connect` returns for a unit that is read: each `create_process` is a CLI session that prints a
     prompt and takes a command line. The output is printed `page` lines at a time; after each page but the last the
     pager prints `--More--` and waits for a key, which it echoes and erases the way FortiOS does. `exit` ends the
-    session. With `pager=False` the output is printed at once."""
+    session. With `pager=False` the output is printed at once.
 
-    def __init__(self, outputs, page=3, name="FGT-1", pager=True, cut_after=None, keys_taken=True, split_after=None):
+    A session with a terminal echoes what is typed, wrapped at 80 columns with a space and a backspace, and ends its
+    lines with a carriage return. With `ends_early_without_a_terminal=n`, a session without one goes back to the
+    prompt after n pages."""
+
+    def __init__(
+        self,
+        outputs,
+        page=3,
+        name="FGT-1",
+        pager=True,
+        cut_after=None,
+        keys_taken=True,
+        split_after=None,
+        ends_early_without_a_terminal=None,
+    ):
         self.outputs = outputs
         self.page = page
         self.name = name
@@ -332,17 +346,19 @@ class FakeFortiOS:
         self.cut_after = cut_after
         self.keys_taken = keys_taken
         self.split_after = split_after
+        self.ends_early_without_a_terminal = ends_early_without_a_terminal
         self.sessions = []
 
     async def create_process(self, **kwargs):
-        session = FakeSession(self)
+        session = FakeSession(self, terminal=bool(kwargs.get("term_type")))
         self.sessions.append(session)
         return session
 
 
 class FakeSession:
-    def __init__(self, device):
+    def __init__(self, device, terminal):
         self.device = device
+        self.terminal = terminal
         self.typed = []
         self.writes = []
         self.keys = 0
@@ -375,7 +391,12 @@ class FakeSession:
 
     def _say(self, text):
         if text:
-            self._out.put_nowait(text.encode())
+            self._out.put_nowait((text.replace("\n", "\r\n") if self.terminal else text).encode())
+
+    def _echo(self, typed, column):
+        """What a terminal shows of `typed`, printed from `column` on."""
+        shown = "".join(c + (" \x08" if (column + i + 1) % 80 == 0 else "") for i, c in enumerate(typed))
+        self._say(shown)
 
     async def _byte(self):
         while not self._in:
@@ -398,6 +419,9 @@ class FakeSession:
         while True:
             command = await self._line()
             self.typed.append(command)
+            if self.terminal:
+                self._echo(command, len(prompt))
+                self._say("\r\n")
             if command == "exit":
                 self._out.put_nowait(b"")
                 return
@@ -412,6 +436,8 @@ class FakeSession:
                     await asyncio.sleep(0.02)
                     text = rest
                 self._say(text)
+                if not self.terminal and number + 1 == d.ends_early_without_a_terminal:
+                    break
                 if number < len(pages) - 1:
                     self._say("--More-- ")
                     if d.cut_after == number:
@@ -424,6 +450,11 @@ class FakeSession:
                     else:
                         await asyncio.sleep(3600)
             self._say(prompt)
+            if self.terminal:
+                # The keys no page took are still waiting, and are typed at this prompt.
+                left = len(self._in) - len(self._in.lstrip(b" "))
+                del self._in[:left]
+                self._echo(" " * left, len(prompt))
 
 
 def transport_on(connection):
@@ -462,6 +493,29 @@ def test_a_long_configuration_is_read_whole_and_the_keys_for_its_pages_are_sent_
     assert config == LONG_CONFIGURATION
     assert unit.sessions[0].keys == pages
     assert len(unit.sessions[0].writes) < pages // 4
+
+
+def test_a_unit_that_ends_the_output_early_without_a_terminal_is_read_whole():
+    unit = FakeFortiOS({"show full-configuration": LONG_CONFIGURATION}, page=7, ends_early_without_a_terminal=40)
+
+    assert asyncio.run(transport_on(unit).get_config()) == LONG_CONFIGURATION
+
+
+@pytest.mark.parametrize("keys", [32, 200], ids=["on-the-prompt-line", "wrapped"])
+def test_the_keys_left_over_and_echoed_after_the_last_prompt_do_not_hide_it(monkeypatch, keys):
+    unit = FakeFortiOS({"show full-configuration": SHOW_FULL_CONFIGURATION}, page=4)
+    transport = transport_on(unit)
+    monkeypatch.setattr(fortios, "PAGE_KEYS", b" " * keys)
+    monkeypatch.setattr(transport, "CONFIG_TIMEOUT", 5)
+
+    assert asyncio.run(transport.get_config()) == SHOW_FULL_CONFIGURATION
+
+
+def test_the_echo_of_a_command_wider_than_the_terminal_is_not_part_of_its_output():
+    command = "get system status | grep -i " + "x" * 100
+    unit = FakeFortiOS({command: "Version: x\n"})
+
+    assert asyncio.run(transport_on(unit).execute([command])) == ["Version: x\n"]
 
 
 def test_a_command_that_fits_on_one_page_is_not_given_a_key():
