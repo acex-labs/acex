@@ -23,11 +23,17 @@ OPERATIONS = "operations"
 #: Reading who did what, and deciding to live with a vulnerability. They follow ACEX_AUTHZ_MODE.
 AUDIT = "audit"
 VULNERABILITIES = "vulnerabilities"
+#: Reading what the nodes measure and report: metrics, and the operational state drivers collect. They follow
+#: ACEX_AUTHZ_MODE.
+OBSERVABILITY = "observability"
+OPER = "oper"
 MODE_SETTINGS = {
     CREDENTIALS: "ACEX_AUTHZ_MODE",
     OPERATIONS: "ACEX_AUTHZ_OPERATIONS_MODE",
     AUDIT: "ACEX_AUTHZ_MODE",
     VULNERABILITIES: "ACEX_AUTHZ_MODE",
+    OBSERVABILITY: "ACEX_AUTHZ_MODE",
+    OPER: "ACEX_AUTHZ_MODE",
 }
 
 
@@ -80,6 +86,9 @@ _ALL = (
         "accept the risk of a vulnerability, or grant it an exception until a review date",
         VULNERABILITIES,
     ),
+    Permission("observability.metrics.read", "read metrics, the time series that telemetry collects", OBSERVABILITY),
+    Permission("oper.read", "read the operational state that drivers last collected from the nodes", OPER),
+    Permission("oper.write", "send the operational state a collector read from a node", OPER),
 )
 
 PERMISSIONS: dict[str, Permission] = {permission.name: permission for permission in _ALL}
