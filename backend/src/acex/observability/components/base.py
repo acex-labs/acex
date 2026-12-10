@@ -16,12 +16,14 @@ class NodeTarget:
     site: str | None = None
     region: str | None = None
     availability_zone: str | None = None
+    #: What the node does in the network, `core` or `access`: a large site is summarized per role.
+    role: str | None = None
     platform: NodePlatform = field(default_factory=NodePlatform)
 
     def tags(self) -> dict[str, str]:
         """The labels every metric of the node has, but the telemetry agent's, which the agent adds itself."""
         tags = {"node": self.hostname, "node_id": str(self.node_id)}
-        for label in ("site", "region", "availability_zone"):
+        for label in ("site", "region", "availability_zone", "role"):
             if getattr(self, label):
                 tags[label] = getattr(self, label)
         return tags
@@ -59,8 +61,8 @@ class TelemetryComponent:
     A component that collects metrics of the catalog writes the canonical schema: the measurement is the metric's
     domain, each field the rest of its name, and the tags its labels plus `source`.
 
-    Panels are not produced per component — dashboards are written explicitly
-    and pull components from the registry to know what to query.
+    Panels are not produced per component: a dashboard declares its panels by metric, and shows those that some
+    component collects (`metrics`).
     """
 
     kind: ClassVar[str] = ""
@@ -79,6 +81,10 @@ class TelemetryComponent:
     def tags(self) -> dict[str, str]:
         """Tag set this component contributes to its measurement in InfluxDB."""
         return {}
+
+    def metrics(self) -> set[str]:
+        """The metrics of the catalog this component writes, by their full names."""
+        return set()
 
     def telegraf_input(self) -> dict | None:
         """

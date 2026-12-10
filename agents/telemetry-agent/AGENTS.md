@@ -102,6 +102,7 @@ Grafana tag identity for one measurable thing, so they can't drift apart:
 - `capability` — gates which agents include it.
 - `target_node()` — which node it belongs to (`None` = cross-node).
 - `tags()` — tag set for the InfluxDB measurement / Grafana queries.
+- `metrics()` — the catalog metrics it writes; a Grafana panel of a metric appears when some component writes it.
 - `telegraf_input()` — `{"plugin", "config", "tags", "subtables"}` dict, or
   `None` if the component contributes nothing directly to telegraf.
 

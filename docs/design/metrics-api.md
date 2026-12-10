@@ -274,8 +274,8 @@ class MetricResult(BaseModel):
    **Done.**
 4. `InterfaceNaming` in devkit (`port_naming_class` on the driver, `interface_naming(node)`) and the drivers that have
    a naming class. **Done.**
-5. `MetricStore` and `InfluxV3MetricStore`. **Done**: the SQL was run against DataFusion, InfluxDB 3's engine, with
-   known data; not yet against an InfluxDB 3 server.
+5. `MetricStore` and `InfluxV3MetricStore`. **Done**: the SQL was run against DataFusion, InfluxDB 3's engine, and
+   against an InfluxDB 3 Core 3.12 server with known data.
 6. `MetricsService` and the router. **Done.**
 7. Client, CLI and MCP. **Done.**
 
