@@ -147,12 +147,18 @@ The grafana-sync agent:
 
 ### The dashboards
 
-A dashboard is offered only when a telemetry agent is granted the capability it shows (`icmp` for the ICMP overview, `snmp` for the SNMP overview) and there are nodes with a management address to measure. Without that every panel would say "No data", so a dashboard that nothing measures is not listed by `GET /api/v1/observability/grafana/dashboards`, is not put into Grafana and, if it was, is removed from the folder at the next sync. Both read one measurement shared by all nodes, filtered on the tags `node` and `site`, with the Site and Node variables at the top.
+There is a dashboard per domain of the [metric catalog](../design/metrics-api.md), whatever collects its metrics. A dashboard declares its panels by metric, and each panel is built from the metric's definition: a counter is shown as a rate per second (bytes as bits per second, a restart of the counter is not a negative rate), a state as the worst value of each bucket under the catalog's names for its values, and a metric of an interface or with labels as a series of each.
+
+A panel appears only when some telemetry agent collects its metric: an agent is granted the capability, and a node it measures has a binding of the metric for its platform. A dashboard none of whose metrics is collected would say "No data" everywhere, so it is not listed by `GET /api/v1/observability/grafana/dashboards`, is not put into Grafana and, if it was, is removed from the folder at the next sync. When a binding is added, its panels and, if it is the first of its domain, its dashboard appear at the next sync.
+
+Each dashboard reads one measurement shared by all nodes. Its variables narrow each other: Region and Availability zone (when some node has them), Site, Node, Interface (on the interfaces dashboard) and Agent, the telemetry agent that collected the value; "All" also matches a node without the tag.
 
 | Dashboard | UID | Measurement | What it shows |
 |---|---|---|---|
-| ACEX — ICMP Ping Overview | `acex-icmp-overview` | `reachability` | Latency, jitter and packet loss per node and site, the worst ten, and a reachability timeline |
-| ACEX — SNMP Overview | `acex-snmp-overview` | `system` | Nodes reporting, uptime per node and over time (a drop is a restart), and a timeline of when a node was not polled |
+| ACEX — Reachability | `acex-reachability` | `reachability` | Nodes measured and responding, latency, jitter and packet loss per node and site, the worst ten, and a reachability timeline |
+| ACEX — System | `acex-system` | `system` | Nodes reporting, uptime per node and over time (a drop is a restart), CPU and memory, and a timeline of when a node sent nothing |
+| ACEX — Hardware | `acex-hardware` | `hardware` | Fans and power supplies not ok, and the state of each over time |
+| ACEX — Interfaces | `acex-interfaces` | `interface` | Interfaces up and not up, traffic in and out, errors and discards, the top ten of each, and the oper status over time |
 
 Telemetry is written in the canonical schema of the [metrics API](../design/metrics-api.md): the measurement is the metric's domain and the field the rest of its name. Ping writes `latency`, `jitter` and `packet_loss` to `reachability`; SNMP writes `uptime` (`sysUpTime`, in seconds) to `system`. Every value has the tags `node`, `node_id`, `site`, `availability_zone` and `region` where the node has them, `source` (`icmp`, `snmp`) and `telemetry_agent`, the agent that collected it. What is read from which OID on which platform is declared in devkit's metric bindings. Samples written before as `ping` and `snmp` (and, before that, in one measurement per node name) stay where they are.
 

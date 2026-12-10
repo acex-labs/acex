@@ -59,8 +59,8 @@ class TelemetryComponent:
     A component that collects metrics of the catalog writes the canonical schema: the measurement is the metric's
     domain, each field the rest of its name, and the tags its labels plus `source`.
 
-    Panels are not produced per component — dashboards are written explicitly
-    and pull components from the registry to know what to query.
+    Panels are not produced per component: a dashboard declares its panels by metric, and shows those that some
+    component collects (`metrics`).
     """
 
     kind: ClassVar[str] = ""
@@ -79,6 +79,10 @@ class TelemetryComponent:
     def tags(self) -> dict[str, str]:
         """Tag set this component contributes to its measurement in InfluxDB."""
         return {}
+
+    def metrics(self) -> set[str]:
+        """The metrics of the catalog this component writes, by their full names."""
+        return set()
 
     def telegraf_input(self) -> dict | None:
         """

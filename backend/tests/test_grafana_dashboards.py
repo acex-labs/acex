@@ -1,159 +1,199 @@
-"""The generated Grafana dashboards: the SNMP overview, and what the SNMP input writes that it reads."""
+"""The generated Grafana dashboards: one per domain, of the metrics that are collected, each panel read the way its
+metric's definition says and from where the telemetry writes it."""
 
 import json
 import re
 from types import SimpleNamespace
 
 import pytest
-from acex.observability.capability import TelemetryCapability
 from acex.observability.components.base import NodeTarget
 from acex.observability.components.icmp_ping import IcmpPingTelemetry
 from acex.observability.components.snmp import SnmpTelemetry
-from acex.observability.renderers.grafana.dashboards import DASHBOARD_CAPABILITIES, DASHBOARDS, snmp_overview_dashboard
+from acex.observability.renderers.grafana.dashboards import CATALOG, DASHBOARDS, Collected
 from acex.observability.renderers.grafana.renderer import GrafanaRenderer
 from acex.observability.renderers.telegraf import render_inputs
-from acex_devkit.metrics import BindingCatalog, MetricSource, NodePlatform
-from fastapi import HTTPException
-
-UID = "acex-snmp-overview"
-
-
-def registry(*components, granted=(TelemetryCapability.snmp, TelemetryCapability.icmp)):
-    """What the dashboards ask of the registry: the components of a kind, and the capabilities some agent is granted."""
-    return SimpleNamespace(
-        by_kind=lambda kind: [c for c in components if c.kind == kind],
-        granted_capabilities=lambda: set(granted),
-    )
-
+from acex_devkit.metrics import BindingCatalog, MetricSource, NodePlatform, SnmpBinding
 
 BINDINGS = BindingCatalog()
+PING = {
+    name: BINDINGS.binding(name, MetricSource.icmp, NodePlatform())
+    for name in ("reachability.latency", "reachability.jitter", "reachability.packet_loss")
+}
 UPTIME = {"system.uptime": BINDINGS.binding("system.uptime", MetricSource.snmp, NodePlatform())}
+IF_X_TABLE, IF_TABLE = "1.3.6.1.2.1.31.1.1", "1.3.6.1.2.1.2.2"
+INTERFACES = {
+    "interface.in_octets": SnmpBinding(
+        table=IF_X_TABLE, oid=f"{IF_X_TABLE}.1.6", labels={"interface": f"{IF_X_TABLE}.1.1"}
+    ),
+    "interface.oper_status": SnmpBinding(
+        table=IF_TABLE, oid=f"{IF_TABLE}.1.8", labels={"interface": f"{IF_TABLE}.1.2"}
+    ),
+}
+FAN_TABLE = "1.3.6.1.4.1.9.9.13.1.4"
+FANS = {
+    "hardware.fan_status": SnmpBinding(
+        table=FAN_TABLE,
+        oid=f"{FAN_TABLE}.1.3",
+        labels={"component": f"{FAN_TABLE}.1.2"},
+        states={1: "ok", 2: "warning", 3: "critical", 4: "failed", 5: "not_present"},
+    )
+}
 
 
-def snmp_node(node_id=1, hostname="got-sw-1", site="got", region="EMEA"):
-    target = NodeTarget(node_id=node_id, hostname=hostname, target_ip="192.0.2.1", site=site, region=region)
-    return SnmpTelemetry(target, "system", UPTIME)
+def target(node_id=1, hostname="got-sw-1", **places) -> NodeTarget:
+    return NodeTarget(node_id=node_id, hostname=hostname, target_ip="192.0.2.1", site="got", **places)
+
+
+def collecting(*components):
+    """A registry whose agents collect these components."""
+    return SimpleNamespace(collected=lambda: list(components))
+
+
+def render(uid: str, *components) -> dict:
+    return GrafanaRenderer(collecting(*components)).get_dashboard(uid)
+
+
+def everything() -> list:
+    return [
+        IcmpPingTelemetry(target(), PING),
+        SnmpTelemetry(target(), "system", UPTIME),
+        SnmpTelemetry(target(), "interface", INTERFACES),
+        SnmpTelemetry(target(), "hardware", FANS),
+    ]
 
 
 def queries(dashboard) -> list[str]:
     found = [t["query"] for panel in dashboard["panels"] for t in panel["targets"]]
-    found += [v["query"] for v in dashboard["templating"]["list"]]
-    return found
+    return found + [v["query"] for v in dashboard["templating"]["list"]]
 
 
-def should_have_no_dashboard_without_snmp_nodes():
-    assert snmp_overview_dashboard(registry()) is None
-    ping_only = registry(IcmpPingTelemetry(NodeTarget(node_id=1, hostname="r1", target_ip="192.0.2.9"), {}))
-    assert snmp_overview_dashboard(ping_only) is None
+def by_title(dashboard) -> dict[str, dict]:
+    return {panel["title"]: panel for panel in dashboard["panels"]}
 
 
-def should_be_listed_under_a_stable_uid():
-    assert DASHBOARDS[UID][0] == "ACEX — SNMP Overview"
-    listed = GrafanaRenderer(registry(snmp_node())).list_dashboards()
-    assert {"uid": UID, "title": "ACEX — SNMP Overview"} in listed
+def should_show_metrics_of_the_catalog_that_are_collected_rather_than_derived():
+    for dashboard in DASHBOARDS.values():
+        for metric in dashboard.metrics():
+            definition = CATALOG.get(metric)
+            assert definition is not None, metric
+            assert definition.derivation is None, metric
+            assert metric.startswith(f"{dashboard.domain}."), metric
 
 
-def should_be_served_for_snmp_nodes_and_refused_without(monkeypatch):
-    dashboard = GrafanaRenderer(registry(snmp_node())).get_dashboard(UID)
-    assert dashboard["uid"] == UID
+def should_offer_no_dashboard_when_nothing_is_collected():
+    renderer = GrafanaRenderer(collecting())
+    assert renderer.list_dashboards() == []
+    with pytest.raises(Exception) as refused:
+        renderer.get_dashboard("acex-system")
+    assert refused.value.status_code == 404
+    assert "system.uptime" in refused.value.detail
+
+
+def should_offer_the_dashboards_of_the_domains_that_are_collected():
+    listed = GrafanaRenderer(collecting(IcmpPingTelemetry(target(), PING))).list_dashboards()
+    assert listed == [{"uid": "acex-reachability", "title": "ACEX — Reachability"}]
+    uids = {d["uid"] for d in GrafanaRenderer(collecting(*everything())).list_dashboards()}
+    assert uids == {"acex-reachability", "acex-system", "acex-interfaces", "acex-hardware"}
+
+
+def should_refuse_an_unknown_dashboard():
+    with pytest.raises(Exception) as refused:
+        GrafanaRenderer(collecting(*everything())).get_dashboard("acex-icmp-overview")
+    assert refused.value.status_code == 404
+
+
+def should_show_only_the_panels_of_metrics_that_are_collected():
+    dashboard = render("acex-system", SnmpTelemetry(target(), "system", UPTIME))
+    titles = set(by_title(dashboard))
+    assert {"Uptime", "Uptime by node", "Shortest uptime", "Samples received"} <= titles
+    assert not titles & {"CPU", "Memory used", "Top 10 — busiest CPUs"}
     assert "1 node(s)" in dashboard["description"]
-    with pytest.raises(HTTPException) as refused:
-        GrafanaRenderer(registry()).get_dashboard(UID)
-    assert refused.value.status_code == 404
 
 
-def should_offer_only_the_dashboards_of_a_kind_some_agent_measures():
-    uids = lambda granted: {d["uid"] for d in GrafanaRenderer(registry(granted=granted)).list_dashboards()}  # noqa: E731
+def should_read_each_metric_from_its_domain_and_field():
+    for uid in DASHBOARDS:
+        dashboard = render(uid, *everything())
+        domain = DASHBOARDS[uid].domain
+        assert {m for q in queries(dashboard) for m in re.findall(r'FROM "([^"]+)"', q)} == {domain}
+        written = {f"{domain}.{f}" for c in everything() for f in [m.split(".", 1)[1] for m in c.metrics()]}
+        for query in queries(dashboard):
+            fields = re.findall(r'(?:mean|max|last|count)\("([^"]+)"\)', query)
+            for field in [f for f in fields if f != "v"]:  # `v` is a subquery's value
+                assert f"{domain}.{field}" in written, query
 
-    assert uids(()) == set()
-    assert uids({TelemetryCapability.snmp}) == {"acex-snmp-overview"}
-    assert uids({TelemetryCapability.icmp}) == {"acex-icmp-overview"}
-    assert uids({TelemetryCapability.snmp, TelemetryCapability.icmp}) == set(DASHBOARDS)
-    # A capability that no dashboard shows offers nothing.
-    assert uids({TelemetryCapability.syslog_rfc5424}) == set()
+
+def should_read_a_counter_of_bytes_as_bits_per_second_per_interface():
+    dashboard = render("acex-interfaces", SnmpTelemetry(target(), "interface", INTERFACES))
+    traffic = by_title(dashboard)["Traffic in"]
+    query = traffic["targets"][0]["query"]
+    assert 'non_negative_derivative(last("in_octets"), 1s) * 8' in query
+    assert 'GROUP BY time($__interval), "node", "interface" fill(null)' in query
+    assert traffic["targets"][0]["alias"] == "$tag_node $tag_interface"
+    assert traffic["fieldConfig"]["defaults"]["unit"] == "bps"
+    assert "interface" in {v["name"] for v in dashboard["templating"]["list"]}
+    assert '"interface" =~ /^($interface)$/' in query
 
 
-def should_refuse_a_dashboard_no_agent_measures_even_with_nodes_to_measure():
-    nodes = registry(
-        snmp_node(),
-        IcmpPingTelemetry(NodeTarget(node_id=2, hostname="r1", target_ip="192.0.2.9"), {}),
-        granted={TelemetryCapability.snmp},
+def should_show_a_state_by_the_catalogs_names_for_its_values_the_worst_of_a_bucket():
+    dashboard = render("acex-hardware", SnmpTelemetry(target(), "hardware", FANS))
+    fans = by_title(dashboard)["Fans"]
+    assert fans["type"] == "state-timeline"
+    assert 'max("fan_status")' in fans["targets"][0]["query"]
+    assert fans["targets"][0]["alias"] == "$tag_node $tag_component"
+    options = fans["fieldConfig"]["defaults"]["mappings"][0]["options"]
+    states = CATALOG.get("hardware.fan_status").states
+    assert {int(value): o["text"] for value, o in options.items()} == states
+    assert options["1"]["color"] == "green" and options["5"]["color"] == "red"
+    not_ok = by_title(dashboard)["Fans not ok"]["targets"][0]["query"]
+    assert not_ok.endswith('WHERE "v" > 1')
+    assert "Power supplies" not in by_title(dashboard)
+
+
+def should_select_by_the_places_the_nodes_have_and_by_agent():
+    plain = render("acex-reachability", IcmpPingTelemetry(target(), PING))
+    assert [v["name"] for v in plain["templating"]["list"]] == ["site", "node", "telemetry_agent"]
+    placed = render("acex-reachability", IcmpPingTelemetry(target(region="EMEA", availability_zone="az1"), PING))
+    variables = placed["templating"]["list"]
+    assert [v["name"] for v in variables] == ["region", "availability_zone", "site", "node", "telemetry_agent"]
+    assert all(v["allValue"] == ".*" for v in variables)  # "All" matches a node without the tag too
+    assert variables[0]["query"] == 'SHOW TAG VALUES FROM "reachability" WITH KEY = "region"'
+    assert variables[2]["query"].endswith(
+        'WHERE "region" =~ /^($region)$/ AND "availability_zone" =~ /^($availability_zone)$/'
     )
-    renderer = GrafanaRenderer(nodes)
-
-    assert renderer.get_dashboard("acex-snmp-overview")["uid"] == "acex-snmp-overview"
-    with pytest.raises(HTTPException) as refused:
-        renderer.get_dashboard("acex-icmp-overview")
-    assert refused.value.status_code == 404
-    assert "icmp" in refused.value.detail and "no telemetry agent" in refused.value.detail
-
-
-def should_always_offer_a_dashboard_that_names_no_capability(monkeypatch):
-    monkeypatch.setitem(DASHBOARDS, "custom", ("Custom", lambda registry: {"uid": "custom", "panels": []}))
-    assert "custom" not in DASHBOARD_CAPABILITIES
-
-    renderer = GrafanaRenderer(registry(granted=()))
-
-    assert {"uid": "custom", "title": "Custom"} in renderer.list_dashboards()
-    assert renderer.get_dashboard("custom")["uid"] == "custom"
-
-
-def should_query_only_the_measurement_the_snmp_input_writes():
-    dashboard = snmp_overview_dashboard(registry(snmp_node(), snmp_node(2, "sto-sw-1", "sto")))
-    measurements = {m for q in queries(dashboard) for m in re.findall(r'FROM "([^"]+)"', q)}
-    assert measurements == {"system"}
-    assert not any("ping" in q for q in queries(dashboard))
-
-
-def should_write_the_measurement_the_dashboard_reads_with_the_node_as_a_tag():
-    node = snmp_node()
-    config = node.telegraf_input()["config"]
-    assert config["name"] == node.measurement == "system"
-    assert node.target.hostname not in config["name"]
-    assert node.telegraf_input()["tags"]["node"] == node.target.hostname
-    assert node.telegraf_input()["tags"]["site"] == "got"
-    rendered = render_inputs([node])
-    assert 'name = "system"' in rendered
-    assert 'name = "got-sw-1"' not in rendered
-
-
-def should_filter_on_the_tags_the_input_writes():
-    dashboard = snmp_overview_dashboard(registry(snmp_node()))
-    tags = set(snmp_node().tags())
-    assert {"node", "site"} <= tags
-    names = {v["name"] for v in dashboard["templating"]["list"]}
-    assert names == {"site", "node"}
-    filtered = [q for q in queries(dashboard) if '"node" =~ /^($node)$/' in q]
-    assert len(filtered) >= 6
-    assert all('"site" =~ /^($site)$/' in q for q in filtered)
+    for query in queries(placed)[: -len(variables)]:
+        assert '"telemetry_agent" =~ /^($telemetry_agent)$/' in query
 
 
 def should_read_uptime_in_seconds_as_the_input_converts_it():
-    assert 'conversion = "float(2)"' in render_inputs([snmp_node()])  # TimeTicks are hundredths of a second
-    dashboard = snmp_overview_dashboard(registry(snmp_node()))
-    by_title = {p["title"]: p for p in dashboard["panels"]}
-    in_seconds = by_title["Uptime by node"]["targets"][0]["query"]
-    assert 'last("uptime") FROM' in in_seconds
-    assert by_title["Uptime by node"]["fieldConfig"]["defaults"]["unit"] == "dtdurations"
-    in_days = by_title["Uptime over time (days)"]["targets"][0]["query"]
-    assert '"uptime") / 86400 ' in in_days
-    assert by_title["Uptime over time (days)"]["fieldConfig"]["defaults"]["custom"]["spanNulls"] is True
+    node = SnmpTelemetry(target(), "system", UPTIME)
+    assert 'conversion = "float(2)"' in render_inputs([node])  # TimeTicks are hundredths of a second
+    panels = by_title(render("acex-system", node))
+    assert panels["Uptime by node"]["targets"][0]["query"].startswith('SELECT last("uptime") AS "v" FROM "system"')
+    assert panels["Uptime"]["fieldConfig"]["defaults"]["unit"] == "s"
+    assert panels["Shortest uptime"]["targets"][0]["query"].startswith('SELECT min("v") FROM (SELECT last("uptime")')
 
 
-def should_count_samples_in_buckets_wider_than_the_polling_interval():
-    dashboard = snmp_overview_dashboard(registry(snmp_node()))
-    polled = next(p for p in dashboard["panels"] if p["title"] == "Polled over SNMP")
-    assert polled["type"] == "state-timeline"
-    assert polled["interval"] == "5m"
-    assert "fill(0)" in polled["targets"][0]["query"]
-    steps = polled["fieldConfig"]["defaults"]["thresholds"]["steps"]
-    assert [s["color"] for s in steps] == ["red", "green"] and steps[1]["value"] == 1
+def should_count_the_nodes_that_answer():
+    panels = by_title(render("acex-reachability", IcmpPingTelemetry(target(), PING)))
+    measured = panels["Nodes measured"]["targets"][0]["query"]
+    responding = panels["Nodes responding"]["targets"][0]["query"]
+    assert 'WHERE time > now() - 5m AND "region"' not in measured  # no region variable without regions
+    assert measured.startswith('SELECT count("v") FROM (SELECT last("packet_loss") AS "v" FROM "reachability"')
+    assert responding == f'{measured} WHERE "v" < 100'
 
 
-def should_lay_out_panels_without_overlap_inside_24_columns():
-    panels = snmp_overview_dashboard(registry(snmp_node()))["panels"]
-    ids = [p["id"] for p in panels]
-    assert len(ids) == len(set(ids))
+def should_bucket_no_finer_than_the_polling_interval():
+    dashboard = render("acex-system", SnmpTelemetry(target(), "system", UPTIME))
+    assert {p["interval"] for p in dashboard["panels"] if p["title"] != "Samples received"} == {"1m"}
+    samples = by_title(dashboard)["Samples received"]
+    assert samples["interval"] == "5m"
+    assert "fill(0)" in samples["targets"][0]["query"]
+
+
+@pytest.mark.parametrize("uid", sorted(DASHBOARDS))
+def should_lay_out_panels_without_overlap_inside_24_columns(uid):
+    panels = render(uid, *everything())["panels"]
+    assert len({p["id"] for p in panels}) == len(panels)
     taken = set()
     for p in panels:
         g = p["gridPos"]
@@ -163,23 +203,25 @@ def should_lay_out_panels_without_overlap_inside_24_columns():
         taken |= cells
 
 
-def should_be_plain_json_that_grafana_can_import():
-    dashboard = snmp_overview_dashboard(registry(snmp_node()))
+@pytest.mark.parametrize("uid", sorted(DASHBOARDS))
+def should_be_plain_json_that_grafana_can_import(uid):
+    dashboard = render(uid, *everything())
     assert json.loads(json.dumps(dashboard)) == dashboard
-    assert dashboard["editable"] is False and dashboard["templating"]["list"]
-    sources = {p["datasource"]["uid"] for p in dashboard["panels"]}
-    assert sources == {"acex-influxdb-0"}
+    assert dashboard["uid"] == uid and dashboard["editable"] is False
+    assert {p["datasource"]["uid"] for p in dashboard["panels"]} == {"acex-influxdb-0"}
 
 
-def should_show_a_bar_for_every_node_in_the_ranked_panels():
-    """The panels rank nodes in a table with a row for each; a bar gauge that does not show each value reduces the
-    table to its last row and draws one bar."""
-    from acex.observability.renderers.grafana.dashboards import icmp_overview_dashboard
-
-    snmp = snmp_overview_dashboard(registry(snmp_node()))
-    icmp = icmp_overview_dashboard(
-        registry(IcmpPingTelemetry(NodeTarget(node_id=1, hostname="r1", target_ip="192.0.2.9"), {}))
-    )
-    ranked = [p for d in (snmp, icmp) for p in d["panels"] if p["type"] == "bargauge"]
-    assert len(ranked) == 3
+def should_show_a_bar_for_every_series_in_the_ranked_panels():
+    """A bar gauge that does not show each value reduces the table to its last row and draws one bar."""
+    ranked = [p for uid in DASHBOARDS for p in render(uid, *everything())["panels"] if p["type"] == "bargauge"]
+    assert ranked
     assert all(p["options"]["reduceOptions"]["values"] is True for p in ranked)
+
+
+def should_know_the_nodes_and_labels_each_metric_is_collected_with():
+    collected = Collected(
+        [IcmpPingTelemetry(target(1), PING), IcmpPingTelemetry(target(2, "sto-sw-1", region="EMEA"), PING)]
+    )
+    assert collected.nodes["reachability.latency"] == {1, 2}
+    assert "system.uptime" not in collected.nodes
+    assert {"node", "site", "region", "source"} <= collected.labels

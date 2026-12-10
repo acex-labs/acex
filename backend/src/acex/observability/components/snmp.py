@@ -44,6 +44,9 @@ class SnmpTelemetry(TelemetryComponent):
     def tags(self) -> dict[str, str]:
         return {**self.target.tags(), "source": self.source.value}
 
+    def metrics(self) -> set[str]:
+        return {f"{self.measurement}.{name}" for name in self.bindings}
+
     def telegraf_input(self) -> dict | None:
         return {
             "plugin": "snmp",

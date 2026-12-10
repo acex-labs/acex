@@ -1,5 +1,6 @@
 """The generated dashboards follow what the telemetry agents measure: one appears when some agent is granted its
-capability and there are nodes to measure, and not before, so that nobody opens a board of panels that say "No data"."""
+capability and there are nodes it collects their metrics for, and not before, so that nobody opens a board of panels
+that say "No data"."""
 
 import acex.inventory.inventory  # noqa: F401  — registers all SQLModel tables
 import pytest
@@ -14,7 +15,7 @@ from fastapi import HTTPException
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine
 
-ICMP, SNMP = "acex-icmp-overview", "acex-snmp-overview"
+ICMP, SNMP = "acex-reachability", "acex-system"
 
 
 class _Db:
@@ -76,7 +77,7 @@ def test_no_agent_means_no_dashboard_even_with_nodes(db, renderer):
         assert refused.value.status_code == 404
 
 
-def test_an_agent_with_only_snmp_gives_the_snmp_dashboard_and_not_the_icmp_one(db, renderer):
+def test_an_agent_with_only_snmp_gives_the_system_dashboard_and_not_reachability(db, renderer):
     """The stage lab: its agent measures SNMP, and its devices cannot be pinged."""
     _add_node(db)
     _add_agent(db, "snmp")
@@ -87,10 +88,10 @@ def test_an_agent_with_only_snmp_gives_the_snmp_dashboard_and_not_the_icmp_one(d
     with pytest.raises(HTTPException) as refused:
         renderer.get_dashboard(ICMP)
     assert refused.value.status_code == 404
-    assert "icmp" in refused.value.detail
+    assert "reachability.latency" in refused.value.detail
 
 
-def test_the_icmp_dashboard_appears_when_an_agent_is_granted_icmp(db, renderer):
+def test_the_reachability_dashboard_appears_when_an_agent_is_granted_icmp(db, renderer):
     _add_node(db)
     agent_id = _add_agent(db, "snmp")
     assert ICMP not in _offered(renderer)
@@ -120,12 +121,11 @@ def test_it_is_enough_that_one_of_several_agents_has_the_capability(db, renderer
 def test_a_granted_capability_without_nodes_has_nothing_to_show_yet(db, renderer):
     _add_agent(db, "icmp", "snmp")
 
-    assert _offered(renderer) == {ICMP, SNMP}
+    assert _offered(renderer) == set()
     for uid in (ICMP, SNMP):
         with pytest.raises(HTTPException) as refused:
             renderer.get_dashboard(uid)
         assert refused.value.status_code == 404
-        assert "no telemetry agent" not in refused.value.detail
 
 
 def test_the_capability_of_an_agent_that_is_deleted_stops_counting(db, renderer):

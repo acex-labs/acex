@@ -40,6 +40,9 @@ class IcmpPingTelemetry(TelemetryComponent):
     def tags(self) -> dict[str, str]:
         return {**self.target.tags(), "source": self.source.value}
 
+    def metrics(self) -> set[str]:
+        return {f"{self.measurement}.{name}" for name in self.fields}
+
     def telegraf_input(self) -> dict | None:
         return {
             "plugin": "ping",
