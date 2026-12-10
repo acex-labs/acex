@@ -1,8 +1,9 @@
 # Metrics query API
 
-Plan for reading metrics, the time series ACEX's telemetry collects, through ACEX's own API instead of InfluxDB's.
-Nothing is implemented yet; this document is what the draft pull request is reviewed against. It builds on
-[availability zones](availability-zones.md): every node has at most one region and one zone.
+Reading metrics, the time series ACEX's telemetry collects, through ACEX's own API instead of InfluxDB's, and the
+operational state drivers collect through an API of its own. Steps 1 to 7 are built on `feat/metrics-api`; what is
+left is under [Not yet](#not-yet). It builds on [availability zones](availability-zones.md): every node has at most one
+region and one zone.
 
 ## Why
 
@@ -120,20 +121,37 @@ Vendor differences are solved where data is collected, by bindings, kept in one 
 YAML file per domain, organized per metric, so all vendors of one metric are seen together.
 
 ```yaml
-system.cpu_utilization:
+system.uptime:
   snmp:
-    - oid: 1.3.6.1.2.1.25.3.3.1.2           # HOST-RESOURCES-MIB::hrProcessorLoad, any vendor
+    - oid: 1.3.6.1.2.1.1.3.0          # SNMPv2-MIB::sysUpTime, any vendor
+      scale: 0.01                     # TimeTicks are hundredths of a second
+
+interface.in_octets:
+  snmp:
+    - table: 1.3.6.1.2.1.31.1.1       # IF-MIB::ifXTable
+      oid: 1.3.6.1.2.1.31.1.1.1.6     # IF-MIB::ifHCInOctets
+      labels: {interface: 1.3.6.1.2.1.31.1.1.1.1}   # IF-MIB::ifName
+
+hardware.fan_status:
+  snmp:
     - match: {vendor: cisco}
-      oid: 1.3.6.1.4.1.9.9.109.1.1.1.1.8    # CISCO-PROCESS-MIB::cpmCPUTotal5minRev
-  mdt:
-    - path: /openconfig-system:system/cpus/cpu/state/total/instant
+      table: 1.3.6.1.4.1.9.9.13.1.4   # CISCO-ENVMON-MIB::ciscoEnvMonFanStatusTable
+      oid: 1.3.6.1.4.1.9.9.13.1.4.1.3
+      labels: {component: 1.3.6.1.4.1.9.9.13.1.4.1.2}
+      states: {1: ok, 2: warning, 3: critical, 4: failed, 5: not_present}
 ```
+
+Sources are `icmp` (a field of telegraf's ping input), `snmp` (a scalar, or a column of a table) and `mdt` (a path
+and the keys that give labels). v1 ships the bindings of reachability (ping) and `system.uptime` (SNMP, any vendor);
+the parallel feature adds the rest as YAML only.
 
 - `match` takes `vendor`, `os` and `model`; the most specific rule wins (model, OS, vendor, none). Values are checked
   against devkit's `Vendor` and `OS` and the `DeviceType` registry.
 - OIDs are numeric, with the MIB name as a comment, so telegraf needs no MIB files.
 - A binding also says which column or key gives each label (`interface` from `ifName`, or `ifDescr` where a vendor
-  puts the short name in `ifName`), how to scale the value and how to map a vendor's states.
+  puts the short name in `ifName`), how to scale the value (a power of ten below one, which telegraf applies with
+  `conversion = "float(n)"`) and how to map a vendor's states (an enum processor, narrowed to the nodes of the
+  binding by `tagpass` on `node_id`).
 - Tests check that every binding names a metric of the catalog, a valid OID and known match values. A coverage report
   (metric × vendor) shows what is missing.
 
@@ -141,8 +159,10 @@ system.cpu_utilization:
 agent may collect MDT and a binding exists for the platform, and SNMP otherwise. Nothing is collected twice, and
 reading never merges sources. A counter that restarts when a node changes source is handled by `rate`.
 
-Telemetry components become one per node and source, rendered from the bindings with the processors that normalize
-names, scale and states. Coverage, today per node and capability, becomes per node and metric.
+Telemetry components are one per node and source (SNMP: per node and domain, one input per measurement), rendered
+from the bindings with the processors that normalize names and states. Processors alike are rendered once per agent.
+Every value is tagged with `telemetry_agent` (`[global_tags]`) and `source`. A node whose platform has no binding for
+a source is reported in the coverage as `no_binding`.
 
 The existing `ping` and `snmp` measurements move to the schema (`reachability`, `system`), and the generated Grafana
 dashboards follow.
@@ -247,16 +267,30 @@ class MetricResult(BaseModel):
 
 ## Steps
 
-1. Devkit models (`acex_devkit/models/metrics.py`) and the catalog.
-2. Binding catalog (YAML), its validation and coverage report; `SourceResolver`.
+1. Devkit models (`acex_devkit/models/metrics.py`) and the catalog. **Done.**
+2. Binding catalog (YAML), its validation and coverage report (`python -m acex_devkit.metrics`); `SourceResolver`.
+   **Done.**
 3. Telemetry components per node and source; `ping` and `snmp` to the canonical schema; Grafana dashboards follow.
-4. `InterfaceNaming` in devkit and the drivers that have a naming class.
-5. `MetricStore` and `InfluxV3MetricStore`.
-6. `MetricsService` and the router.
-7. Client, CLI and MCP.
+   **Done.**
+4. `InterfaceNaming` in devkit (`port_naming_class` on the driver, `interface_naming(node)`) and the drivers that have
+   a naming class. **Done.**
+5. `MetricStore` and `InfluxV3MetricStore`. **Done**: the SQL was run against DataFusion, InfluxDB 3's engine, with
+   known data; not yet against an InfluxDB 3 server.
+6. `MetricsService` and the router. **Done.**
+7. Client, CLI and MCP. **Done.**
 
 Collecting interface, system and hardware metrics is a feature of its own, running alongside: it adds their bindings
 to the catalog once steps 1 to 3 are in.
+
+### Not yet
+
+- **MDT is not rendered.** The bindings and the resolver know MDT, but no binding has a path yet and no telegraf
+  input renders one; the resolver is given the sources that render (`icmp`, `snmp`). The first MDT binding brings its
+  input (gNMI) and passes the agent's capabilities to the resolver.
+- **Coverage per node and metric.** The agent's coverage is still per node and capability.
+- **The device scope.** The service takes the nodes a caller may see and narrows every query to them; the routes pass
+  none until device-scoped permissions are built.
+- **Old data.** Values written as `ping` and `snmp` before the change stay there; nothing moves them.
 
 ## Out of scope
 
@@ -265,9 +299,26 @@ to the catalog once steps 1 to 3 are in.
 - Retention and downsampling in Influx.
 - Fewer, larger telegraf inputs: the config stays one input per node for now.
 
-## Next to metrics
+## Operational state: `/oper`
 
-**Operational state that drivers collect** (interface tables, neighbours, routes) is kept apart from metrics: a
-router of its own, `/oper`, with the latest snapshot per node and kind, in a feature of its own. It uses the same
-identities (`node_id`, interface identity) as metrics, so a port is the same port in both. Numbers from it may later
-be written as metrics with `source=collection`, which the `SourceResolver` ranks below telemetry.
+What drivers collect (facts, neighbours, later interface tables and routes) is kept apart from metrics: the latest
+snapshot per node and kind, replaced when the node is read again, with the same identities as metrics (`node_id`, an
+interface by name and identity), so a port is the same port in both.
+
+| Endpoint | |
+|---|---|
+| `GET /oper` | the kinds |
+| `GET /oper/{kind}?node_id=&site=&region=&availability_zone=` | the snapshots of a kind; places by exact name |
+| `GET /oper/{kind}/{node_id}` | one node's snapshot; 404 when there is none |
+| `POST /oper/snapshots` | a collector's snapshot of one kind for one node (`{kind, node_id, data}`) |
+
+Permissions `oper.read` and `oper.write`. Two kinds put the pattern in place:
+
+- `facts` (`DeviceFacts`), kept in the table `oper_snapshot` (one row per node and kind, the JSON of the model, a hash
+  to tell whether it changed). The collection agent sends it after the configuration. A new kind of this sort is a
+  model, an `OperKind` and a `SnapshotTable` subclass.
+- `lldp_neighbors`, kept in the table the topology reads, each local port also by its identity. The old
+  `/operations/lldp_neighbors` routes stay for the agents and clients that use them.
+
+Numbers from operational state may later be written as metrics with `source=collection`, which the `SourceResolver`
+ranks below telemetry.
