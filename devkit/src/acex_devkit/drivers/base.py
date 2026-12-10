@@ -19,6 +19,7 @@ from typing import Any, ClassVar, TypeVar, get_args, get_origin, get_type_hints
 from pydantic import BaseModel, TypeAdapter
 
 from acex_devkit.configdiffer import Diff
+from acex_devkit.drivers.naming import InterfaceNaming, PortNames, PortNaming
 from acex_devkit.exceptions import DriverException
 from acex_devkit.models.actions import (
     ActionParams,
@@ -314,6 +315,9 @@ class NetworkElementDriver:
 
     platforms: ClassVar[list[Platform]] = []
 
+    #: The driver's naming class of physical ports, made with a node; None for a driver that cannot name them.
+    port_naming_class: ClassVar[type[PortNames] | None] = None
+
     # The NED interface the driver was written for. Set it in the class body: a driver that does not say is not
     # checked, and a value inherited from the devkit the driver is loaded under would only say where it runs.
     interface_version: ClassVar[int | None] = None
@@ -351,6 +355,10 @@ class NetworkElementDriver:
 
     def supports(self, asset: Asset) -> bool:
         return any(platform.matches(asset) for platform in self.platforms)
+
+    def interface_naming(self, node: NodeInstance) -> InterfaceNaming | None:
+        """How the node's interfaces are named on the device; None when the driver cannot say."""
+        return PortNaming(self.port_naming_class(node)) if self.port_naming_class else None
 
     def render(self, config: ComposedConfiguration, node: NodeInstance) -> RenderResult:
         return self.require_codec().render(config, node)

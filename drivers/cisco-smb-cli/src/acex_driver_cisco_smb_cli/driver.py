@@ -3,6 +3,7 @@ from acex_devkit.models.ned import Platform
 from acex_devkit.models.platform import OS, Vendor
 
 from acex_driver_cisco_smb_cli.codec import CiscoSMBCodec
+from acex_driver_cisco_smb_cli.naming import PortNaming
 from acex_driver_cisco_smb_cli.state import CiscoSMBState
 from acex_driver_cisco_smb_cli.transport.transport import CiscoSMBTransport
 
@@ -17,6 +18,7 @@ class CiscoSMBCLIDriver(NetworkElementDriver):
     codec_class = CiscoSMBCodec
     transport_class = CiscoSMBTransport
     state_class = CiscoSMBState
+    port_naming_class = PortNaming
 
     platforms = [Platform(vendor=Vendor.cisco, os=OS.cisco_smb)]
 
