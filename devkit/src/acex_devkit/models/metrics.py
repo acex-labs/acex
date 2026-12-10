@@ -46,6 +46,18 @@ class MetricDefinition(BaseModel):
     derivation: Utilization | None = None
 
 
+class MetricInfo(MetricDefinition):
+    """A metric as the catalog endpoint lists it."""
+
+    #: Every label a query of the metric may filter or group on: the common ones, the interface's, its own.
+    query_labels: list[str]
+
+
+class LabelValues(BaseModel):
+    label: str
+    values: list[str]
+
+
 class QueryMode(StrEnum):
     #: Series over the window, a point per step.
     range = "range"
