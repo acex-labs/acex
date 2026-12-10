@@ -105,22 +105,25 @@ Grafana tag identity for one measurable thing, so they can't drift apart:
 - `telegraf_input()` — `{"plugin", "config", "tags", "subtables"}` dict, or
   `None` if the component contributes nothing directly to telegraf.
 
-Providers (`observability/providers.py`) share a `_per_node_provider()`
-helper: it loads every `Node`, its `LogicalNode` (hostname/site), its
-primary `ManagementConnection` IP, and site→region assignments, then
-instantiates one component per node (or one per node per assigned region,
-if the node's site maps to multiple regions).
+Providers (`observability/providers.py`) are `NodeComponentProvider`s: `NodeTargets` loads every `Node`, its
+`LogicalNode` (hostname/site), its primary `ManagementConnection` IP, its platform (vendor, OS, model from the asset
+or cluster) and its region and zone; the provider asks devkit's `SourceResolver` which metrics its source collects on
+that platform and makes the components from those bindings. A node with none is skipped as `no_binding`.
+
+Components write the canonical schema of the metrics API: measurement = the metric's domain, field = the rest of its
+name, tags = its labels plus `source`; `[global_tags]` adds `telemetry_agent`. A component may return
+`telegraf_processors()` (renames, state mappings); alike ones are rendered once per agent.
 
 Current concrete components:
 
-- `IcmpPingTelemetry` (`icmp_ping.py`) — `[[inputs.ping]]`, capability `icmp`.
-- `SnmpTelemetry` (`snmp.py`) — `[[inputs.snmp]]` polling uptime + sysName,
-  capability `snmp`. Community string resolved per-node then per-site via
-  `credential_manager`, falling back to `"public"`.
+- `IcmpPingTelemetry` (`icmp_ping.py`) — `[[inputs.ping]]` as `reachability`, capability `icmp`.
+- `SnmpTelemetry` (`snmp.py`) — one `[[inputs.snmp]]` per node and domain (`system`: uptime), capability `snmp`.
+  Community string resolved per-node then per-site via `credential_manager`, falling back to `"public"`.
 
 ## Adding a new telemetry source
 
-To add a new collectible metric end-to-end:
+A metric of the catalog that an existing source can collect needs only its binding: a rule in
+`devkit/src/acex_devkit/metrics/bindings/<domain>.yaml`. To add a new source end-to-end:
 
 1. Add a `TelemetryCapability` value if it needs its own grant
    (`observability/capability.py`).
