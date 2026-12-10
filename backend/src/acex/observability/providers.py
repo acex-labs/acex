@@ -124,10 +124,24 @@ class NodeTargets:
         }
         platforms: dict[int, NodePlatform] = {}
         for node in nodes:
-            owner = (assets if node.asset_ref_type == AssetRefType.asset else clusters).get(node.asset_ref_id)
-            if owner is not None:
-                platforms[node.id] = NodePlatform(vendor=owner.vendor, os=owner.os, model=owner.hardware_model)
+            if node.asset_ref_type == AssetRefType.asset:
+                members = [assets[node.asset_ref_id]] if node.asset_ref_id in assets else []
+            else:
+                cluster = clusters.get(node.asset_ref_id)
+                members = list(cluster.assets) if cluster is not None else []
+            if members:
+                platforms[node.id] = NodeTargets._shared_platform(members)
         return platforms
+
+    @staticmethod
+    def _shared_platform(members: list[Asset]) -> NodePlatform:
+        """What the assets of a node are, as far as they agree: a cluster has no platform of its own, and its members
+        are one platform, but a value they differ in is left unknown rather than picked."""
+        shared = {}
+        for field_, name in (("vendor", "vendor"), ("os", "os"), ("hardware_model", "model")):
+            values = {getattr(member, field_) for member in members}
+            shared[name] = values.pop() if len(values) == 1 else None
+        return NodePlatform(**shared)
 
 
 class NodeComponentProvider:

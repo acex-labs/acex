@@ -2,15 +2,15 @@
 its labels and `source` as tags, and the agent that collected it."""
 
 import acex.inventory.inventory  # noqa: F401  — registers all SQLModel tables
-from acex.models.asset import Asset
+from acex.models.asset import Asset, AssetCluster, AssetClusterLink
 from acex.models.logical_node import LogicalNode
 from acex.models.management_connections import ManagementConnection
-from acex.models.node import Node
+from acex.models.node import AssetRefType, Node
 from acex.observability.agents.manager import TelemetryAgentManager
 from acex.observability.agents.models import TelemetryAgent, TelemetryAgentCapabilityLink, TelemetryAgentNodeLink
 from acex.observability.components.base import NodeTarget
 from acex.observability.components.snmp import SnmpTelemetry
-from acex.observability.providers import SnmpProvider
+from acex.observability.providers import NodeTargets, SnmpProvider
 from acex.observability.registry import TelemetryRegistry
 from acex.observability.renderers.telegraf import render_inputs, render_processors
 from acex_devkit.metrics import BindingCatalog, MetricBindings, MetricSource, NodePlatform, SnmpBinding, SourceResolver
@@ -95,6 +95,41 @@ def test_snmp_writes_uptime_in_seconds_to_the_system_measurement():
     assert 'oid = "1.3.6.1.2.1.1.3.0"\n    name = "uptime"\n    conversion = "float(2)"' in config
     assert 'source = "snmp"' in config
     assert 'name = "source"' not in config  # sysName no longer overwrites the tag
+
+
+def add_cluster_node(db: Db, hostname: str, models: list[str]) -> int:
+    """A node whose device is a cluster of assets, one of each model."""
+    with Session(db.engine) as session:
+        ln = LogicalNode(hostname=hostname, site="HQ")
+        cluster = AssetCluster(name=hostname)
+        members = [
+            Asset(vendor=Vendor.cisco, os=OS.cisco_iosxe, hardware_model=model, serial_number=f"{hostname}-{i}")
+            for i, model in enumerate(models)
+        ]
+        session.add_all([ln, cluster, *members])
+        session.flush()
+        session.add_all(
+            [AssetClusterLink(asset_id=m.id, cluster_id=cluster.id, order=i) for i, m in enumerate(members)]
+        )
+        node = Node(asset_ref_type=AssetRefType.asset_cluster, asset_ref_id=cluster.id, logical_node_id=ln.id)
+        session.add(node)
+        session.flush()
+        session.add(ManagementConnection(node_id=node.id, target_ip="192.0.2.9"))
+        session.commit()
+        return node.id
+
+
+def test_a_cluster_is_the_platform_its_members_are():
+    """A cluster has no vendor of its own: it is what its members agree on, and a model they differ in is unknown."""
+    db = Db()
+    stack = add_cluster_node(db, "stack1", ["C9300-48P", "C9300-48P"])
+    mixed = add_cluster_node(db, "stack2", ["C9300-48P", "C9300-24T"])
+
+    targets, _ = NodeTargets(db).load(None)
+    platforms = {t.node_id: t.platform for t in targets}
+
+    assert platforms[stack] == NodePlatform(vendor=Vendor.cisco, os=OS.cisco_iosxe, model="C9300-48P")
+    assert platforms[mixed] == NodePlatform(vendor=Vendor.cisco, os=OS.cisco_iosxe, model=None)
 
 
 def test_a_node_with_no_binding_for_its_platform_is_reported():
