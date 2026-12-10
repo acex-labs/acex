@@ -91,6 +91,7 @@ class NodeTargets:
                         site=ln.site,
                         region=placement.region,
                         availability_zone=placement.availability_zone,
+                        role=ln.role,
                         platform=platforms.get(node.id, NodePlatform()),
                     )
                 )

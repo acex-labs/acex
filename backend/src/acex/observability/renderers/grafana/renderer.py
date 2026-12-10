@@ -24,7 +24,7 @@ class GrafanaRenderer:
         """The dashboards worth having: those of which some metric is collected. A dashboard that is not listed is
         not synced into Grafana, and is removed from it if it was."""
         collected = Collected(self.registry.collected())
-        return [{"uid": d.uid, "title": d.title} for d in DASHBOARDS.values() if d.collects(collected)]
+        return [{"uid": d.uid, "title": d.title} for d in DASHBOARDS.values() if d.offered(collected)]
 
     def get_dashboard(self, uid: str) -> dict:
         dashboard = DASHBOARDS.get(uid)
@@ -35,8 +35,8 @@ class GrafanaRenderer:
             raise HTTPException(
                 status_code=404,
                 detail=(
-                    f"Dashboard '{uid}' shows {', '.join(dashboard.metrics())}, and no telemetry agent collects any "
-                    "of them: grant an agent a capability that collects them, for nodes with a binding of them."
+                    f"Dashboard '{uid}' shows nothing that is collected: no telemetry agent collects what it shows. "
+                    "Grant an agent a capability, for nodes with a binding of its metrics."
                 ),
             )
         return rendered

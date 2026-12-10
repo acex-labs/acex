@@ -15,7 +15,7 @@ from fastapi import HTTPException
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine
 
-ICMP, SNMP = "acex-reachability", "acex-system"
+LEVELS_WITHOUT_PLACES = {"acex-global", "acex-site", "acex-node", "acex-changes-compliance", "acex-collection"}
 
 
 class _Db:
@@ -66,42 +66,46 @@ def _offered(renderer) -> set[str]:
     return {d["uid"] for d in renderer.list_dashboards()}
 
 
+def _titles(renderer, uid: str) -> set[str]:
+    return {p["title"] for p in renderer.get_dashboard(uid)["panels"]}
+
+
 def test_no_agent_means_no_dashboard_even_with_nodes(db, renderer):
     _add_node(db)
 
     assert renderer.registry.granted_capabilities() == set()
     assert _offered(renderer) == set()
-    for uid in (ICMP, SNMP):
-        with pytest.raises(HTTPException) as refused:
-            renderer.get_dashboard(uid)
-        assert refused.value.status_code == 404
+    with pytest.raises(HTTPException) as refused:
+        renderer.get_dashboard("acex-global")
+    assert refused.value.status_code == 404
 
 
-def test_an_agent_with_only_snmp_gives_the_system_dashboard_and_not_reachability(db, renderer):
+def test_an_agent_with_only_snmp_gives_the_levels_of_what_snmp_collects(db, renderer):
     """The stage lab: its agent measures SNMP, and its devices cannot be pinged."""
     _add_node(db)
     _add_agent(db, "snmp")
 
     assert renderer.registry.granted_capabilities() == {TelemetryCapability.snmp}
-    assert _offered(renderer) == {SNMP}
-    assert renderer.get_dashboard(SNMP)["uid"] == SNMP
+    # No region is modelled and no interface is collected, so neither of their levels is offered.
+    assert _offered(renderer) == LEVELS_WITHOUT_PLACES
+    node = _titles(renderer, "acex-node")
+    assert "Uptime" in node and "Latency per probe" not in node
     with pytest.raises(HTTPException) as refused:
-        renderer.get_dashboard(ICMP)
+        renderer.get_dashboard("acex-interface")
     assert refused.value.status_code == 404
-    assert "reachability.latency" in refused.value.detail
 
 
-def test_the_reachability_dashboard_appears_when_an_agent_is_granted_icmp(db, renderer):
+def test_the_panels_of_ping_appear_when_an_agent_is_granted_icmp(db, renderer):
     _add_node(db)
     agent_id = _add_agent(db, "snmp")
-    assert ICMP not in _offered(renderer)
+    assert "Nodes down" not in _titles(renderer, "acex-global")
 
     with Session(db.engine) as s:
         s.add(TelemetryAgentCapabilityLink(telemetry_agent_id=agent_id, capability="icmp"))
         s.commit()
 
-    assert _offered(renderer) == {ICMP, SNMP}
-    assert renderer.get_dashboard(ICMP)["uid"] == ICMP
+    assert "Nodes down" in _titles(renderer, "acex-global")
+    assert "Latency per probe" in _titles(renderer, "acex-node")
 
 
 def test_it_is_enough_that_one_of_several_agents_has_the_capability(db, renderer):
@@ -115,23 +119,19 @@ def test_it_is_enough_that_one_of_several_agents_has_the_capability(db, renderer
         TelemetryCapability.icmp,
         TelemetryCapability.syslog_rfc5424,
     }
-    assert _offered(renderer) == {ICMP, SNMP}
+    assert _offered(renderer) == LEVELS_WITHOUT_PLACES
 
 
 def test_a_granted_capability_without_nodes_has_nothing_to_show_yet(db, renderer):
     _add_agent(db, "icmp", "snmp")
 
     assert _offered(renderer) == set()
-    for uid in (ICMP, SNMP):
-        with pytest.raises(HTTPException) as refused:
-            renderer.get_dashboard(uid)
-        assert refused.value.status_code == 404
 
 
 def test_the_capability_of_an_agent_that_is_deleted_stops_counting(db, renderer):
     _add_node(db)
     agent_id = _add_agent(db, "icmp")
-    assert _offered(renderer) == {ICMP}
+    assert _offered(renderer) == LEVELS_WITHOUT_PLACES
 
     with Session(db.engine) as s:
         s.delete(s.get(TelemetryAgentCapabilityLink, (agent_id, "icmp")))
@@ -158,6 +158,6 @@ def test_the_api_lists_what_grafana_sync_should_put_in_grafana(db, renderer):
 
     assert client.get(listing).json() == []
     _add_agent(db, "snmp")
-    assert [d["uid"] for d in client.get(listing).json()] == [SNMP]
-    assert client.get(f"{listing}/{SNMP}").status_code == 200
-    assert client.get(f"{listing}/{ICMP}").status_code == 404
+    assert {d["uid"] for d in client.get(listing).json()} == LEVELS_WITHOUT_PLACES
+    assert client.get(f"{listing}/acex-global").status_code == 200
+    assert client.get(f"{listing}/acex-interface").status_code == 404

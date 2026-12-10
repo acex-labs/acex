@@ -18,22 +18,15 @@ def grid_pos(x: int, y: int, w: int, h: int) -> dict:
     return {"x": x, "y": y, "w": w, "h": h}
 
 
-def influxql_target(
-    query: str,
-    ref_id: str = "A",
-    alias: str = "",
-    result_format: str = "time_series",
-) -> dict:
-    target = {
+def sql_target(query: str, ref_id: str = "A", result_format: str = "time_series") -> dict:
+    """A SQL query of InfluxDB 3. As a time series, each text column besides `time` is a label of a series."""
+    return {
         "refId": ref_id,
         "datasource": {"type": "influxdb", "uid": DEFAULT_DATASOURCE_UID},
-        "query": query,
+        "rawSql": query,
         "rawQuery": True,
-        "resultFormat": result_format,
+        "format": result_format,
     }
-    if alias:
-        target["alias"] = alias
-    return target
 
 
 def timeseries_panel(
@@ -44,6 +37,7 @@ def timeseries_panel(
     unit: str = "short",
     description: str | None = None,
     span_nulls: bool = False,
+    stacked_bars: bool = False,
 ) -> dict:
     panel = {
         "id": panel_id,
@@ -72,6 +66,9 @@ def timeseries_panel(
             "tooltip": {"mode": "multi", "sort": "desc"},
         },
     }
+    if stacked_bars:
+        custom = panel["fieldConfig"]["defaults"]["custom"]
+        custom.update({"drawStyle": "bars", "fillOpacity": 80, "stacking": {"mode": "normal", "group": "A"}})
     if description:
         panel["description"] = description
     return panel
@@ -220,7 +217,7 @@ def query_variable(
     include_all: bool = True,
     refresh: int = 1,
 ) -> dict:
-    """InfluxQL-backed Grafana template variable.
+    """A variable whose values a SQL query of InfluxDB 3 gives, one per row.
 
     refresh: 1 = on dashboard load, 2 = on time-range change.
     """
@@ -229,7 +226,8 @@ def query_variable(
         "type": "query",
         "label": label or name.title(),
         "datasource": {"type": "influxdb", "uid": DEFAULT_DATASOURCE_UID},
-        "query": query,
+        "query": {"query": query, "refId": "InfluxVariableQueryEditor-VariableQuery"},
+        "definition": query,
         "refresh": refresh,
         "multi": multi,
         "includeAll": include_all,
@@ -242,6 +240,113 @@ def query_variable(
     return var
 
 
+def table_panel(
+    panel_id: int,
+    title: str,
+    targets: list[dict],
+    grid: dict,
+    transformations: list[dict] | None = None,
+    overrides: list[dict] | None = None,
+    description: str | None = None,
+    sort_by: str | None = None,
+) -> dict:
+    """A table; several targets of one row per key are joined into one table by `transformations`."""
+    panel = {
+        "id": panel_id,
+        "type": "table",
+        "title": title,
+        "datasource": {"type": "influxdb", "uid": DEFAULT_DATASOURCE_UID},
+        "gridPos": grid,
+        "targets": targets,
+        "fieldConfig": {
+            "defaults": {"custom": {"align": "auto", "cellOptions": {"type": "auto"}}, "noValue": "0"},
+            "overrides": overrides or [],
+        },
+        "options": {"showHeader": True, "cellHeight": "sm", "footer": {"show": False}},
+        "transformations": transformations or [],
+    }
+    if sort_by:
+        panel["options"]["sortBy"] = [{"displayName": sort_by, "desc": True}]
+    if description:
+        panel["description"] = description
+    return panel
+
+
+def barchart_panel(
+    panel_id: int,
+    title: str,
+    targets: list[dict],
+    grid: dict,
+    transformations: list[dict] | None = None,
+    overrides: list[dict] | None = None,
+    description: str | None = None,
+    horizontal: bool = True,
+) -> dict:
+    """Stacked bars, one per row of a table: e.g. the changes of each region by their source."""
+    panel = {
+        "id": panel_id,
+        "type": "barchart",
+        "title": title,
+        "datasource": {"type": "influxdb", "uid": DEFAULT_DATASOURCE_UID},
+        "gridPos": grid,
+        "targets": targets,
+        "fieldConfig": {
+            "defaults": {"color": {"mode": "palette-classic"}, "custom": {"fillOpacity": 80, "lineWidth": 0}},
+            "overrides": overrides or [],
+        },
+        "options": {
+            "orientation": "horizontal" if horizontal else "vertical",
+            "stacking": "normal",
+            "showValue": "auto",
+            "barWidth": 0.8,
+            "legend": {"displayMode": "list", "placement": "bottom", "showLegend": True},
+            "tooltip": {"mode": "multi", "sort": "desc"},
+        },
+        "transformations": transformations or [],
+    }
+    if description:
+        panel["description"] = description
+    return panel
+
+
+def row_panel(panel_id: int, title: str, y: int) -> dict:
+    """A header that groups the panels under it."""
+    return {
+        "id": panel_id,
+        "type": "row",
+        "title": title,
+        "collapsed": False,
+        "gridPos": {"x": 0, "y": y, "w": 24, "h": 1},
+        "panels": [],
+    }
+
+
+def sql_annotation(name: str, query: str, color: str, enable: bool = True) -> dict:
+    """Events drawn over every time series, from a query of the columns `time`, `text` and `tags`."""
+    return {
+        "name": name,
+        "datasource": {"type": "influxdb", "uid": DEFAULT_DATASOURCE_UID},
+        "enable": enable,
+        "iconColor": color,
+        "target": sql_target(query, ref_id="Anno", result_format="table"),
+    }
+
+
+def dashboard_link(title: str, uid: str) -> dict:
+    """A link at the top to another dashboard, keeping the time range and the variables they share."""
+    return {
+        "title": title,
+        "type": "link",
+        "url": f"/d/{uid}",
+        "keepTime": True,
+        "includeVars": True,
+        "icon": "dashboard",
+        "targetBlank": False,
+        "asDropdown": False,
+        "tags": [],
+    }
+
+
 def make_dashboard(
     uid: str,
     title: str,
@@ -250,6 +355,9 @@ def make_dashboard(
     description: str | None = None,
     refresh: str = "30s",
     templating: list[dict] | None = None,
+    annotations: list[dict] | None = None,
+    links: list[dict] | None = None,
+    time_from: str = "now-1h",
 ) -> dict:
     return {
         "uid": uid,
@@ -260,16 +368,11 @@ def make_dashboard(
         "schemaVersion": 39,
         "version": 1,
         "refresh": refresh,
-        "time": {"from": "now-1h", "to": "now"},
+        "time": {"from": time_from, "to": "now"},
         "timepicker": {},
         "panels": panels,
         "templating": {"list": templating or []},
-        "annotations": {"list": []},
+        "annotations": {"list": annotations or []},
+        "links": links or [],
         "editable": False,
     }
-
-
-def regex_alternation(values: list[str]) -> str:
-    """Build a regex alternation safe for InfluxQL =~ /^(a|b|c)$/ patterns."""
-    escaped = [v.replace("/", r"\/").replace("\\", r"\\") for v in values]
-    return "|".join(escaped)

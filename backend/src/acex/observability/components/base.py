@@ -16,12 +16,14 @@ class NodeTarget:
     site: str | None = None
     region: str | None = None
     availability_zone: str | None = None
+    #: What the node does in the network, `core` or `access`: a large site is summarized per role.
+    role: str | None = None
     platform: NodePlatform = field(default_factory=NodePlatform)
 
     def tags(self) -> dict[str, str]:
         """The labels every metric of the node has, but the telemetry agent's, which the agent adds itself."""
         tags = {"node": self.hostname, "node_id": str(self.node_id)}
-        for label in ("site", "region", "availability_zone"):
+        for label in ("site", "region", "availability_zone", "role"):
             if getattr(self, label):
                 tags[label] = getattr(self, label)
         return tags
