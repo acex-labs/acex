@@ -39,15 +39,22 @@ class MetricKind(StrEnum):
 
 class MetricDefinition(BaseModel):
     name: str                  # "interface.in_octets"
-    unit: str | None           # "bytes", "ms", "percent", "s", "celsius", "Mbit/s"
+    unit: str | None           # "bytes", "packets", "errors", "ms", "percent", "s", "Mbit/s"
     kind: MetricKind
     labels: list[str]          # beyond the ones every metric has
+    interface: bool = False    # has the interface by name and by identity
     states: dict[int, str] = {}
     description: str
+    derivation: Utilization | None = None
 ```
 
-Every metric has the labels `node_id`, `node`, `site`, `availability_zone` and `region`. A derived metric is an
-expression over other metrics that the server computes; clients cannot send expressions.
+Every metric has the labels `node_id`, `node`, `site`, `availability_zone`, `region` and `telemetry_agent`, the
+agent that collected the value. Two agents measuring one node give two series: that is what probes from several
+places are for. Keeping two agents from collecting the same node otherwise is for later.
+
+A derived metric is computed by the server from others; clients cannot send expressions. `node_id`, `stack_index`,
+`module_index` and `interface_index` are whole numbers: the catalog refuses other values and normalizes `05` to
+`5`, since tags are text in the store.
 
 ### Metrics in v1
 
@@ -56,17 +63,18 @@ expression over other metrics that the server computes; clients cannot send expr
 | reachability | `latency`, `jitter` | ms | gauge | |
 | | `packet_loss` | percent | gauge | |
 | system | `uptime` | s | gauge | |
-| | `cpu_utilization` | percent | gauge | |
-| | `memory_used`, `memory_free` | bytes | gauge | |
-| | `temperature` | celsius | gauge | `sensor` |
+| | `cpu_utilization` | percent | gauge | `cpu` |
+| | `memory_used`, `memory_free` | bytes | gauge | `pool` |
 | hardware | `fan_status`, `psu_status` | | state | `component` |
-| interface | `in_octets`, `out_octets` | bytes | counter | interface labels |
+| interface | `in_octets`, `out_octets` | bytes | counter | interface |
 | | `in_` / `out_unicast_packets`, `_multicast_packets`, `_broadcast_packets` | packets | counter | |
-| | `in_errors`, `out_errors`, `in_discards`, `out_discards`, `in_unknown_protocols` | packets | counter | |
-| | `fcs_errors`, `alignment_errors`, `symbol_errors`, `frame_too_long`, `late_collisions` | | counter | |
+| | `in_discards`, `out_discards`, `in_unknown_protocols` | packets | counter | |
+| | `in_errors`, `out_errors`, `fcs_errors`, `alignment_errors`, `symbol_errors`, `frame_too_long`, `late_collisions` | errors | counter | |
 | | `speed` | Mbit/s | gauge | |
 | | `oper_status`, `admin_status` | | state | |
 | | `in_utilization`, `out_utilization` | percent | derived: `rate(octets) × 8 / speed` | |
+
+32 metrics. CPUs and memory pools are listed one by one; a query without `group_by` folds them to the node's mean.
 
 States:
 
@@ -76,15 +84,17 @@ States:
   `0 not_present, 1 ok, 2 unknown, 3 warning, 4 critical, 5 failed`. Each vendor's values are mapped to these in the
   binding (Cisco `normal` → `ok`, `shutdown` → `failed`; Juniper `running` → `ok`, `down` → `failed`).
 
-Later, each a feature of its own: optics (rx/tx power, laser bias, transceiver temperature), routing (BGP and OSPF
+Later, each a feature of its own: temperature, optics (rx/tx power, laser bias, transceiver temperature), routing (BGP and OSPF
 neighbours, prefixes), QoS per queue, and table sizes (MAC, ARP, routes, TCAM), which exist as values of the moment
 today but are not kept as time series.
 
 ### Interfaces
 
 ACEX knows an interface by its identity, `(type, stack_index, module_index, index)`; its name is derived by the
-driver from the hardware. Influx stores the name the device uses, as the driver renders it, in the tag `interface`.
-When reading, the service turns names into identities through the node's driver, and returns both:
+driver from the hardware (devkit's `DeviceType` has the layout, the driver's naming class the names). Influx stores
+the name the device uses, as the driver renders it, in the tag `interface`. When reading, the service turns names
+into identities through the node's driver, so that a port in metrics is the same port as in configuration, and
+returns both:
 
 ```
 interface=GigabitEthernet1/0/1, interface_type=ethernetCsmacd, stack_index=1, module_index=0, interface_index=0
@@ -164,7 +174,8 @@ class MetricQuery(BaseModel):
     group_by: list[str] = []               # none: every matching series folded into one
     aggregate: Aggregate = "mean"          # within each series and step
     series_aggregate: Aggregate = "mean"   # across the series one group folds
-    transform: Literal["rate"] | None = None
+    transform: Literal["rate", "increase"] | None = None   # required for a counter
+    unit: Literal["bits"] | None = None    # a metric in bytes read as bits; stored values stay bytes
     step: str | None = None                # None: chosen from max_points
     max_points: int = 300
     order_by: Literal["value"] | None = None   # instant only: top N
@@ -178,6 +189,12 @@ class MetricQuery(BaseModel):
   `aggregate: mean, series_aggregate: sum`; done in one step, a sum would add every sample of a step.
 - **Instant** aggregates over the whole window: one value per series. `last` over `-5m` is "now"; with `order_by` and
   `limit`, "the ten busiest links".
+- **Counters** are read as a `rate` (per second) or an `increase` (growth per step, or over the window). Their own
+  value counts from when the device started, so a query of one without a transform is refused. Both are computed in
+  SQL from the difference to the previous point of the series, a drop being a restart; the store reads one point
+  before the window so the first step is whole.
+- **Units**: the answer says its unit, following the transform (`bytes/s`) and `unit: bits` (`bits/s`). Prefixes
+  such as Mbit/s are the client's to choose.
 - Filters on `site`, `availability_zone` and `region` are equality on single-value tags.
 - Guards: the step follows from `max_points`, and a cap on the number of series sets `truncated`.
 
@@ -248,9 +265,9 @@ to the catalog once steps 1 to 3 are in.
 - Retention and downsampling in Influx.
 - Fewer, larger telegraf inputs: the config stays one input per node for now.
 
-## Open
+## Next to metrics
 
-- **Operational state that drivers collect** (interface tables, neighbours, routes). Proposed: a router of its own,
-  `/oper`, with the latest snapshot per node and kind, using the same identities (`node_id`, interface identity) as
-  metrics. Numbers from it may later be written as metrics with `source=collection`, which the `SourceResolver`
-  ranks below telemetry.
+**Operational state that drivers collect** (interface tables, neighbours, routes) is kept apart from metrics: a
+router of its own, `/oper`, with the latest snapshot per node and kind, in a feature of its own. It uses the same
+identities (`node_id`, interface identity) as metrics, so a port is the same port in both. Numbers from it may later
+be written as metrics with `source=collection`, which the `SourceResolver` ranks below telemetry.

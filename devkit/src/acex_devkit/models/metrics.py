@@ -7,6 +7,7 @@ metric, a window, filters on its labels and how to fold its series; an answer is
 import re
 from datetime import datetime
 from enum import StrEnum
+from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -36,6 +37,8 @@ class MetricDefinition(BaseModel):
     kind: MetricKind
     #: The labels of this metric beyond the ones every metric has.
     labels: list[str] = []
+    #: A metric of an interface: it has the interface by its name and by ACEX's identity of it.
+    interface: bool = False
     #: For a state: what each value stands for.
     states: dict[int, str] = {}
     description: str
@@ -61,8 +64,13 @@ class Aggregate(StrEnum):
 
 
 class Transform(StrEnum):
-    #: Per second, for a counter.
+    """What a counter is read as. A counter's own value counts from when the device last started, so a query of one
+    always takes a transform. A drop between two points is a restart: the count starts again from zero."""
+
+    #: Per second.
     rate = "rate"
+    #: How much it grew in each step, or over the window of an instant query.
+    increase = "increase"
 
 
 class SeriesPart(StrEnum):
@@ -88,6 +96,8 @@ class MetricQuery(BaseModel):
     aggregate: Aggregate = Aggregate.mean
     series_aggregate: Aggregate = Aggregate.mean
     transform: Transform | None = None
+    #: `bits` reads a metric counted in bytes as bits. The stored values stay bytes.
+    unit: Literal["bits"] | None = None
     #: The width of a step; None lets the server choose it from `max_points`.
     step: str | None = None
     max_points: int = Field(300, ge=1, le=5000)
