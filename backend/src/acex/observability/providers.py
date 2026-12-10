@@ -1,7 +1,7 @@
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
-from acex.models.asset import Asset, AssetCluster
+from acex.models.asset import Asset, AssetClusterLink
 from acex.models.logical_node import LogicalNode
 from acex.models.management_connections import ManagementConnection
 from acex.models.node import AssetRefType, Node
@@ -116,12 +116,16 @@ class NodeTargets:
         """What each node is, read from its asset or its cluster."""
         refs = {kind: [n.asset_ref_id for n in nodes if n.asset_ref_type == kind] for kind in AssetRefType}
         assets = {a.id: a for a in session.exec(select(Asset).where(Asset.id.in_(refs[AssetRefType.asset]))).all()}
-        clusters = {
-            c.id: c
-            for c in session.exec(
-                select(AssetCluster).where(AssetCluster.id.in_(refs[AssetRefType.asset_cluster]))
-            ).all()
-        }
+        # A cluster has no vendor or model of its own: it is what its first member is.
+        clusters: dict[int, Asset] = {}
+        links = (
+            select(AssetClusterLink.cluster_id, Asset)
+            .join(Asset, Asset.id == AssetClusterLink.asset_id)
+            .where(AssetClusterLink.cluster_id.in_(refs[AssetRefType.asset_cluster]))
+            .order_by(AssetClusterLink.cluster_id, AssetClusterLink.order, Asset.id)
+        )
+        for cluster_id, member in session.exec(links).all():
+            clusters.setdefault(cluster_id, member)
         platforms: dict[int, NodePlatform] = {}
         for node in nodes:
             owner = (assets if node.asset_ref_type == AssetRefType.asset else clusters).get(node.asset_ref_id)
