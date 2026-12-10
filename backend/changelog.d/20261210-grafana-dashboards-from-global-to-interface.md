@@ -1,6 +1,6 @@
 ---
 kind: changed
-title: Grafana dashboards from the whole network down to one interface, with compliance and changes
+title: Grafana dashboards from the whole network down to one interface
 breaking: true
 audience: admin
 ---
