@@ -20,6 +20,7 @@ deepdiff = ">=8.6.1"
 ipaddress = ">=1.0.23"
 sqlmodel = ">=0.0.27"
 google-re2 = "^1.1"
+pyyaml = ">=6.0"
 
 [tool.poetry.group.dev.dependencies]
 pytest = "^8.0.0"

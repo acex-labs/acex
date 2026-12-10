@@ -1,0 +1,14 @@
+# Where the reachability metrics come from. Telegraf's ping input gives the fields named here; the agent renames them
+# to the metric's own name as it writes.
+
+reachability.latency:
+  icmp:
+    - field: average_response_ms
+
+reachability.jitter:
+  icmp:
+    - field: standard_deviation_ms
+
+reachability.packet_loss:
+  icmp:
+    - field: percent_packet_loss

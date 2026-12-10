@@ -186,17 +186,7 @@ class MetricCatalog:
         if definition is None:
             return [f"there is no metric {query.metric!r}"]
         name, kind = query.metric, definition.kind
-        labels = set(self.labels_of(definition))
-        problems = [
-            f"{name} has no label {label!r}" for label in [*query.filter, *query.group_by] if label not in labels
-        ]
-        problems += [
-            f"{label} is a whole number, not {value!r}"
-            for label, values in query.filter.items()
-            if label in NUMERIC_LABELS
-            for value in values
-            if not value.strip().isdigit()
-        ]
+        problems = self.label_problems(definition, query.group_by, query.filter)
         if kind is MetricKind.counter and query.transform is None:
             problems.append(f"{name} is a counter; read it as a rate or an increase")
         if kind is not MetricKind.counter and query.transform is not None:
@@ -208,6 +198,21 @@ class MetricCatalog:
             if folded:
                 names = ", ".join(sorted(folded))
                 problems.append(f"{name} is a state; it is folded with min, max, last or count, not {names}")
+        return problems
+
+    def label_problems(
+        self, definition: MetricDefinition, labels: list[str], filter: dict[str, list[str]]
+    ) -> list[str]:
+        """What is wrong with the labels of a query of the metric: labels it has not, numbers that are not."""
+        known = set(self.labels_of(definition))
+        problems = [f"{definition.name} has no label {label!r}" for label in [*filter, *labels] if label not in known]
+        problems += [
+            f"{label} is a whole number, not {value!r}"
+            for label, values in filter.items()
+            if label in NUMERIC_LABELS
+            for value in values
+            if not value.strip().isdigit()
+        ]
         return problems
 
     def normalized(self, query: MetricQuery) -> MetricQuery:
