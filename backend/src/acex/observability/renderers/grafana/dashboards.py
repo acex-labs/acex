@@ -269,11 +269,10 @@ class DomainDashboard:
     def templating(self, names: list[str]) -> list[dict]:
         variables = []
         for i, name in enumerate(names):
-            narrowed = " AND ".join(f'"{n}" =~ /^(${n})$/' for n in names[:i])
-            query = f'SHOW TAG VALUES FROM "{self.domain}" WITH KEY = "{name}"'
-            variable = query_variable(
-                name=name, label=VARIABLES[name], query=f"{query} WHERE {narrowed}" if narrowed else query, refresh=2
-            )
+            # A node without the tag would give an empty choice.
+            where = " AND ".join([f"\"{name}\" != ''", *(f'"{n}" =~ /^(${n})$/' for n in names[:i])])
+            query = f'SHOW TAG VALUES FROM "{self.domain}" WITH KEY = "{name}" WHERE {where}'
+            variable = query_variable(name=name, label=VARIABLES[name], query=query, refresh=2)
             # "All" matches a value that is missing as well: a node in no region has no tag `region`.
             variable["allValue"] = ".*"
             variables.append(variable)

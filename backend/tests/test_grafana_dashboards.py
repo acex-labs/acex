@@ -156,9 +156,10 @@ def should_select_by_the_places_the_nodes_have_and_by_agent():
     variables = placed["templating"]["list"]
     assert [v["name"] for v in variables] == ["region", "availability_zone", "site", "node", "telemetry_agent"]
     assert all(v["allValue"] == ".*" for v in variables)  # "All" matches a node without the tag too
-    assert variables[0]["query"] == 'SHOW TAG VALUES FROM "reachability" WITH KEY = "region"'
+    # A node without a region would otherwise be an empty choice.
+    assert variables[0]["query"] == 'SHOW TAG VALUES FROM "reachability" WITH KEY = "region" WHERE "region" != \'\''
     assert variables[2]["query"].endswith(
-        'WHERE "region" =~ /^($region)$/ AND "availability_zone" =~ /^($availability_zone)$/'
+        'AND "region" =~ /^($region)$/ AND "availability_zone" =~ /^($availability_zone)$/'
     )
     for query in queries(placed)[: -len(variables)]:
         assert '"telemetry_agent" =~ /^($telemetry_agent)$/' in query
