@@ -11,7 +11,7 @@ from acex.models.credential import Credential, NodeCredential
 from acex.models.logical_node import LogicalNode
 from acex.models.management_connections import ManagementConnection
 from acex.models.node import Node
-from acex.models.regions import SiteRegionAssignment
+from acex.placements import Placements
 from acex.utils.agent_node_links import set_agent_nodes
 from acex.utils.agent_times import now_text, with_zone
 from acex.utils.collection_state import record, summary_for
@@ -59,17 +59,7 @@ class CollectionAgentManager:
                 if rule.role:
                     statement = statement.where(LogicalNode.role.ilike(f"{rule.role}%"))
                 if rule.region:
-                    site_names = list(
-                        session.exec(
-                            select(SiteRegionAssignment.site_name).where(
-                                SiteRegionAssignment.region_name == rule.region
-                            )
-                        ).all()
-                    )
-                    if site_names:
-                        statement = statement.where(LogicalNode.site.in_(site_names))
-                    else:
-                        continue
+                    statement = statement.where(LogicalNode.site.in_(Placements.sites_in_regions([rule.region])))
 
             needs_asset = any([rule.vendor, rule.os])
             if needs_asset:

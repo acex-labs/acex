@@ -168,7 +168,7 @@ def test_a_node_read_on_its_own_carries_its_management_connections(db):
     async def get_logical_node(logical_node_id):
         with Session(db.connection.engine) as session:
             logical_node = session.get(LogicalNode, logical_node_id)
-            return SimpleNamespace(model_dump=logical_node.model_dump, regions=[])
+            return SimpleNamespace(model_dump=logical_node.model_dump, region=None, availability_zone=None)
 
     inventory = SimpleNamespace(
         assets=SimpleNamespace(get=get_asset),

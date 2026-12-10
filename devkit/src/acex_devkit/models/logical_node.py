@@ -25,14 +25,20 @@ class LogicalNodeUpdate(BaseModel):
 
 
 class LogicalNodeListResponse(PersistedResponse, LogicalNodeBase):
-    regions: list[str] = []
+    #: The region of the node's site, directly or through its availability zone.
+    region: str | None = None
+    availability_zone: str | None = None
 
 
 class LogicalNodeResponse(PersistedResponse, LogicalNodeBase):
-    regions: list[str] = []
+    #: The region of the node's site, directly or through its availability zone.
+    region: str | None = None
+    availability_zone: str | None = None
 
 
 class LogicalNodeConfigResponse(PersistedResponse, LogicalNodeBase):
     configuration: ComposedConfiguration
     meta_data: dict[str, Any] = {}
-    regions: list[str] = []
+    #: The region of the node's site, directly or through its availability zone.
+    region: str | None = None
+    availability_zone: str | None = None

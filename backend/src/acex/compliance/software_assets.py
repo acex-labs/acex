@@ -1,10 +1,11 @@
-from collections import Counter, defaultdict
+from collections import Counter
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Annotated, Literal
 
 from acex.compliance.software import SoftwareCheck
 from acex.models import Asset, AssetCluster, AssetClusterLink, LogicalNode, Node
+from acex.placements import NOWHERE, Placement, Placements
 from acex_devkit.models.compliance import SoftwareAssetList, SoftwareAssetRow, SoftwareStatus
 from acex_devkit.models.node_response import AssetRefType
 from acex_devkit.models.os_version import OsVersionScheme
@@ -49,7 +50,7 @@ class Measured:
     asset: AssetOfNode
     status: SoftwareStatus
     golden_version: str | None
-    regions: list[str]
+    placement: Placement
 
 
 def folded(value) -> str:
@@ -87,10 +88,10 @@ class SoftwareAssets:
     what the page asks for is decided in memory. An asset no node has is not listed: nothing is measured of it.
     """
 
-    def __init__(self, db, check: SoftwareCheck, regions):
+    def __init__(self, db, check: SoftwareCheck, placements: Placements):
         self.db = db
         self.check = check
-        self.regions = regions
+        self.placements = placements
 
     def query(
         self,
@@ -131,15 +132,11 @@ class SoftwareAssets:
     def measure(self) -> list[Measured]:
         """Every asset of every node against the software policy as it stands now, read once."""
         approved = self.check.approved()
-        assigned = defaultdict(list)
-        for assignment in self.regions.list_assignments():
-            assigned[assignment.site_name].append(assignment.region_name)
-        # Sorted once for each site, not for each asset; an asset with no site, or a site in no region, has none.
-        regions_of = {site: sorted(names) for site, names in assigned.items()}
+        placements = self.placements.of()
         measured = []
         for asset in self.read():
             status, golden_version = self.check.status(asset, approved)
-            measured.append(Measured(asset, status, golden_version, regions_of.get(asset.site, [])))
+            measured.append(Measured(asset, status, golden_version, placements.get(asset.site, NOWHERE)))
         return measured
 
     def read(self) -> list[AssetOfNode]:
@@ -176,7 +173,7 @@ class SoftwareAssets:
         a = m.asset
         if site and folded(site) != folded(a.site):
             return False
-        if region and folded(region) not in (folded(r) for r in m.regions):
+        if region and folded(region) != folded(m.placement.region):
             return False
         text = folded((q or "").strip())
         if text:
@@ -200,6 +197,7 @@ class SoftwareAssets:
             node_id=a.node_id,
             hostname=a.hostname,
             site=a.site,
-            regions=m.regions,
+            region=m.placement.region,
+            availability_zone=m.placement.availability_zone,
             cluster=a.cluster,
         )

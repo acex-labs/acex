@@ -318,13 +318,14 @@ def test_logical_node_configuration(inventory):
                     "acl": {},
                 },
                 "meta_data": {},
-                "regions": ["eu"],
+                "region": "eu",
+                "availability_zone": "eu-dc1",
             },
         )
     )
     config = inventory.logical_nodes.configuration(id=5)
     assert config.hostname == "R1"
-    assert config.regions == ["eu"]
+    assert (config.region, config.availability_zone) == ("eu", "eu-dc1")
 
 
 @respx.mock

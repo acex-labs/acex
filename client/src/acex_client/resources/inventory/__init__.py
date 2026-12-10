@@ -5,6 +5,7 @@ from __future__ import annotations
 from acex_client.http import RestClient
 from acex_client.resources.inventory.asset_clusters import AssetClusters
 from acex_client.resources.inventory.assets import Assets
+from acex_client.resources.inventory.availability_zones import AvailabilityZones
 from acex_client.resources.inventory.collection_agents import CollectionAgents
 from acex_client.resources.inventory.contact_assignments import ContactAssignments
 from acex_client.resources.inventory.contacts import Contacts
@@ -16,7 +17,6 @@ from acex_client.resources.inventory.credentials import (
 from acex_client.resources.inventory.logical_nodes import LogicalNodes
 from acex_client.resources.inventory.management_connections import ManagementConnections
 from acex_client.resources.inventory.node_instances import NodeInstances
-from acex_client.resources.inventory.region_assignments import RegionAssignments
 from acex_client.resources.inventory.regions import Regions
 from acex_client.resources.inventory.sites import Sites
 
@@ -25,7 +25,7 @@ class InventoryNamespace:
     def __init__(self, rest: RestClient):
         self.sites = Sites(rest)
         self.regions = Regions(rest)
-        self.region_assignments = RegionAssignments(rest)
+        self.availability_zones = AvailabilityZones(rest)
         self.contacts = Contacts(rest)
         self.contact_assignments = ContactAssignments(rest)
         self.assets = Assets(rest)

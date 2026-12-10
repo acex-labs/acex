@@ -96,9 +96,6 @@ def main():
     print("\n=== Contacts ===")
     delete_all(client.inventory.contacts, "contacts")
 
-    print("\n=== Region Assignments ===")
-    delete_all_assignments(client.inventory.region_assignments, "region_assignments")
-
     print("\n=== Observability Agents ===")
     delete_all(client.observability.agents, "observability/agents")
 
@@ -107,6 +104,9 @@ def main():
 
     print("\n=== Sites ===")
     delete_all(client.inventory.sites, "sites")
+
+    print("\n=== Availability Zones ===")
+    delete_all(client.inventory.availability_zones, "availability_zones")
 
     print("\n=== Regions ===")
     delete_all(client.inventory.regions, "regions")

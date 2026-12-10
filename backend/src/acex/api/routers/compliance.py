@@ -20,9 +20,7 @@ def create_router(automation_engine):
 
     # Software compliance asset by asset. A plain function, so the server runs it on a worker thread: it reads the
     # database and decides in memory, and does not hold up other requests.
-    software_assets = SoftwareAssets(
-        automation_engine.db, compliance.software, automation_engine.inventory.region_assignment_manager
-    )
+    software_assets = SoftwareAssets(automation_engine.db, compliance.software, automation_engine.inventory.placements)
     router.add_api_route("/software/assets", software_assets.query, methods=["GET"], tags=tags)
 
     return router

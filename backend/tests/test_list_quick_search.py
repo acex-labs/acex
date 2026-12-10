@@ -11,11 +11,11 @@ from acex.database import Connection, DatabaseManager
 from acex.inventory.contact_service import ContactService
 from acex.inventory.logical_node_service import LogicalNodeService
 from acex.inventory.node_service import NodeService
-from acex.inventory.region_assignment_manager import RegionAssignmentManager
 from acex.inventory.region_service import RegionService
 from acex.inventory.site_service import SiteService
 from acex.models import Asset, Contact, LogicalNode, ManagementConnection, Node, Region, Site
-from acex.models.regions import RegionAssignmentCreate, RegionBase
+from acex.observability.agents import TelemetryAgentManager
+from acex.placements import Placements
 from acex.plugins.adaptors import RegionAdapter, SiteAdapter
 from acex.plugins.adaptors.contact_adapter import ContactAdapter
 from acex.plugins.adaptors.logical_node_adapter import LogicalNodeAdapter
@@ -23,6 +23,8 @@ from acex.plugins.adaptors.node_adapter import NodeAdapter
 from acex.plugins.integrations.database import DatabasePlugin
 from acex.search.match import MAX_ID_DIGITS, id_match
 from acex_devkit.models.node_response import AssetRefType
+from acex_devkit.models.region import RegionCreate
+from acex_devkit.models.site import SiteUpdate
 from sqlalchemy import select
 from sqlmodel import Session
 
@@ -38,8 +40,9 @@ def inventory(tmp_path, monkeypatch):
     db.create_tables()
     inventory = SimpleNamespace(db=db)
     inventory.sites = SiteService(SiteAdapter(DatabasePlugin(db, Site)), inventory=inventory)
-    inventory.regions = RegionService(RegionAdapter(DatabasePlugin(db, Region)), inventory=inventory)
-    inventory.region_assignment_manager = RegionAssignmentManager(db, inventory)
+    inventory.regions = RegionService(RegionAdapter(DatabasePlugin(db, Region)), db, inventory=inventory)
+    inventory.placements = Placements(db)
+    inventory.telemetry_agent_manager = TelemetryAgentManager(db)
     inventory.contacts = ContactService(ContactAdapter(DatabasePlugin(db, Contact)))
     inventory.logical_nodes = LogicalNodeService(
         LogicalNodeAdapter(DatabasePlugin(db, LogicalNode)), config_compiler=None, integrations=None, db_manager=db
@@ -118,14 +121,11 @@ def test_q_on_sites_counts_every_match_not_just_the_page(sites):
 
 def test_q_on_sites_narrows_together_with_a_region(sites):
     # A region swaps the name filter for the names of its sites; q must still apply on top of it.
-    run(sites.regions.create(RegionBase(name="nordics")))
-    run(sites.regions.create(RegionBase(name="eu")))
+    run(sites.regions.create(RegionCreate(name="nordics")))
+    run(sites.regions.create(RegionCreate(name="eu")))
+    ids = {site.name: site.id for site in run(sites.sites.query(limit=None)).items}
     for region, site in (("nordics", "stockholm-hq"), ("nordics", "oslo-dc"), ("eu", "paris")):
-        run(
-            sites.region_assignment_manager.create_assignment(
-                RegionAssignmentCreate(region_name=region, site_name=site)
-            )
-        )
+        run(sites.sites.update(ids[site], SiteUpdate(region=region)))
 
     assert names(run(sites.sites.query(q="oslo", region="nordics"))) == ["oslo-dc"]
     assert names(run(sites.sites.query(q="paris", region="nordics"))) == []

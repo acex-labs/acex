@@ -1,14 +1,14 @@
 from acex.models.logical_node import LogicalNode
 from acex.models.node import Node
-from acex.models.regions import SiteRegionAssignment
+from acex.placements import Placements
 from sqlmodel import select
 
 
 class TopologyScope:
     """The part of the network a topology is asked for: some regions, a site, both, or the whole network.
 
-    Names are whole names, as picked from a list. Several regions are all their sites together; a site narrows
-    that to itself. A node is in scope when the site of its logical node is.
+    Names are whole names, as picked from a list. Several regions are all their sites together, directly or through
+    their availability zones; a site narrows that to itself. A node is in scope when the site of its logical node is.
     """
 
     def __init__(self, session, regions: list[str] | None = None, site: str | None = None):
@@ -20,11 +20,7 @@ class TopologyScope:
             return None
         sites = {site} if site is not None else None
         if regions:
-            in_regions = set(
-                session.exec(
-                    select(SiteRegionAssignment.site_name).where(SiteRegionAssignment.region_name.in_(regions))
-                ).all()
-            )
+            in_regions = set(session.exec(Placements.sites_in_regions(regions)).all())
             sites = in_regions if sites is None else sites & in_regions
         return sites
 

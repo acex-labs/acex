@@ -8,7 +8,7 @@ import inspect
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 
-from acex.models import Asset, LogicalNode, Node
+from acex.models import Asset, AvailabilityZone, LogicalNode, Node, Region, Site
 from acex.plugins.integrations import DatabasePlugin
 from acex.utils.identity import clean, key_expr
 from acex_devkit.models.node_response import AssetRefType
@@ -84,6 +84,15 @@ NODE_LOGICAL_NODE = Unique(
     Node,
     False,
     "Logical node {subject} already has node instance {existing_id}.",
+)
+SITE_NAME = Unique("site", "name", Site, False, "Site '{value}' already exists (id {existing_id}).")
+REGION_NAME = Unique("region", "name", Region, False, "Region '{value}' already exists (id {existing_id}).")
+AVAILABILITY_ZONE_NAME = Unique(
+    "availability_zone",
+    "name",
+    AvailabilityZone,
+    False,
+    "Availability zone '{value}' already exists (id {existing_id}).",
 )
 # What a node instance runs on, an asset or a cluster, belongs to one node instance.
 NODE_ASSET = Unique(
