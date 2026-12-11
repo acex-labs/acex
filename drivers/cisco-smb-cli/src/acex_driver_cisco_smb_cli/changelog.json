@@ -4,6 +4,39 @@
   "name": "Cisco SMB CLI driver",
   "releases": [
     {
+      "version": "0.1.0",
+      "date": "2026-12-11",
+      "entries": [
+        {
+          "id": "20261210-ports-named-for-metrics-and-operational-state",
+          "kind": "added",
+          "title": "Ports are named for metrics and operational state",
+          "description": "The driver's port naming is offered as `interface_naming(node)`, so that metrics and operational state can give a port\nby ACEX's identity as well as by the device's name.",
+          "breaking": false,
+          "audience": "developer",
+          "refs": []
+        },
+        {
+          "id": "20261210-an-acl-entry-with-an-irregular-wildcard-is-read",
+          "kind": "changed",
+          "title": "An ACL entry with an irregular wildcard mask is read and written back",
+          "description": "An entry such as `permit 10.5.1.0 0.0.0.254` is now part of the configuration ACEX reads, instead of being listed among the lines it does not understand. It is compared with what you intend and written back as it is on the device.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        },
+        {
+          "id": "20261209-an-acl-entry-with-an-irregular-wildcard",
+          "kind": "fixed",
+          "title": "An ACL entry with an irregular wildcard mask no longer breaks the read",
+          "description": "An entry such as `permit 10.5.1.0 0.0.0.254` has a wildcard mask that ACEX cannot hold as a network. It made ACEX fail to read the configuration of the whole device, so the device had no compliance result. That entry is now left out and listed among the lines ACEX does not understand, and the rest of the configuration is read as before.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        }
+      ]
+    },
+    {
       "version": "0.0.1",
       "date": "2026-12-07",
       "entries": [

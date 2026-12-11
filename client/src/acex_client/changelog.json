@@ -4,6 +4,30 @@
   "name": "ACEX client",
   "releases": [
     {
+      "version": "7.0.0",
+      "date": "2026-12-11",
+      "entries": [
+        {
+          "id": "20261209-availability-zones-replaces-region",
+          "kind": "changed",
+          "title": "availability_zones replaces region_assignments",
+          "description": "`client.inventory.region_assignments` is removed: place a site with `client.inventory.sites.create(...,\nregion=...)` or `update(id, availability_zone=...)`. `client.inventory.availability_zones` is new.",
+          "breaking": true,
+          "audience": "developer",
+          "refs": []
+        },
+        {
+          "id": "20261210-metrics-and-operational-state-resources",
+          "kind": "added",
+          "title": "Metrics and operational state resources",
+          "description": "`client.observability.metrics` reads the metric catalog (`list()`), the values of a label (`label_values(label,\nmetric=, start=, filter=)`) and answers a batch of `MetricQuery` (`query(*queries)` → `MetricsQueryResponse`).\n`client.oper` reads what the drivers last collected per node: `kinds()`, `list(kind, node_id=, site=, region=,\navailability_zone=)`, `get(kind, node_id)`, and `upload(payload)` for a collector's `FactsUpload` or\n`LldpNeighborsUpload`.",
+          "breaking": false,
+          "audience": "developer",
+          "refs": []
+        }
+      ]
+    },
+    {
       "version": "6.0.0",
       "date": "2026-12-07",
       "entries": [

@@ -13,6 +13,22 @@ writes the draft, a person or an assistant. `python scripts/changelog.py validat
 Nothing is compiled: an edit that is merged is live in the next image.
 -->
 
+## 2026-12-11 Regions divided into availability zones
+
+A region can be divided into availability zones, such as data centres or power feeds. A site is placed in a region directly or in one of its zones, and the node lists can be filtered on the zone.
+
+## 2026-12-11 Grafana dashboards from the whole network down to one interface
+
+The dashboards ACEX makes are levels to look at the network from: Global, Region, Site, Node and Interface, each a summary of the one under it with links down. The network overview shows telemetry coverage, nodes exposed to critical CVEs, full and flapping links, and how compliance and shadow changes move over the week.
+
+## 2026-12-11 Interfaces, CPU, memory, fans and power supplies over SNMP
+
+The telemetry agents collect every interface's traffic, errors and status, and CPU, memory, fans and power supplies, for Cisco IOS, IOS-XE and NX-OS and for FortiGate. Each node's health is summed up once a minute.
+
+## 2026-12-11 See who created and last changed an object
+
+Assets, sites, regions, logical nodes, credentials, agents and management connections show who created them and who last changed them, and when.
+
 ## 2026-12-07 See how much ACEX is used
 
 With the audit log kept in the database, Activity > Usage shows how many people used ACEX per day and week, and which pages and functions they used most, without naming anyone. An administrator switches on what is recorded.

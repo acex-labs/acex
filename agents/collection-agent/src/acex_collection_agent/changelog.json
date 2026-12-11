@@ -4,6 +4,21 @@
   "name": "ACEX collection agent",
   "releases": [
     {
+      "version": "0.20.0",
+      "date": "2026-12-11",
+      "entries": [
+        {
+          "id": "20261210-each-collection-also-sends-the-devices-facts",
+          "kind": "added",
+          "title": "Each collection also sends the device's facts",
+          "description": "When a node's driver reads facts (vendor, OS and version, model, serial number), the agent sends them to ACEX\nafter the configuration and the LLDP neighbours, and ACEX keeps the latest as the node's operational state. A\nfailure to read or send them is logged and does not fail the collection.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        }
+      ]
+    },
+    {
       "version": "0.19.0",
       "date": "2026-12-02",
       "entries": [
