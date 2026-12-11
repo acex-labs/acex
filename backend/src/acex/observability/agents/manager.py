@@ -582,6 +582,7 @@ class TelemetryAgentManager:
         components: builtins.list[TelemetryComponent],
         reveal_secrets: bool = False,
     ) -> str:
+        from acex.observability.components.health import HealthSummary
         from acex.observability.renderers import (
             render_inputs,
             render_processors,
@@ -613,6 +614,11 @@ class TelemetryAgentManager:
         if inputs_toml.strip():
             lines.append(inputs_toml)
             has_inputs = True
+
+        # Each node's health, summed up from what this agent collects of it: once per agent.
+        health = HealthSummary.render(components)
+        if health:
+            lines.append(health)
 
         # Service inputs — agent-scoped listeners, not registry-driven.
         cap_set = set(capabilities)

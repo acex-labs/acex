@@ -186,6 +186,16 @@ not put into Grafana and, if it was, removed from the folder at the next sync.
 
 Telemetry is written in the canonical schema of the [metrics API](../design/metrics-api.md): the measurement is the metric's domain and the field the rest of its name. Ping writes `latency`, `jitter` and `packet_loss` to `reachability`; SNMP writes `uptime` (`sysUpTime`, in seconds) to `system`. Every value has the tags `node`, `node_id`, `site`, `availability_zone` and `region` where the node has them, `source` (`icmp`, `snmp`) and `telemetry_agent`, the agent that collected it. What is read from which OID on which platform is declared in devkit's metric bindings. Samples written before as `ping` and `snmp` (and, before that, in one measurement per node name) stay where they are.
 
+Each agent also sums up the health of each node it collects, once per period (60 s), in telegraf itself: an
+`[[aggregators.starlark]]` in its configuration writes one row per node to `health` (tags as the node's, `source=summary`)
+with the `health.*` metrics of the catalog: `unreachable` (no answer to the last pings), and the interfaces down (enabled
+but not up), discarding, erroring (a counter that grew since the period before), above 80 % of their speed in or out,
+and flapping (oper status changed), and the components not ok (fans and power supplies worse than ok, after the
+agent's mapping to the catalog's states). A flag is written only when what it is summed up from was collected for the
+node in the period, so a node that is only pinged has `unreachable` and no interface flag that would read as all well.
+The first period after a start has no counters to compare with, so it raises no discarding, erroring or full link. The
+levels above a node read these rows, one per node, never the interfaces themselves; the work is spread over the agents.
+
 ### Configuration
 
 ```bash
