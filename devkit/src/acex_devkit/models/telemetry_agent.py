@@ -3,7 +3,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from acex_devkit.models.base import PersistedResponse
+from acex_devkit.models.base import AuthoredResponse, PersistedResponse
 from acex_devkit.models.capability import TelemetryCapability
 
 
@@ -112,7 +112,7 @@ class NodeCoverage(BaseModel):
     capabilities: dict[TelemetryCapability, CapabilityCoverage] = {}
 
 
-class TelemetryAgentResponse(PersistedResponse, TelemetryAgentBase):
+class TelemetryAgentResponse(PersistedResponse, TelemetryAgentBase, AuthoredResponse):
     config_revision: int = 0
     last_config_poll: str | None = None
     acked_revision: int = 0

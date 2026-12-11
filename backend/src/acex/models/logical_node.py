@@ -1,3 +1,4 @@
+from acex.models.authorship import Authored
 from acex.utils.identity import key_expr
 from acex_devkit.models.logical_node import (
     LogicalNodeBase as LogicalNodeSchema,
@@ -16,7 +17,7 @@ class LogicalNodeBase(LogicalNodeSchema, SQLModel):
     pass
 
 
-class LogicalNode(LogicalNodeBase, table=True):
+class LogicalNode(LogicalNodeBase, Authored, table=True):
     # Unique hostname, ignoring case and padding. Created by a migration only when the data is clean.
     __table_args__ = (Index("uq_logicalnode_hostname_norm", key_expr(column("hostname")), unique=True),)
 

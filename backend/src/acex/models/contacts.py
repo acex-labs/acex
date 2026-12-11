@@ -1,3 +1,4 @@
+from acex.models.authorship import Authored
 from acex_devkit.models.assignment import (
     ContactAssignmentCreate as _ContactAssignmentCreateSchema,
 )
@@ -10,7 +11,7 @@ class ContactBase(ContactSchema, SQLModel):
     pass
 
 
-class Contact(ContactBase, table=True):
+class Contact(ContactBase, Authored, table=True):
     id: int | None = Field(default=None, primary_key=True)
 
 

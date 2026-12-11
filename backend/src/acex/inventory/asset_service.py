@@ -61,7 +61,7 @@ class AssetService:
         else:
             return method(*args, **kwargs)
 
-    async def create(self, asset: Asset):
+    async def create(self, asset: Asset) -> AssetResponse:
         """Add an asset; 409 if its serial number is taken."""
         asset.serial_number = require_text(asset.serial_number, "serial_number")
         async with unique(self.adapter, ASSET_SERIAL, asset.serial_number):
@@ -138,7 +138,7 @@ class AssetService:
         )
         return PaginatedResponse(items=result["items"], total=result["total"], limit=limit, offset=offset)
 
-    async def update(self, id: str, asset: AssetUpdate):
+    async def update(self, id: str, asset: AssetUpdate) -> AssetResponse | None:
         """Apply a partial update, checking any field pair that must agree.
 
         ``os_version`` is only meaningful against an ``os``, and a patch may

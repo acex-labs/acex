@@ -1,6 +1,7 @@
 from datetime import UTC, datetime
 
 from acex.models.asset import Asset, AssetCluster
+from acex.models.authorship import audit_of, touch
 from acex.models.collection_agent import (
     CollectionAgent,
     CollectionAgentMatchRule,
@@ -103,6 +104,7 @@ class CollectionAgentManager:
             agent_version=agent.agent_version,
             build_id=agent.build_id,
             build_ref=agent.build_ref,
+            **audit_of(agent),
             nodes=explicit_node_ids,
             rules=[
                 CollectionAgentMatchRuleResponse(
@@ -224,6 +226,7 @@ class CollectionAgentManager:
             link = CollectionAgentNodeLink(collection_agent_id=id, node_id=node_id)
             session.add(link)
             self._bump_revision(session, id)
+            touch(session, agent)
             session.commit()
         finally:
             session.close()
@@ -242,6 +245,7 @@ class CollectionAgentManager:
 
             session.delete(link)
             self._bump_revision(session, id)
+            touch(session, session.get(CollectionAgent, id))
             session.commit()
         finally:
             session.close()
@@ -283,6 +287,7 @@ class CollectionAgentManager:
             )
             session.add(rule)
             self._bump_revision(session, id)
+            touch(session, agent)
             session.commit()
             session.refresh(rule)
             return CollectionAgentMatchRuleResponse(
@@ -312,6 +317,7 @@ class CollectionAgentManager:
 
             session.delete(rule)
             self._bump_revision(session, id)
+            touch(session, session.get(CollectionAgent, id))
             session.commit()
         finally:
             session.close()
