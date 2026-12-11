@@ -20,6 +20,9 @@ UPTIME = "1.3.6.1.2.1.1.3.0"
 IF_X_TABLE = "1.3.6.1.2.1.31.1.1"
 IN_OCTETS = f"{IF_X_TABLE}.1.6"
 IF_NAME = f"{IF_X_TABLE}.1.1"
+IF_TABLE = "1.3.6.1.2.1.2.2"
+IF_DESCR = f"{IF_TABLE}.1.2"
+DOT3_STATS_TABLE = "1.3.6.1.2.1.10.7.2"
 
 
 def problems(name: str, **sources) -> str:
@@ -120,6 +123,47 @@ def test_a_label_the_metric_has_not_is_refused():
     assert "has no label 'vlan'" in problems("interface.in_octets", snmp=[rule])
 
 
+def test_a_column_may_come_from_a_table_indexed_as_its_own():
+    """ifXTable is indexed by ifIndex as ifTable is, so its columns join ifTable's rows."""
+    joined = SnmpBinding(table=IF_TABLE, joined=[IF_X_TABLE], oid=IN_OCTETS, labels={"interface": IF_DESCR})
+    assert joined.joined == [IF_X_TABLE]
+    with pytest.raises(ValidationError, match="or of one joined to it"):
+        SnmpBinding(
+            table=IF_TABLE, joined=[IF_X_TABLE], oid="1.3.6.1.4.1.9.9.13.1.4.1.3", labels={"interface": IF_DESCR}
+        )
+    with pytest.raises(ValidationError, match="can be joined"):
+        SnmpBinding(oid=UPTIME, joined=[IF_X_TABLE])
+
+
+def test_every_interface_metric_is_one_row_per_interface_named_by_its_full_name():
+    """The same `interface` tag on every interface metric: the dashboards and a node's health join on it, and a
+    driver reads the full name (GigabitEthernet1/0/1), which is ifDescr, back to ACEX's identity of the port."""
+    platform = NodePlatform(vendor=Vendor.arista)
+    interface = [d.name for d in BINDINGS.metrics if d.interface and d.bound]
+    rules = [BINDINGS.binding(name, MetricSource.snmp, platform) for name in interface]
+
+    assert all(rules), "every interface metric read from devices is bound for any vendor"
+    assert {(r.table, tuple(r.joined), r.labels["interface"]) for r in rules} == {
+        (IF_TABLE, (IF_X_TABLE, DOT3_STATS_TABLE), IF_DESCR)
+    }
+    assert BINDINGS.binding("interface.in_octets", MetricSource.snmp, platform).oid == IN_OCTETS  # 64-bit
+
+
+def test_cisco_cpu_memory_fans_and_power_supplies_are_read_from_its_own_mibs():
+    cisco = NodePlatform(vendor=Vendor.cisco, os=OS.cisco_iosxe)
+    cpu = BINDINGS.binding("system.cpu_utilization", MetricSource.snmp, cisco)
+    used = BINDINGS.binding("system.memory_used", MetricSource.snmp, cisco)
+    fans = BINDINGS.binding("hardware.fan_status", MetricSource.snmp, cisco)
+    psus = BINDINGS.binding("hardware.psu_status", MetricSource.snmp, cisco)
+
+    assert cpu.oid.startswith("1.3.6.1.4.1.9.9.109.") and set(cpu.labels) == {"cpu"}
+    assert used.oid.startswith("1.3.6.1.4.1.9.9.48.") and set(used.labels) == {"pool"}
+    assert (
+        fans.states == psus.states == {1: "ok", 2: "warning", 3: "critical", 4: "failed", 5: "not_present", 6: "failed"}
+    )
+    assert BINDINGS.binding("hardware.fan_status", MetricSource.snmp, NodePlatform(vendor=Vendor.juniper)) is None
+
+
 def test_columns_are_of_their_table_and_labels_come_from_columns():
     with pytest.raises(ValidationError, match="not a column of the table"):
         SnmpBinding(table=IF_X_TABLE, oid="1.3.6.1.2.1.2.2.1.10", labels={"interface": IF_NAME})
@@ -183,5 +227,8 @@ def test_the_plan_of_a_node_collects_each_metric_from_one_source():
     plan = SourceResolver().plan(NodePlatform(vendor=Vendor.cisco), [MetricSource.icmp, MetricSource.snmp])
 
     assert set(plan[MetricSource.icmp]) == {"reachability.latency", "reachability.jitter", "reachability.packet_loss"}
-    assert set(plan[MetricSource.snmp]) == {"system.uptime"}
+    assert "system.uptime" in plan[MetricSource.snmp] and "interface.in_octets" in plan[MetricSource.snmp]
+    assert "hardware.fan_status" in plan[MetricSource.snmp]  # bound for Cisco
+    juniper = SourceResolver().plan(NodePlatform(vendor=Vendor.juniper), [MetricSource.snmp])[MetricSource.snmp]
+    assert "interface.in_octets" in juniper and "hardware.fan_status" not in juniper
     assert SourceResolver().plan(NodePlatform(), [MetricSource.icmp]).keys() == {MetricSource.icmp}

@@ -151,8 +151,10 @@ hardware.fan_status:
 ```
 
 Sources are `icmp` (a field of telegraf's ping input), `snmp` (a scalar, or a column of a table) and `mdt` (a path
-and the keys that give labels). v1 ships the bindings of reachability (ping) and `system.uptime` (SNMP, any vendor);
-the parallel feature adds the rest as YAML only.
+and the keys that give labels). The shipped bindings read reachability (ping), `system.uptime` and every interface
+metric (IF-MIB and EtherLike-MIB, any vendor) and, for Cisco, CPU, memory, fans and power supplies. The interface
+columns of ifTable, ifXTable and dot3StatsTable, all indexed by ifIndex, are one table (`joined`), each row named by
+`ifDescr`, the full name the drivers read back to a port.
 
 - `match` takes `vendor`, `os` and `model`; the most specific rule wins (model, OS, vendor, none). Values are checked
   against devkit's `Vendor` and `OS` and the `DeviceType` registry.
@@ -311,7 +313,7 @@ to the catalog once steps 1 to 3 are in.
 
 ## Out of scope
 
-- Collecting interface, system and hardware metrics (the parallel feature).
+- CPU, memory and hardware of vendors other than Cisco: each needs its vendor's MIB as rules in the bindings.
 - Anomaly detection; clients can do it from statistics and baselines.
 - Retention and downsampling in Influx.
 - Fewer, larger telegraf inputs: the config stays one input per node for now.

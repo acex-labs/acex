@@ -87,10 +87,17 @@ def test_an_agent_with_only_snmp_gives_the_levels_of_what_snmp_collects(db, rend
     _add_agent(db, "snmp")
 
     assert renderer.registry.granted_capabilities() == {TelemetryCapability.snmp}
-    # No region is modelled and no interface is collected, so neither of their levels is offered.
-    assert _offered(renderer) == LEVELS_WITHOUT_PLACES
+    # SNMP reads the interfaces of any vendor; no region is modelled, so that level is not offered.
+    assert _offered(renderer) == LEVELS_WITHOUT_PLACES | {"acex-interface"}
     node = _titles(renderer, "acex-node")
-    assert "Uptime" in node and "Latency per probe" not in node
+    assert {"Uptime", "Interfaces"} <= node and "Latency per probe" not in node
+
+
+def test_pinging_alone_gives_no_interfaces(db, renderer):
+    _add_node(db)
+    _add_agent(db, "icmp")
+
+    assert _offered(renderer) == LEVELS_WITHOUT_PLACES
     with pytest.raises(HTTPException) as refused:
         renderer.get_dashboard("acex-interface")
     assert refused.value.status_code == 404
@@ -120,7 +127,7 @@ def test_it_is_enough_that_one_of_several_agents_has_the_capability(db, renderer
         TelemetryCapability.icmp,
         TelemetryCapability.syslog_rfc5424,
     }
-    assert _offered(renderer) == LEVELS_WITHOUT_PLACES
+    assert _offered(renderer) == LEVELS_WITHOUT_PLACES | {"acex-interface"}
 
 
 def test_a_granted_capability_without_nodes_has_nothing_to_show_yet(db, renderer):
@@ -158,7 +165,7 @@ def test_the_api_lists_what_grafana_sync_should_put_in_grafana(db, renderer):
     _add_node(db)
 
     assert client.get(listing).json() == []
-    _add_agent(db, "snmp")
+    _add_agent(db, "icmp")
     assert {d["uid"] for d in client.get(listing).json()} == LEVELS_WITHOUT_PLACES
     assert client.get(f"{listing}/acex-global").status_code == 200
     assert client.get(f"{listing}/acex-interface").status_code == 404

@@ -1,15 +1,40 @@
 # Where the system metrics come from. OIDs are numeric, with the MIB's name in a comment, so telegraf needs no MIBs.
-# CPU and memory come with the feature that collects them.
+# CPU and memory have no standard MIB every vendor answers, so they are bound per vendor.
 #
 # How to bind a metric: per metric (defined in ../catalog.py) and source (icmp, snmp, mdt), a list of rules. A rule
 # without `match` holds for every platform; with `match: {vendor: …, os: …, model: …}` the most specific rule that
 # holds for a node wins (model, then os, then vendor). For SNMP: `oid` numeric with the MIB's name in a comment, a
 # scalar with its instance `.0`; a column also names its `table` and, in `labels`, the column of each label of the
-# metric. `scale` is a power of ten below one, `states` maps the device's values to the catalog's states. The file
-# is checked when loaded (devkit's tests catch a mistake); `python -m acex_devkit.metrics` prints the coverage per
-# vendor. Telemetry agents get the change in their next telegraf.conf, and readers see no difference.
+# metric; `joined` names other tables indexed as `table` is, whose columns join its rows. `scale` is a power of ten
+# below one, `states` maps the device's values to the catalog's states. The file is checked when loaded (devkit's
+# tests catch a mistake); `python -m acex_devkit.metrics` prints the coverage per vendor. Telemetry agents get the
+# change in their next telegraf.conf, and readers see no difference.
 
 system.uptime:
   snmp:
     - oid: 1.3.6.1.2.1.1.3.0  # SNMPv2-MIB::sysUpTime, any vendor
       scale: 0.01  # TimeTicks are hundredths of a second
+
+system.cpu_utilization:
+  snmp:
+    - match: {vendor: cisco}
+      table: 1.3.6.1.4.1.9.9.109.1.1.1  # CISCO-PROCESS-MIB::cpmCPUTotalTable, a row per CPU
+      oid: 1.3.6.1.4.1.9.9.109.1.1.1.1.8  # cpmCPUTotal5minRev, percent busy over five minutes
+      labels:
+        cpu: 1.3.6.1.4.1.9.9.109.1.1.1.1.2  # cpmCPUTotalPhysicalIndex: the CPU's entity
+
+system.memory_used:
+  snmp:
+    - match: {vendor: cisco}
+      table: 1.3.6.1.4.1.9.9.48.1.1  # CISCO-MEMORY-POOL-MIB::ciscoMemoryPoolTable, a row per pool
+      oid: 1.3.6.1.4.1.9.9.48.1.1.1.5  # ciscoMemoryPoolUsed, bytes
+      labels:
+        pool: 1.3.6.1.4.1.9.9.48.1.1.1.2  # ciscoMemoryPoolName: Processor, I/O, ...
+
+system.memory_free:
+  snmp:
+    - match: {vendor: cisco}
+      table: 1.3.6.1.4.1.9.9.48.1.1  # CISCO-MEMORY-POOL-MIB::ciscoMemoryPoolTable
+      oid: 1.3.6.1.4.1.9.9.48.1.1.1.6  # ciscoMemoryPoolFree, bytes
+      labels:
+        pool: 1.3.6.1.4.1.9.9.48.1.1.1.2  # ciscoMemoryPoolName

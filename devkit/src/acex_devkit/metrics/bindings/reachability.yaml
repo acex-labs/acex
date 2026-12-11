@@ -5,9 +5,10 @@
 # without `match` holds for every platform; with `match: {vendor: …, os: …, model: …}` the most specific rule that
 # holds for a node wins (model, then os, then vendor). For SNMP: `oid` numeric with the MIB's name in a comment, a
 # scalar with its instance `.0`; a column also names its `table` and, in `labels`, the column of each label of the
-# metric. `scale` is a power of ten below one, `states` maps the device's values to the catalog's states. The file
-# is checked when loaded (devkit's tests catch a mistake); `python -m acex_devkit.metrics` prints the coverage per
-# vendor. Telemetry agents get the change in their next telegraf.conf, and readers see no difference.
+# metric; `joined` names other tables indexed as `table` is, whose columns join its rows. `scale` is a power of ten
+# below one, `states` maps the device's values to the catalog's states. The file is checked when loaded (devkit's
+# tests catch a mistake); `python -m acex_devkit.metrics` prints the coverage per vendor. Telemetry agents get the
+# change in their next telegraf.conf, and readers see no difference.
 
 reachability.latency:
   icmp:

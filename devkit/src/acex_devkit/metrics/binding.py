@@ -20,6 +20,7 @@ from collections.abc import Iterable, Iterator
 from enum import StrEnum
 from importlib import resources
 from pathlib import Path
+from typing import Annotated
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
@@ -106,18 +107,24 @@ class IcmpBinding(Binding):
 class SnmpBinding(Binding):
     #: A scalar's OID with its instance (`.0`), or a column of `table`.
     oid: str = Field(pattern=NUMERIC_OID)
-    #: The table a column belongs to: the columns of one table are walked together.
+    #: The table a column belongs to: the columns of one table are walked together, a row per index.
     table: str | None = Field(None, pattern=NUMERIC_OID)
-    #: For a column: the column that gives each label, `interface` from `ifName`.
+    #: Other tables indexed as `table` is, whose columns join its rows: ifXTable and the EtherLike-MIB's
+    #: dot3StatsTable are indexed by ifIndex as ifTable is, so a row of each is the same interface.
+    joined: list[Annotated[str, Field(pattern=NUMERIC_OID)]] = []
+    #: For a column: the column that gives each label, `interface` from `ifDescr`.
     labels: dict[str, str] = {}
 
     @model_validator(mode="after")
     def _columns_of_the_table(self):
         if self.labels and self.table is None:
             raise ValueError("labels are read from columns, so a binding with labels names its table")
+        if self.joined and self.table is None:
+            raise ValueError("only a column's table can be joined by others")
+        tables = [self.table, *self.joined]
         for oid in [self.oid, *self.labels.values()] if self.table else []:
-            if not oid.startswith(f"{self.table}."):
-                raise ValueError(f"{oid} is not a column of the table {self.table}")
+            if not any(oid.startswith(f"{table}.") for table in tables):
+                raise ValueError(f"{oid} is not a column of the table {self.table} or of one joined to it")
         return self
 
 
