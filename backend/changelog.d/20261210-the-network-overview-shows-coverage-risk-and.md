@@ -1,6 +1,6 @@
 ---
 kind: added
-title: The network overview shows coverage, CVE exposure, full and flapping links, and where things are heading
+title: Network overview: coverage, CVE exposure, full and flapping links, direction
 audience: user
 ---
 The network overview now shows how much of the inventory telemetry reaches and how many configurations were collected

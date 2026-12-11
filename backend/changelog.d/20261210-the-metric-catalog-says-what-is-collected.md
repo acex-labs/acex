@@ -1,6 +1,6 @@
 ---
 kind: added
-title: The metric catalog says what is collected, and errors say why there are no metrics
+title: The metric catalog says what is collected, and errors say why
 audience: developer
 ---
 `GET /api/v1/observability/metrics` gives each metric `collected`: whether some telemetry agent collects it now. Without
