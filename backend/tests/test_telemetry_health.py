@@ -33,12 +33,20 @@ def test_an_agent_that_pings_sums_up_its_nodes_once_whatever_their_number():
 
 
 def test_an_agent_that_collects_nothing_a_flag_is_summed_up_from_has_no_aggregator():
-    """Uptime alone is no source of a node's health."""
+    """Uptime alone is no source of a node's health, nor is a syslog listener."""
     db = Db()
-    config = config_of(db, db.add_agent("a", [db.add_node("sw1", "192.0.2.1")], ["snmp"]))
+    config = config_of(db, db.add_agent("a", [db.add_node("sw1", "192.0.2.1")], ["syslog_rfc5424"]))
 
     assert "aggregators.starlark" not in config
     assert not HealthSummary.needed([Writes("system.uptime")])
+
+
+def test_an_agent_polling_snmp_sums_up_its_interfaces():
+    """The interfaces are bound from standard MIBs for every platform, so SNMP alone is a source of health."""
+    db = Db()
+    config = config_of(db, db.add_agent("a", [db.add_node("sw1", "192.0.2.1")], ["snmp"]))
+
+    assert config.count("[[aggregators.starlark]]") == 1
 
 
 def test_the_sources_are_those_the_catalog_sums_up_from():
