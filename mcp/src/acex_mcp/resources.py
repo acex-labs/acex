@@ -68,8 +68,11 @@ ENTITIES
               Exists whether or not it is deployed.
   logical     The desired-configuration template a node is built from. Its id
     node      appears on a node for traceability; no tool requires it.
-  site        A physical location.
+  site        A physical location. Placed in at most one region, directly or
+              through one of its availability zones.
   region      A logical grouping of sites.
+  availability A part of one region, such as a data centre or a power feed.
+    zone
   NED         The vendor driver used to render and parse a device's config.
               A node whose asset has no NED cannot have its desired config
               rendered.
@@ -107,6 +110,29 @@ TROUBLESHOOTING
      heavier than observed: use it when you suspect the device has changed
      since the last snapshot — the snapshot is old, or live state
      contradicts it.
+
+METRICS AND OPERATIONAL STATE
+
+  metric      A time series from telemetry: reachability (latency, loss),
+              system (CPU, memory), hardware (fans, PSUs) and interfaces
+              (traffic, errors, status). list_metrics names them and the
+              labels each can be filtered and grouped on; query_metrics
+              reads them.
+  counter     A metric that counts from when the device last started, such
+              as interface.in_octets. Its own value means nothing: query it
+              with transform "rate" (per second) or "increase".
+  baseline    The same window some time ago (compare_offset, e.g. "7d").
+              `deviation` says how far a series' mean is from the
+              baseline's, in its standard deviations: what is unusual for
+              that series, not just high.
+  oper state  What the drivers last read from a node, one snapshot per kind
+              (facts, lldp_neighbors), stamped with collected_at.
+              get_oper_state reads it. It has no history; metrics do.
+
+  Work wide, then narrow: query a metric over the scope of the question
+  with detail "summary", grouped by node_id or site, and compare the
+  statistics; then query the few series that stand out with detail
+  "series" to see their shape.
 
 TIMESTAMPS
 

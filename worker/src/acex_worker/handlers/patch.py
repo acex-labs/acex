@@ -11,7 +11,7 @@ from acex_client import Acex
 from acex_client.exceptions import AcexHTTPError
 from acex_devkit.configdiffer import ConfigDiffer, Diff
 from acex_devkit.drivers import NetworkElementDriver, Session
-from acex_devkit.models.config_snapshot import DeviceConfigUpload
+from acex_devkit.models.config_snapshot import ConfigReadReason, DeviceConfigUpload
 from acex_devkit.models.operations import (
     PatchApplyData,
     PatchApplyResult,
@@ -37,11 +37,18 @@ class PatchOperation(NodeOperation):
         self.desired = client.inventory.logical_nodes.configuration(id=self.node.logical_node_id).configuration
         return self.in_session(client, self.node, data)
 
-    async def read(self, driver: NetworkElementDriver, session: Session, scope: PatchScope) -> Diff:
+    async def read(
+        self,
+        driver: NetworkElementDriver,
+        session: Session,
+        scope: PatchScope,
+        reason: ConfigReadReason = ConfigReadReason.before_apply,
+    ) -> Diff:
         """What differs within the scope, read live. The read is masked before it is parsed, as an uploaded
-        one is, so a secret the device shows hashed matches the desired one."""
+        one is, so a secret the device shows hashed matches the desired one. The read is uploaded saying why it
+        was made: a change found before the patch was made outside the intent flow, one after it is the patch."""
         raw = await session.get_config()
-        await asyncio.to_thread(self.upload, raw)
+        await asyncio.to_thread(self.upload, raw, reason)
         observed = driver.parse(driver.mask(driver.normalize(raw)), self.node).configuration
         diff = ConfigDiffer().diff(desired_config=self.desired, observed_config=observed)
         return diff.scoped(scope.paths, scope.prune)
@@ -67,10 +74,11 @@ class PatchOperation(NodeOperation):
         ]
         return diff.model_copy(update=parts[0]), diff.model_copy(update=parts[1])
 
-    def upload(self, raw: str) -> None:
+    def upload(self, raw: str, reason: ConfigReadReason) -> None:
         """Keep the read as the node's observed configuration. Never fails the job."""
+        upload = DeviceConfigUpload(content=raw, reason=reason, job_id=self.job_id)
         try:
-            self.client.inventory.node_instances.upload_observed(self.node.id, payload=DeviceConfigUpload(content=raw))
+            self.client.inventory.node_instances.upload_observed(self.node.id, payload=upload)
         except AcexHTTPError as exc:
             if exc.status_code != 409:  # 409: unchanged since the last one
                 log.warning(f"Node {self.node.id}: uploading the configuration read failed: {exc}")
@@ -121,7 +129,8 @@ class HandlePatchApply(PatchOperation):
             )
         output = await session.apply(patch)
         left_out = [change.path for change in unrendered.get_all_changes()]
-        residual, _ = self.split(await self.read(driver, session, data), lambda change: change.path not in left_out)
+        after = await self.read(driver, session, data, ConfigReadReason.after_apply)
+        residual, _ = self.split(after, lambda change: change.path not in left_out)
         return PatchApplyResult(
             outcome=PatchOutcome.residual if not residual.is_empty() else PatchOutcome.applied,
             patch=driver.mask(patch),

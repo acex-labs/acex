@@ -4,6 +4,21 @@
   "name": "ACEX CLI",
   "releases": [
     {
+      "version": "5.2.0",
+      "date": "2026-12-11",
+      "entries": [
+        {
+          "id": "20261210-query-metrics-and-operational-state-from-the",
+          "kind": "added",
+          "title": "Query metrics and operational state from the command line",
+          "description": "`acex metrics list` lists the metrics ACEX collects. `acex metrics query reachability.latency site=HQ -r 1h --by\nnode_id --stats` shows statistics per node; without `--stats` it shows the points, one column per series.\n`--instant` gives one value per series, `--rate` or `--increase` reads a counter such as `interface.in_octets`, and\n`--bits` shows bytes as bits. `acex oper kinds` and `acex oper show facts --site HQ` show what the drivers last\ncollected from the nodes.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        }
+      ]
+    },
+    {
       "version": "5.1.0",
       "date": "2026-12-07",
       "entries": [

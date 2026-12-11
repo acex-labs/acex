@@ -8,12 +8,13 @@ Usage:
         print(node.hostname)
 
 Namespaces:
-    client.inventory         — sites, regions, contacts, assets, asset_clusters,
-                                collection_agents, credentials, logical_nodes,
-                                management_connections, node_instances,
-                                region_assignments, contact_assignments
-    client.observability     — agents (with bound outputs/rules/nodes), grafana
+    client.inventory         — sites, regions, availability_zones, contacts, assets,
+                                asset_clusters, collection_agents, credentials,
+                                logical_nodes, management_connections, node_instances,
+                                contact_assignments
+    client.observability     — agents (with bound outputs/rules/nodes), grafana, metrics (list, label_values, query)
     client.operations        — config_history, lldp
+    client.oper              — kinds, list, get, upload (the latest snapshot of driver-read state per node and kind)
     client.compliance        — overview, node, site, region
     client.policies          — software (OS and versions to run per vendor or hardware model)
     client.config_components — catalog, generate, reconcile, translate, drivers
@@ -43,6 +44,7 @@ from acex_client.resources.cve import Cves
 from acex_client.resources.inventory import InventoryNamespace
 from acex_client.resources.neds import Neds
 from acex_client.resources.observability import ObservabilityNamespace
+from acex_client.resources.oper import Oper
 from acex_client.resources.operations import OperationsNamespace
 from acex_client.resources.policies import PoliciesNamespace
 from acex_client.resources.system import SystemNamespace
@@ -85,6 +87,7 @@ class Acex:
         self.inventory = InventoryNamespace(self.rest)
         self.observability = ObservabilityNamespace(self.rest)
         self.operations = OperationsNamespace(self.rest)
+        self.oper = Oper(self.rest)
         self.compliance = Compliance(self.rest)
         self.policies = PoliciesNamespace(self.rest)
         self.config_components = ConfigComponents(self.rest)

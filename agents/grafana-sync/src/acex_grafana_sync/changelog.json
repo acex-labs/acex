@@ -4,6 +4,30 @@
   "name": "ACEX Grafana sync",
   "releases": [
     {
+      "version": "0.4.7",
+      "date": "2026-12-11",
+      "entries": [
+        {
+          "id": "20261211-an-existing-datasource-follows-what-acex-renders",
+          "kind": "fixed",
+          "title": "An existing datasource follows what ACEX renders",
+          "description": "A datasource that already existed in Grafana was never updated, so it kept what an older ACEX made of it: after the\ndashboards moved to SQL, the InfluxDB datasource stayed in InfluxQL and every panel failed. When what ACEX wants\nchanges, the agent now replaces an existing datasource with it (`PUT /api/datasources/uid/{uid}`). Manual edits of an\nACEX datasource are replaced too; set its credentials in the backend's InfluxDB settings instead.",
+          "breaking": false,
+          "audience": "admin",
+          "refs": []
+        },
+        {
+          "id": "20261208-dashboards-come-back-after-grafana-has",
+          "kind": "fixed",
+          "title": "Dashboards come back after Grafana has been restarted",
+          "description": "The sync agent only wrote to Grafana when the dashboards in ACEX changed. A Grafana without a persistent database is\nempty after a restart, so the dashboards stayed away until the agent was restarted too. Every round the agent now\nchecks that Grafana still has the datasource and the dashboards, and puts back what is missing.",
+          "breaking": false,
+          "audience": "admin",
+          "refs": []
+        }
+      ]
+    },
+    {
       "version": "0.4.0",
       "date": "2026-11-06",
       "entries": [

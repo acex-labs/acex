@@ -3,8 +3,7 @@
 import pytest
 from acex.database import Connection, DatabaseManager
 from acex.lldp.lldp_neighbor_manager import LldpNeighborManager
-from acex.models import LogicalNode, Node
-from acex.models.regions import SiteRegionAssignment
+from acex.models import AvailabilityZone, LogicalNode, Node, Region, Site
 from acex.topology import LldpTopologySource, TopologyService
 from acex_devkit.models.lldp_neighbor import LldpNeighborEntry, LldpNeighborUpload
 from fastapi import HTTPException
@@ -16,11 +15,21 @@ def db(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     manager = DatabaseManager(Connection(backend="sqlite", dbname="topology.db"))
     manager.create_tables()
+    # sto is in north through its availability zone, upp directly; mmo is in south.
     with Session(manager.connection.engine) as session:
-        session.add(SiteRegionAssignment(region_name="north", site_name="sto"))
-        session.add(SiteRegionAssignment(region_name="north", site_name="upp"))
-        session.add(SiteRegionAssignment(region_name="nordics", site_name="sto"))
-        session.add(SiteRegionAssignment(region_name="south", site_name="mmo"))
+        north, south = Region(name="north"), Region(name="south")
+        session.add_all([north, south])
+        session.flush()
+        zone = AvailabilityZone(name="sto-dc", region_id=north.id)
+        session.add(zone)
+        session.flush()
+        session.add_all(
+            [
+                Site(name="sto", availability_zone_id=zone.id),
+                Site(name="upp", region_id=north.id),
+                Site(name="mmo", region_id=south.id),
+            ]
+        )
         session.commit()
     return manager
 
@@ -86,14 +95,12 @@ class TestTheWholeNetwork:
         }
         assert len(graph.links) == 4
 
-    def should_describe_each_node_with_its_site_regions_and_role(self, topology, network):
+    def should_describe_each_node_with_its_site_region_zone_and_role(self, topology, network):
         nodes = {node.label: node for node in topology.graph().nodes}
+        sto, upp = nodes["sto-core"], nodes["upp-core"]
 
-        assert (nodes["sto-core"].site, nodes["sto-core"].regions, nodes["sto-core"].role) == (
-            "sto",
-            ["nordics", "north"],
-            "core",
-        )
+        assert (sto.site, sto.region, sto.availability_zone, sto.role) == ("sto", "north", "sto-dc", "core")
+        assert (upp.region, upp.availability_zone) == ("north", None)
         assert nodes["ap-1"].kind == "unmanaged"
         assert nodes["ap-1"].node_instance_id is None
 

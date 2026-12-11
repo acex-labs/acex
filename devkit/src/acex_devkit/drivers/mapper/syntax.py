@@ -2,10 +2,12 @@
 bind items to components in `ComposedConfiguration`. Every declaration works in both directions, so
 one declaration drives both render and parse."""
 
+import logging
 import re
 import types
 import typing
 from collections.abc import Iterator
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -16,6 +18,12 @@ from acex_devkit.drivers.mapper.tokens import TOKENS, Range, Token
 from acex_devkit.models.attribute_value import AttributeValue
 from acex_devkit.models.augment import AugmentAttributes
 from acex_devkit.models.reference import Reference
+
+logger = logging.getLogger(__name__)
+
+# Where a parse collects why a line of the right shape could not be read. `ParseRun` sets it, so a token
+# that gives up can say so without every `match` having to carry a list.
+unreadable: ContextVar[list[str] | None] = ContextVar("unreadable", default=None)
 
 
 class Tree:
@@ -218,7 +226,25 @@ class Pattern:
         m = self.regex.fullmatch(text)
         if m is None:
             return None
-        return {name: self.fields[name].parse(raw) for name, raw in m.groupdict().items() if raw is not None}
+        values = {}
+        for name, raw in m.groupdict().items():
+            if raw is None:
+                continue
+            try:
+                values[name] = self.fields[name].parse(raw)
+            except ValueError as error:
+                # The text has the right shape but a token can't read it.
+                # Like any line no pattern fits, it ends up unmatched instead of failing the whole parse, and
+                # the reason goes along with it.
+                reason = f"{self.text!r}: {{{name}}} cannot read {raw!r} ({error})"
+                logger.debug(
+                    "%r: {%s} could not read its text (%s)", self.text, name, type(error).__name__
+                )  # not the text: it may be a secret
+                notes = unreadable.get()
+                if notes is not None:
+                    notes.append(reason)
+                return None
+        return values
 
 
 class Item:

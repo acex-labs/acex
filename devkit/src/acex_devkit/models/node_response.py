@@ -8,7 +8,7 @@ from acex_devkit.models.asset import (
     AssetClusterResponse,
     AssetResponse,
 )
-from acex_devkit.models.base import PersistedResponse
+from acex_devkit.models.base import AuthoredByResponse, PersistedResponse
 from acex_devkit.models.collection_state import NodeCollectionStateResponse
 from acex_devkit.models.credential import CredentialRef
 from acex_devkit.models.logical_node import LogicalNodeResponse
@@ -52,11 +52,13 @@ class NodeBase(BaseModel):
     provision_status: NodeProvisionStatus | None = None
 
 
-class NodeListItem(PersistedResponse, NodeBase):
+class NodeListItem(PersistedResponse, NodeBase, AuthoredByResponse):
     hostname: str | None = None
     site: str | None = None
     role: str | None = None
-    regions: list[str] = []
+    #: The region of the node's site, directly or through its availability zone.
+    region: str | None = None
+    availability_zone: str | None = None
     vendor: str | None = None
     os: str | None = None
     ned_id: str | None = None
@@ -78,12 +80,14 @@ class NodeUpdate(BaseModel):
     provision_status: NodeProvisionStatus | None = None
 
 
-class NodeInstance(PersistedResponse, NodeBase):
+class NodeInstance(PersistedResponse, NodeBase, AuthoredByResponse):
     asset: Annotated[AssetResponse | AssetClusterResponse, Field(discriminator="type")]
     logical_node: LogicalNodeResponse
     management_connections: list[ManagementConnectionResponse] = []
     credentials: list[CredentialRef] = []
-    regions: list[str] = []
+    #: The region of the node's site, directly or through its availability zone.
+    region: str | None = None
+    availability_zone: str | None = None
     collection: NodeCollectionStateResponse | None = None
     created_at: datetime
     updated_at: datetime | None = None

@@ -1,7 +1,8 @@
 from acex.observability.registry import TelemetryRegistry
 from acex.observability.renderers.grafana import datasources as ds_renderer
-from acex.observability.renderers.grafana.dashboards import DASHBOARD_CAPABILITIES, DASHBOARDS
+from acex.observability.renderers.grafana.dashboards import DASHBOARDS, Collected
 from acex.observability.settings import InfluxDBSettings
+from acex_devkit.models.telemetry_agent import InfluxDBVersion
 from fastapi import HTTPException
 
 
@@ -20,41 +21,38 @@ class GrafanaRenderer:
         self.registry = registry
         self.influxdb_settings = influxdb_settings
 
-    def _offered(self, uid: str, granted: set) -> bool:
-        needs = DASHBOARD_CAPABILITIES.get(uid)
-        return needs is None or needs in granted
+    def readable(self) -> bool:
+        """Whether there is an InfluxDB 3 for the dashboards to read: without one every panel would fail."""
+        output = self.influxdb_settings.primary_output if self.influxdb_settings else None
+        return output is not None and output.version == InfluxDBVersion.v3
 
     def list_dashboards(self) -> list[dict]:
-        """The dashboards worth having: those of a kind some telemetry agent measures. A dashboard that is not
-        listed is not synced into Grafana, and is removed from it if it was."""
-        granted = self.registry.granted_capabilities()
-        return [
-            {"uid": uid, "title": title} for uid, (title, _builder) in DASHBOARDS.items() if self._offered(uid, granted)
-        ]
+        """The dashboards worth having: those of which something is collected, with an InfluxDB 3 to read it from.
+        A dashboard that is not listed is not synced into Grafana, and is removed from it if it was."""
+        if not self.readable():
+            return []
+        collected = Collected(self.registry.collected())
+        return [{"uid": d.uid, "title": d.title} for d in DASHBOARDS.values() if d.offered(collected)]
 
     def get_dashboard(self, uid: str) -> dict:
-        entry = DASHBOARDS.get(uid)
-        if entry is None:
-            raise HTTPException(status_code=404, detail=f"Dashboard '{uid}' not found")
-        if not self._offered(uid, self.registry.granted_capabilities()):
-            raise HTTPException(
-                status_code=404,
-                detail=(
-                    f"Dashboard '{uid}' shows {DASHBOARD_CAPABILITIES[uid]} telemetry, and no telemetry agent "
-                    f"is granted the {DASHBOARD_CAPABILITIES[uid]} capability."
-                ),
-            )
-        _title, builder = entry
-        dashboard = builder(self.registry)
+        dashboard = DASHBOARDS.get(uid)
         if dashboard is None:
+            raise HTTPException(status_code=404, detail=f"Dashboard '{uid}' not found")
+        if not self.readable():
+            raise HTTPException(
+                status_code=404,
+                detail=f"Dashboard '{uid}' reads InfluxDB 3, and none is configured: set ACEX_INFLUXDB_URL.",
+            )
+        rendered = dashboard.render(Collected(self.registry.collected()))
+        if rendered is None:
             raise HTTPException(
                 status_code=404,
                 detail=(
-                    f"Dashboard '{uid}' has no relevant telemetry components — "
-                    "register matching nodes/components first."
+                    f"Dashboard '{uid}' shows nothing that is collected: no telemetry agent collects what it shows. "
+                    "Grant an agent a capability, for nodes with a binding of its metrics."
                 ),
             )
-        return dashboard
+        return rendered
 
     def list_datasources(self) -> list[dict]:
         if self.influxdb_settings is None:

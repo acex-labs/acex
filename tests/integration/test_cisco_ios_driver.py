@@ -1,9 +1,14 @@
 """Which Cisco assets the two CLI drivers take on, and what the IOS driver reads and writes."""
 
+from ipaddress import IPv4Network
+
+import pytest
+from acex_devkit.models.acl_model import AddressWildcard
 from acex_devkit.models.asset import Asset
 from acex_devkit.models.platform import OS, Vendor
 from acex_driver_cisco_ios_cli.codec import CiscoIOSCodec
 from acex_driver_cisco_ios_cli.driver import CiscoIOSCLIDriver
+from acex_driver_cisco_iosxe_cli.codec import CiscoIOSXECodec
 from acex_driver_cisco_iosxe_cli.driver import CiscoIOSXECLIDriver
 
 
@@ -244,3 +249,54 @@ def test_remarks_in_numbered_access_lists_stay_unmatched():
     result = CiscoIOSCodec().parse("access-list 5 remark management\naccess-list 5 permit any\n", None)
 
     assert [u.line for u in result.metadata.unmatched] == ["access-list 5 remark management"]
+
+
+NON_CONTIGUOUS_WILDCARD = """\
+ip access-list standard MGMT
+ 10 permit 10.99.0.0 0.0.0.255
+ 20 permit 10.5.1.0 0.0.0.254
+ 30 deny any
+!
+ip access-list extended EDGE
+ 10 permit tcp 10.10.0.0 0.0.255.255 any eq 22
+ 20 permit ip 10.20.0.1 0.0.0.254 any
+!
+hostname core-1
+"""
+
+
+@pytest.mark.parametrize("codec", [CiscoIOSCodec, CiscoIOSXECodec], ids=["ios", "iosxe"])
+def test_an_acl_entry_with_a_non_contiguous_wildcard_mask_is_read_as_address_and_wildcard(codec):
+    result = codec().parse(NON_CONTIGUOUS_WILDCARD, None)
+
+    config = result.configuration
+    assert list(entries(config, "MGMT")) == ["10", "20", "30"]
+    assert list(entries(config, "EDGE")) == ["10", "20"]
+    assert config.system.config.hostname.value == "core-1"
+    assert result.metadata.unmatched == []
+
+    irregular = entries(config, "MGMT")["20"].source_address.value
+    assert irregular == AddressWildcard(address="10.5.1.0", wildcard="0.0.0.254")
+    assert entries(config, "MGMT")["10"].source_address.value == IPv4Network("10.99.0.0/24")
+
+
+@pytest.mark.parametrize("codec", [CiscoIOSCodec, CiscoIOSXECodec], ids=["ios", "iosxe"])
+def test_an_address_and_wildcard_mask_is_written_back_as_read(codec):
+    parsed = codec().parse(NON_CONTIGUOUS_WILDCARD, None)
+
+    rendered = codec().render(parsed.configuration, None).payload
+
+    assert "permit 10.5.1.0 0.0.0.254" in rendered
+    assert "permit ip 10.20.0.1 0.0.0.254 any" in rendered
+    assert "permit tcp 10.10.0.0 0.0.255.255 any eq 22" in rendered
+
+
+def test_an_address_and_wildcard_mask_survives_json():
+    config = CiscoIOSCodec().parse(NON_CONTIGUOUS_WILDCARD, None).configuration
+
+    again = type(config).model_validate_json(config.model_dump_json())
+
+    assert entries(again, "MGMT")["20"].source_address.value == AddressWildcard(
+        address="10.5.1.0", wildcard="0.0.0.254"
+    )
+    assert entries(again, "MGMT")["10"].source_address.value == IPv4Network("10.99.0.0/24")

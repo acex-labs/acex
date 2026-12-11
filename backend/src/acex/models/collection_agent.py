@@ -1,3 +1,4 @@
+from acex.models.authorship import Authored
 from acex_devkit.models.collection_agent import (
     CollectionAgentAck,
     CollectionAgentCreate,
@@ -19,7 +20,7 @@ class CollectionAgentBase(CollectionAgentSchema, SQLModel):
     pass
 
 
-class CollectionAgent(CollectionAgentBase, table=True):
+class CollectionAgent(CollectionAgentBase, Authored, table=True):
     id: int | None = Field(default=None, primary_key=True)
     config_revision: int = Field(default=0)
     last_manifest_poll: str | None = None

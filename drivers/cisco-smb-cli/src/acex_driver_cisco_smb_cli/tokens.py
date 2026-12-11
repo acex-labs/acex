@@ -4,6 +4,7 @@ import ipaddress
 from typing import Any
 
 from acex_devkit.drivers.mapper.tokens import Token, Vlans
+from acex_devkit.models.acl_model import AddressWildcard, acl_address
 
 
 class Text(Token):
@@ -36,12 +37,13 @@ class AclAddress(Token):
         if text == "any":
             return "any"
         address, wildcard = text.split()
-        mask = ipaddress.IPv4Address(int(ipaddress.IPv4Address(wildcard)) ^ 0xFFFFFFFF)
-        return ipaddress.IPv4Network(f"{address}/{mask}", strict=False)
+        return acl_address(address, wildcard)
 
     def render(self, value: Any) -> str | None:
         if value == "any":
             return "any"
+        if isinstance(value, AddressWildcard):
+            return str(value)
         network = ipaddress.IPv4Network(value)
         return f"{network.network_address} {network.hostmask}"
 

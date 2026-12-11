@@ -24,8 +24,11 @@ class NodeOperation(Handler):
     job's error."""
 
     data: type[BaseModel]
+    #: The job being run: what the operation uploads is told to come from it.
+    job_id: int | None = None
 
     def handle(self, client: Acex, job: JobResponse) -> BaseModel:
+        self.job_id = job.id
         data = self.data.model_validate(job.data)
         log.info(f"Job {job.id}: {job.type} on node {data.node_id}")
         return self.on_node(client, data.node_id, data)

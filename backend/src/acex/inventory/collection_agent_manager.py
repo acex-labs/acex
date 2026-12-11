@@ -1,6 +1,7 @@
 from datetime import UTC, datetime
 
 from acex.models.asset import Asset, AssetCluster
+from acex.models.authorship import audit_of, touch
 from acex.models.collection_agent import (
     CollectionAgent,
     CollectionAgentMatchRule,
@@ -11,7 +12,7 @@ from acex.models.credential import Credential, NodeCredential
 from acex.models.logical_node import LogicalNode
 from acex.models.management_connections import ManagementConnection
 from acex.models.node import Node
-from acex.models.regions import SiteRegionAssignment
+from acex.placements import Placements
 from acex.utils.agent_node_links import set_agent_nodes
 from acex.utils.agent_times import now_text, with_zone
 from acex.utils.collection_state import record, summary_for
@@ -59,17 +60,7 @@ class CollectionAgentManager:
                 if rule.role:
                     statement = statement.where(LogicalNode.role.ilike(f"{rule.role}%"))
                 if rule.region:
-                    site_names = list(
-                        session.exec(
-                            select(SiteRegionAssignment.site_name).where(
-                                SiteRegionAssignment.region_name == rule.region
-                            )
-                        ).all()
-                    )
-                    if site_names:
-                        statement = statement.where(LogicalNode.site.in_(site_names))
-                    else:
-                        continue
+                    statement = statement.where(LogicalNode.site.in_(Placements.sites_in_regions([rule.region])))
 
             needs_asset = any([rule.vendor, rule.os])
             if needs_asset:
@@ -113,6 +104,7 @@ class CollectionAgentManager:
             agent_version=agent.agent_version,
             build_id=agent.build_id,
             build_ref=agent.build_ref,
+            **audit_of(agent),
             nodes=explicit_node_ids,
             rules=[
                 CollectionAgentMatchRuleResponse(
@@ -234,6 +226,7 @@ class CollectionAgentManager:
             link = CollectionAgentNodeLink(collection_agent_id=id, node_id=node_id)
             session.add(link)
             self._bump_revision(session, id)
+            touch(session, agent)
             session.commit()
         finally:
             session.close()
@@ -252,6 +245,7 @@ class CollectionAgentManager:
 
             session.delete(link)
             self._bump_revision(session, id)
+            touch(session, session.get(CollectionAgent, id))
             session.commit()
         finally:
             session.close()
@@ -293,6 +287,7 @@ class CollectionAgentManager:
             )
             session.add(rule)
             self._bump_revision(session, id)
+            touch(session, agent)
             session.commit()
             session.refresh(rule)
             return CollectionAgentMatchRuleResponse(
@@ -322,6 +317,7 @@ class CollectionAgentManager:
 
             session.delete(rule)
             self._bump_revision(session, id)
+            touch(session, session.get(CollectionAgent, id))
             session.commit()
         finally:
             session.close()

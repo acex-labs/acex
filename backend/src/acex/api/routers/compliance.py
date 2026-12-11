@@ -12,6 +12,11 @@ def create_router(automation_engine):
     )
     # The API starts measuring the installation in the background when it starts.
     automation_engine.compliance = compliance
+    # Each measurement is written to InfluxDB, and a node whose configuration changed is measured again at once.
+    publisher = getattr(automation_engine, "metrics_publisher", None)
+    if publisher is not None:
+        compliance.on_measured.append(publisher.compliance)
+        automation_engine.device_config_manager.on_changed.append(compliance.changed)
 
     router.add_api_route("", compliance.latest_overview, methods=["GET"], tags=tags)
     router.add_api_route("/nodes/{node_instance_id}", compliance.node, methods=["GET"], tags=tags)
@@ -20,9 +25,7 @@ def create_router(automation_engine):
 
     # Software compliance asset by asset. A plain function, so the server runs it on a worker thread: it reads the
     # database and decides in memory, and does not hold up other requests.
-    software_assets = SoftwareAssets(
-        automation_engine.db, compliance.software, automation_engine.inventory.region_assignment_manager
-    )
+    software_assets = SoftwareAssets(automation_engine.db, compliance.software, automation_engine.inventory.placements)
     router.add_api_route("/software/assets", software_assets.query, methods=["GET"], tags=tags)
 
     return router

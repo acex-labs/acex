@@ -32,6 +32,7 @@ class GrafanaAgent:
         self.base = f"{client.api_url}/observability/grafana"
         self._last_digest: str | None = None
         self._last_apply_succeeded = False
+        self._synced_uids: set[str] = set()
 
     def run(self):
         logger.info(
@@ -62,7 +63,8 @@ class GrafanaAgent:
             return
 
         digest = self._digest(desired)
-        if digest == self._last_digest and self._last_apply_succeeded:
+        unchanged = digest == self._last_digest and self._last_apply_succeeded
+        if unchanged and self._grafana_holds(desired):
             logger.debug(f"Desired state unchanged (digest={digest[:8]}), skipping reconcile")
             return
 
@@ -70,6 +72,8 @@ class GrafanaAgent:
             logger.info(f"Initial reconcile (digest={digest[:8]})")
         elif digest != self._last_digest:
             logger.info(f"Desired state changed ({self._last_digest[:8]} -> {digest[:8]}), reconciling")
+        elif unchanged:
+            logger.info("Grafana no longer holds what was synced, reconciling")
         else:
             logger.info("Retrying reconcile after previous failure")
 
@@ -110,20 +114,33 @@ class GrafanaAgent:
 
     # --- Apply ---
 
+    def _grafana_holds(self, desired: dict) -> bool:
+        """A Grafana without a persistent database starts over empty on every restart."""
+        if not all(self.grafana.datasource_exists(body["uid"]) for body in desired["datasources"]):
+            return False
+        present = {entry.get("uid") for entry in self.grafana.list_dashboards_in_folder(self.folder_uid)}
+        return self._synced_uids <= present
+
     def _apply(self, desired: dict) -> bool:
         ok = True
 
+        # This runs when what ACEX wants changed, or Grafana lost what was synced. A datasource that exists is
+        # replaced by what ACEX wants: Grafana does not hand back its secrets, so it cannot be compared, and one
+        # left as it was keeps what an older ACEX made of it (e.g. InfluxQL where the dashboards now read SQL).
         for body in desired["datasources"]:
             uid = body["uid"]
-            if self.grafana.datasource_exists(uid):
-                logger.debug(f"Datasource {uid} already exists, skipping")
-                continue
+            exists = self.grafana.datasource_exists(uid)
             try:
-                self.grafana.create_datasource(body)
-                logger.info(f"Created Grafana datasource uid={uid} name={body.get('name')!r}")
+                if exists:
+                    self.grafana.update_datasource(body)
+                    logger.info(f"Updated Grafana datasource uid={uid} name={body.get('name')!r}")
+                else:
+                    self.grafana.create_datasource(body)
+                    logger.info(f"Created Grafana datasource uid={uid} name={body.get('name')!r}")
             except requests.HTTPError as e:
                 ok = False
-                logger.error(f"Failed to create datasource {uid}: {e.response.status_code} {e.response.text}")
+                action = "update" if exists else "create"
+                logger.error(f"Failed to {action} datasource {uid}: {e.response.status_code} {e.response.text}")
 
         applied_uids: set[str] = set()
         for dashboard in desired["dashboards"]:
@@ -149,6 +166,8 @@ class GrafanaAgent:
             except requests.HTTPError as e:
                 ok = False
                 logger.error(f"Failed to upsert dashboard {uid}: {e.response.status_code} {e.response.text}")
+
+        self._synced_uids = applied_uids
 
         if self.prune_dashboards:
             desired_uids = {d["uid"] for d in desired["dashboards"]}

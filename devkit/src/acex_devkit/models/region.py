@@ -1,6 +1,6 @@
 from pydantic import BaseModel, Field
 
-from acex_devkit.models.base import PersistedResponse
+from acex_devkit.models.base import AuthoredResponse, PersistedResponse
 
 
 class RegionBase(BaseModel):
@@ -16,6 +16,15 @@ class RegionSiteInfo(BaseModel):
     country: str | None = None
     latitude: float | None = None
     longitude: float | None = None
+    #: The availability zone the site is in; None for a site placed directly in the region.
+    availability_zone: str | None = None
+
+
+class RegionZoneInfo(BaseModel):
+    id: int
+    name: str
+    display_name: str | None = None
+    description: str | None = None
 
 
 class RegionCreate(RegionBase):
@@ -28,5 +37,7 @@ class RegionUpdate(BaseModel):
     description: str | None = None
 
 
-class RegionResponse(PersistedResponse, RegionBase):
+class RegionResponse(PersistedResponse, RegionBase, AuthoredResponse):
+    availability_zones: list[RegionZoneInfo] = []
+    #: Every site in the region, directly and through its availability zones.
     sites: list[RegionSiteInfo] = []

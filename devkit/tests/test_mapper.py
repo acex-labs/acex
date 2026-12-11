@@ -15,6 +15,7 @@ from acex_devkit.drivers.mapper import (
     Section,
     Vlans,
 )
+from acex_devkit.drivers.mapper.tokens import Token
 from acex_devkit.models.composed_configuration import (
     ComposedConfiguration,
     EthernetCsmacdInterface,
@@ -184,6 +185,42 @@ def test_pattern_optional_segment():
     assert pattern.render({"prefer": True}) is None
     assert pattern.match("ntp server 1.1.1.1") == {"address": "1.1.1.1"}
     assert pattern.match("ntp server 1.1.1.1 burst") is None
+
+
+def test_a_token_that_cannot_read_its_text_leaves_the_line_unmatched():
+    class Even(Token):
+        regex = r"\d+"
+
+        def parse(self, text: str) -> int:
+            if int(text) % 2:
+                raise ValueError(text)
+            return int(text)
+
+    pattern = Pattern("queue {depth}", {"depth": Even()})
+    assert pattern.match("queue 4") == {"depth": 4}
+    assert pattern.match("queue 5") is None
+
+
+def test_why_a_token_could_not_read_a_line_is_kept_for_the_unmatched_line():
+    class Picky(Token):
+        regex = r"\S+"
+
+        def parse(self, text: str) -> str:
+            if text.startswith("bad"):
+                raise ValueError("starts with bad")
+            return text
+
+    class PickyNtp(Block):
+        path = "system.ntp.servers"
+        header = Line("ntp server {address}", address=Picky())
+        component = NtpServer
+
+    result = Mapper([PickyNtp()]).parse("ntp server 1.1.1.1\nntp server bad-one\nsomething else\n")
+
+    reasons = {u.line: u.reason for u in result.metadata.unmatched}
+    assert list(reasons) == ["ntp server bad-one", "something else"]
+    assert "{address} cannot read 'bad-one' (starts with bad)" in reasons["ntp server bad-one"]
+    assert reasons["something else"] is None
 
 
 def test_parse_lines_and_dispatch():

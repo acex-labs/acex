@@ -1,13 +1,15 @@
 import inspect
 from typing import Annotated
 
-from acex.inventory.region_assignment_manager import site_names_allowed
-from acex.models.sites import Site, SiteBase
+from acex.inventory.uniqueness import SITE_NAME, as_id, require_text, unique
+from acex.models.authorship import dump_with_audit
+from acex.models.sites import Site
+from acex.placements import NOWHERE, Placement
 from acex.search.match import as_list, distinct_values, exact_any, quick_match
 from acex_devkit.models.contact import ContactResponse
 from acex_devkit.models.pagination import PaginatedResponse
-from acex_devkit.models.site import SiteResponse
-from fastapi import Query
+from acex_devkit.models.site import SiteCreate, SiteResponse, SiteUpdate
+from fastapi import HTTPException, Query
 from pydantic import BaseModel
 
 
@@ -32,11 +34,11 @@ class SiteService:
         else:
             return method(*args, **kwargs)
 
-    async def _enrich_data(self, site):
-        """Berika site med tillhörande kontakter via assignments."""
+    async def _enrich_data(self, site, placement: Placement | None = None):
+        """Berika site med tillhörande kontakter via assignments, och var den är placerad."""
         if site is None:
             return None
-        data = site.model_dump() if hasattr(site, "model_dump") else dict(site)
+        data = dump_with_audit(site) if hasattr(site, "model_dump") else dict(site)
         contacts = []
         if self.inventory and hasattr(self.inventory, "contact_assignment_manager"):
             assignments = self.inventory.contact_assignment_manager.list_assignments(site_name=site.name)
@@ -45,11 +47,19 @@ class SiteService:
                 if result.items:
                     contacts.append(ContactResponse.model_validate(result.items[0].model_dump()))
         data["contacts"] = contacts
+        placement = placement or self.inventory.placements.of_site(site.name)
+        data["region"], data["availability_zone"] = placement.region, placement.availability_zone
         return SiteResponse(**data)
 
-    async def create(self, site: SiteBase):
-        result = await self._call_method(self.adapter.create, Site(**site.model_dump()))
-        return result
+    async def create(self, site: SiteCreate) -> SiteResponse:
+        name = require_text(site.name, "name")
+        region_id, zone_id = self.inventory.placements.ids_of(site.region, site.availability_zone)
+        fields = site.model_dump(exclude={"region", "availability_zone"}) | {"name": name}
+        async with unique(self.adapter, SITE_NAME, name):
+            created = await self._call_method(
+                self.adapter.create, Site(**fields, region_id=region_id, availability_zone_id=zone_id)
+            )
+        return await self._enrich_data(created)
 
     async def get(self, id: str) -> SiteResponse:
         result = await self._call_method(self.adapter.get, id)
@@ -62,16 +72,18 @@ class SiteService:
         city: Annotated[list[str] | None, Query()] = None,
         country: Annotated[list[str] | None, Query()] = None,
         region: Annotated[list[str] | None, Query()] = None,
+        availability_zone: Annotated[list[str] | None, Query()] = None,
         limit: int | None = 100,  # None: every item
         offset: int = 0,
         q: str | None = None,  # text found in the name, display name, city, country or address
     ) -> PaginatedResponse[SiteResponse]:
         """The sites, filtered and searched, a page of them.
 
-        `city`, `country` and `region` may each be given more than once: a site matches a filter when it has any of its
-        values. `city` and `country` match a whole value, ignoring case, and a `region` is every site in it. `name` and
-        `display_name` are matched as a part of the name. Every filter narrows the result together with the others,
-        and with `q`.
+        `city`, `country`, `region` and `availability_zone` may each be given more than once: a site matches a filter
+        when it has any of its values. `city` and `country` match a whole value, ignoring case. A `region` is every
+        site in it, directly or through its availability zones, and an `availability_zone` every site in that zone.
+        `name` and `display_name` are matched as a part of the name. Every filter narrows the result together with
+        the others, and with `q`.
         """
 
         query_filters = {
@@ -84,10 +96,7 @@ class SiteService:
         }
 
         extra_filters = []
-        regions = as_list(region) if hasattr(self.inventory, "region_assignment_manager") else []
-        site_names = site_names_allowed(
-            lambda name: self.inventory.region_assignment_manager.site_names_in(name), regions, []
-        )
+        site_names = self.inventory.placements.allowed(as_list(region), [], as_list(availability_zone))
         if site_names is not None and not site_names:
             return PaginatedResponse(items=[], total=0, limit=limit, offset=offset)
         if site_names:
@@ -106,12 +115,35 @@ class SiteService:
         result = await self._call_method(
             self.adapter.query, filters=query_filters, extra_filters=extra_filters or None, limit=limit, offset=offset
         )
-        items = [await self._enrich_data(s) for s in result["items"]]
+        placements = self.inventory.placements.of(s.name for s in result["items"])
+        items = [await self._enrich_data(s, placements.get(s.name, NOWHERE)) for s in result["items"]]
         return PaginatedResponse(items=items, total=result["total"], limit=limit, offset=offset)
 
-    async def update(self, id: str, site: Site):
-        result = await self._call_method(self.adapter.update, id, site)
-        return result
+    async def update(self, id: str, site: SiteUpdate) -> SiteResponse:
+        """Change the fields given. Giving `region` or `availability_zone` replaces the site's placement with what is
+        given, and null places it nowhere. The nodes at a site that moves are in another region then, so the
+        telemetry agents covering them get a new config."""
+        current = await self._call_method(self.adapter.get, id)
+        if current is None:
+            raise HTTPException(status_code=404, detail="Site not found")
+        given = site.model_fields_set
+        fields = site.model_dump(include=given - {"region", "availability_zone"})
+        if "name" in fields:
+            fields["name"] = require_text(fields["name"], "name")
+        placed = given & {"region", "availability_zone"}
+        if placed:
+            region_id, zone_id = self.inventory.placements.ids_of(site.region, site.availability_zone)
+            fields["region_id"], fields["availability_zone_id"] = region_id, zone_id
+        renamed = "name" in fields and fields["name"] != current.name
+        moved = placed and (fields["region_id"], fields["availability_zone_id"]) != (
+            current.region_id,
+            current.availability_zone_id,
+        )
+        node_ids = self.inventory.placements.node_ids_at([current.name]) if moved else []
+        async with unique(self.adapter, SITE_NAME, fields.get("name"), exclude_id=as_id(id), skip=not renamed):
+            with self.inventory.telemetry_agent_manager.bumping_revisions_for_nodes(node_ids):
+                updated = await self._call_method(self.adapter.update, id, fields)
+        return await self._enrich_data(updated)
 
     async def delete(self, id: str):
         result = await self._call_method(self.adapter.delete, id)

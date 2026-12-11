@@ -1,6 +1,7 @@
 import builtins
 from contextlib import contextmanager
 
+from acex.models.authorship import audit_of, touch
 from acex.models.credential import (
     CREDENTIAL_TYPE_FIELDS,
     Credential,
@@ -87,6 +88,7 @@ class CredentialManager:
             credential_type=cred.credential_type,
             source=cred.source,
             vault_path=cred.vault_path,
+            **audit_of(cred),
             fields=[
                 CredentialFieldResponse(
                     field_name=f.field_name,
@@ -182,6 +184,9 @@ class CredentialManager:
 
             if payload.fields is not None:
                 self._validate_fields(cred.credential_type, payload.fields)
+                # The secrets are rows of their own and cannot be compared (they are stored encrypted), so sending
+                # them is the edit. Only the row of the credential says who changed it.
+                touch(session, cred)
                 session.exec(delete(CredentialField).where(CredentialField.credential_id == cred.id))
                 db_fields = self._save_fields(session, cred.id, cred.credential_type, payload.fields)
             else:

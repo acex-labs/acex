@@ -5,6 +5,7 @@ from importlib.metadata import version
 from pathlib import Path
 
 from acex.api import auth as _auth
+from acex.api.actor import bind_actor
 from acex.audit import AuditMiddleware
 from acex.constants import BASE_URL
 from acex.jobs.dispatcher import JobDispatcher
@@ -75,6 +76,10 @@ class Api:
             compliance = getattr(automation_engine, "compliance", None)
             if compliance is not None:
                 compliance.start()
+            # The inventory and the CVEs are written to InfluxDB every hour.
+            publisher = getattr(automation_engine, "metrics_publisher", None)
+            if publisher is not None:
+                publisher.start()
             if audit_requests.enabled:
                 audit_requests.start()
             yield
@@ -83,6 +88,8 @@ class Api:
             dispatcher.cancel()
             if compliance is not None:
                 compliance.stop()
+            if publisher is not None:
+                publisher.stop()
             if git_sync is not None:
                 git_sync.cancel()
 
@@ -92,7 +99,7 @@ class Api:
             docs_url=f"{BASE_URL}/docs",
             version=version("acex"),
             lifespan=lifespan,
-            dependencies=[Depends(lambda: automation_engine), Depends(_auth.get_current_user)],
+            dependencies=[Depends(lambda: automation_engine), Depends(_auth.get_current_user), Depends(bind_actor)],
         )
 
         if settings.oidc.issuer_url is not None:

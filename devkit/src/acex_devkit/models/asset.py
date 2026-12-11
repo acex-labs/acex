@@ -3,7 +3,7 @@ from typing import Literal
 from pydantic import BaseModel, model_validator
 
 from acex_devkit import os_versions  # noqa: F401  (registers the version schemes)
-from acex_devkit.models.base import PersistedResponse
+from acex_devkit.models.base import AuthoredResponse, PersistedResponse
 from acex_devkit.models.os_version import OsVersionScheme
 from acex_devkit.models.platform import OS, Vendor
 
@@ -49,7 +49,7 @@ class AssetUpdate(BaseModel):
     ned_id: str | None = None
 
 
-class AssetResponse(PersistedResponse, Asset):
+class AssetResponse(PersistedResponse, Asset, AuthoredResponse):
     type: Literal["asset"] = "asset"
 
 
@@ -68,10 +68,14 @@ class AssetClusterUpdate(BaseModel):
     asset_ids: list[int] | None = None
 
 
+class AssetClusterRowResponse(PersistedResponse, AssetClusterBase, AuthoredResponse):
+    """The cluster itself, as the list, create and edit return it, without the assets that a read of one looks up."""
+
+
 class AssetClusterAssetResponse(PersistedResponse, Asset):
     cluster_index: int | None = None
 
 
-class AssetClusterResponse(PersistedResponse, AssetClusterBase):
+class AssetClusterResponse(PersistedResponse, AssetClusterBase, AuthoredResponse):
     type: Literal["asset_cluster"] = "asset_cluster"
     assets: list[AssetClusterAssetResponse] = []

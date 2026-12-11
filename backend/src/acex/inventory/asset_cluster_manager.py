@@ -1,8 +1,10 @@
 from acex.models.asset import AssetCluster, AssetClusterLink
+from acex.models.authorship import audit_of, touch
 from acex_devkit.models.asset import (
     AssetClusterAssetResponse,
     AssetClusterCreate,
     AssetClusterResponse,
+    AssetClusterRowResponse,
     AssetClusterUpdate,
 )
 from fastapi import HTTPException
@@ -22,7 +24,18 @@ class AssetClusterManager:
                     detail=f"Asset {asset_id} is already assigned to cluster {link.cluster_id}",
                 )
 
-    def create_cluster(self, payload: AssetClusterCreate) -> AssetCluster:
+    @staticmethod
+    def _member_ids(session, cluster_id: int) -> list[int]:
+        """The assets of the cluster, in the order they are kept."""
+        return list(
+            session.exec(
+                select(AssetClusterLink.asset_id)
+                .where(AssetClusterLink.cluster_id == cluster_id)
+                .order_by(AssetClusterLink.order, AssetClusterLink.asset_id)
+            ).all()
+        )
+
+    def create_cluster(self, payload: AssetClusterCreate) -> AssetClusterRowResponse:
         session = next(self.db.get_session())
         try:
             self._check_assets_available(session, payload.asset_ids)
@@ -40,7 +53,7 @@ class AssetClusterManager:
         finally:
             session.close()
 
-    def list_clusters(self) -> list[AssetCluster]:
+    def list_clusters(self) -> list[AssetClusterRowResponse]:
         session = next(self.db.get_session())
         try:
             return session.exec(select(AssetCluster)).all()
@@ -72,11 +85,13 @@ class AssetClusterManager:
             ]
             assets.sort(key=lambda a: a.cluster_index if a.cluster_index is not None else 0)
 
-            return AssetClusterResponse(id=cluster.id, name=cluster.name, ned_id=cluster.ned_id, assets=assets)
+            return AssetClusterResponse(
+                id=cluster.id, name=cluster.name, ned_id=cluster.ned_id, assets=assets, **audit_of(cluster)
+            )
         finally:
             session.close()
 
-    def update_cluster(self, id: int, payload: AssetClusterUpdate) -> AssetCluster:
+    def update_cluster(self, id: int, payload: AssetClusterUpdate) -> AssetClusterRowResponse:
         session = next(self.db.get_session())
         try:
             cluster = session.get(AssetCluster, id)
@@ -90,6 +105,10 @@ class AssetClusterManager:
 
             if payload.asset_ids is not None:
                 self._check_assets_available(session, payload.asset_ids, exclude_cluster_id=id)
+                # The members are rows of their own. The edit page sends them back with every save, so only a list
+                # that differs, in members or in order, is a change of the cluster.
+                if self._member_ids(session, id) != list(payload.asset_ids):
+                    touch(session, cluster)
                 session.exec(AssetClusterLink.__table__.delete().where(AssetClusterLink.cluster_id == id))
                 for order, asset_id in enumerate(payload.asset_ids):
                     link = AssetClusterLink(asset_id=asset_id, cluster_id=id, order=order)

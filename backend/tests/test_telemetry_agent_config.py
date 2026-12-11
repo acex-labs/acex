@@ -12,6 +12,7 @@ from acex.observability.agents.models import (
     TelemetryAgentCapabilityLink,
     TelemetryAgentNodeLink,
 )
+from acex.observability.components.base import NodeTarget
 from acex.observability.components.icmp_ping import IcmpPingTelemetry
 from acex.observability.registry import TelemetryRegistry
 from acex_devkit.models.node_response import NodeAdminStatus
@@ -215,7 +216,8 @@ def test_last_config_poll_set_only_after_successful_render(db):
 
 
 def test_coverage_is_opt_in(db):
-    """Listings and plain gets (what telemetry agents poll) skip the providers."""
+    """Listings and plain gets (what telemetry agents poll) skip the providers, but for the first poll of an agent
+    a process answers, which compares the config it renders with the one the agent was given."""
     nid = _add_node(db, hostname="r2", ip="10.0.0.1")  # renderable → SNMP would look up credentials
     agent_id = _add_agent(db, node_ids=[nid], capabilities=["icmp", "snmp"])
     creds = _CredentialManager()
@@ -223,6 +225,8 @@ def test_coverage_is_opt_in(db):
 
     [listed] = tam.query()
     assert listed.node_coverage == []
+    tam.get(agent_id)
+    creds.lookups.clear()
     plain = tam.get(agent_id)
     assert plain.node_coverage == []
     assert plain.resolved_nodes == [nid]
@@ -230,6 +234,86 @@ def test_coverage_is_opt_in(db):
 
     assert [n.node_id for n in tam.get(agent_id, include_coverage=True).node_coverage] == [nid]
     assert creds.lookups == [nid]  # opting in does run them
+
+
+def _revision(db, agent_id: int) -> int:
+    with Session(db.engine) as s:
+        return s.get(TelemetryAgent, agent_id).config_revision
+
+
+def _acked(db, agent_id: int) -> None:
+    """The agent acked its latest revision, as it does after each poll."""
+    with Session(db.engine) as s:
+        agent = s.get(TelemetryAgent, agent_id)
+        agent.acked_revision = agent.config_revision
+        s.commit()
+
+
+def _given_by_an_older_backend(db, agent_id: int) -> None:
+    """The agent was given a config this backend no longer renders, e.g. before new bindings were shipped."""
+    with Session(db.engine) as s:
+        s.get(TelemetryAgent, agent_id).config_digest = "0" * 64
+        s.commit()
+
+
+def test_a_running_agent_gets_what_a_new_backend_renders(db):
+    """An agent fetches its config only when its revision changes, and a new backend version changes what is
+    rendered without anyone editing the agent: the first poll a process answers bumps the revision, once."""
+    nid = _add_node(db, hostname="r1")
+    agent_id = _add_agent(db, node_ids=[nid], capabilities=["icmp"])
+    _given_by_an_older_backend(db, agent_id)
+    _acked(db, agent_id)
+    before = _revision(db, agent_id)
+
+    assert _manager(db).get(agent_id).config_revision == before + 1
+    assert _manager(db).get(agent_id).config_revision == before + 1  # another backend, the same render: no bump
+
+
+def test_an_agent_given_what_is_rendered_is_not_bumped(db):
+    nid = _add_node(db, hostname="r1")
+    agent_id = _add_agent(db, node_ids=[nid], capabilities=["icmp"])
+    _manager(db).get_config(agent_id, reveal_secrets=True)  # the agent fetched what this backend renders
+    _acked(db, agent_id)
+    before = _revision(db, agent_id)
+
+    assert _manager(db).get(agent_id).config_revision == before
+
+
+def test_an_agent_with_a_change_it_has_not_fetched_is_not_bumped_again(db):
+    """Its nodes changed, so its revision was bumped and it fetches its config anyway: no second bump."""
+    nid = _add_node(db, hostname="r1")
+    agent_id = _add_agent(db, node_ids=[nid], capabilities=["icmp"])
+    _given_by_an_older_backend(db, agent_id)
+    _acked(db, agent_id)
+    with Session(db.engine) as s:
+        s.get(TelemetryAgent, agent_id).config_revision += 1  # bumped for a change of its nodes, not yet acked
+        s.commit()
+    before = _revision(db, agent_id)
+
+    assert _manager(db).get(agent_id).config_revision == before
+
+
+def test_a_person_viewing_the_config_does_not_count_as_giving_it(db):
+    """Otherwise a look at the config after a rollout would stop the agent from ever getting it."""
+    nid = _add_node(db, hostname="r1")
+    agent_id = _add_agent(db, node_ids=[nid], capabilities=["icmp"])
+    _given_by_an_older_backend(db, agent_id)
+    _acked(db, agent_id)
+    _manager(db).get_config(agent_id)  # masked: the frontend's "View config"
+    before = _revision(db, agent_id)
+
+    assert _manager(db).get(agent_id).config_revision == before + 1
+
+
+def test_a_config_that_cannot_be_rendered_bumps_nothing_and_the_poll_still_answers(db):
+    nid = _add_node(db, hostname="r1")
+    agent_id = _add_agent(db, node_ids=[nid], capabilities=["icmp", "snmp_trap"])
+    with Session(db.engine) as s:
+        s.get(TelemetryAgent, agent_id).snmpv2c_credential_id = 1  # no credential manager: rendering fails
+        s.commit()
+    before = _revision(db, agent_id)
+
+    assert _manager(db).get(agent_id).config_revision == before
 
 
 def test_build_still_covers_all_nodes_for_global_views(db):
@@ -278,8 +362,8 @@ def test_legacy_list_provider_is_scoped_by_target_node(db):
 
     def legacy(db_manager):
         return [
-            IcmpPingTelemetry(node_id=mine, hostname="legacy-mine", target_ip="192.0.2.1"),
-            IcmpPingTelemetry(node_id=mine + 100, hostname="legacy-other", target_ip="192.0.2.2"),
+            IcmpPingTelemetry(NodeTarget(node_id=mine, hostname="legacy-mine", target_ip="192.0.2.1"), {}),
+            IcmpPingTelemetry(NodeTarget(node_id=mine + 100, hostname="legacy-other", target_ip="192.0.2.2"), {}),
         ]
 
     registry.register_provider(legacy)

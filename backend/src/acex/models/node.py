@@ -1,6 +1,7 @@
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Optional
 
+from acex.models.authorship import AuthoredBy
 from acex_devkit.models.node_response import (
     AssetRefType,
     NodeAdminStatus,
@@ -26,7 +27,7 @@ class NodeBase(SQLModel):
     provision_status: NodeProvisionStatus = Field(default=NodeProvisionStatus.unprovisioned)
 
 
-class Node(NodeBase, table=True):
+class Node(NodeBase, AuthoredBy, table=True):
     # One node instance per logical node and per asset or cluster. Created by a migration only when the data is clean.
     __table_args__ = (
         Index("uq_node_logical_node_id", "logical_node_id", unique=True),

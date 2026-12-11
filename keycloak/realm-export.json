@@ -26,7 +26,10 @@
               "workflows.runs.browse",
               "audit.read",
               "audit.sessions.read",
-              "vulnerabilities.accept_risk"
+              "vulnerabilities.accept_risk",
+              "observability.metrics.read",
+              "oper.read",
+              "oper.write"
             ]
           }
         }
@@ -41,7 +44,8 @@
               "credentials.reveal",
               "workflows.runs.read",
               "workers.connect",
-              "workers.report"
+              "workers.report",
+              "oper.write"
             ]
           }
         }
@@ -112,6 +116,18 @@
         {
           "name": "vulnerabilities.accept_risk",
           "description": "Allows to accept the risk of a vulnerability, or grant it an exception until a review date."
+        },
+        {
+          "name": "observability.metrics.read",
+          "description": "Allows to read metrics, the time series that telemetry collects."
+        },
+        {
+          "name": "oper.read",
+          "description": "Allows to read the operational state that drivers last collected from the nodes."
+        },
+        {
+          "name": "oper.write",
+          "description": "Allows to send the operational state a collector read from a node."
         }
       ]
     }

@@ -1,5 +1,6 @@
 """The generated dashboards follow what the telemetry agents measure: one appears when some agent is granted its
-capability and there are nodes to measure, and not before, so that nobody opens a board of panels that say "No data"."""
+capability and there are nodes it collects their metrics for, and not before, so that nobody opens a board of panels
+that say "No data"."""
 
 import acex.inventory.inventory  # noqa: F401  — registers all SQLModel tables
 import pytest
@@ -10,11 +11,12 @@ from acex.observability.agents.models import TelemetryAgent, TelemetryAgentCapab
 from acex.observability.capability import TelemetryCapability
 from acex.observability.registry import TelemetryRegistry
 from acex.observability.renderers.grafana.renderer import GrafanaRenderer
+from acex.settings.influxdb import InfluxDBSettings
 from fastapi import HTTPException
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine
 
-ICMP, SNMP = "acex-icmp-overview", "acex-snmp-overview"
+LEVELS_WITHOUT_PLACES = {"acex-global", "acex-site", "acex-node", "acex-changes-compliance", "acex-collection"}
 
 
 class _Db:
@@ -34,7 +36,7 @@ def db():
 
 @pytest.fixture
 def renderer(db):
-    return GrafanaRenderer(TelemetryRegistry(db))
+    return GrafanaRenderer(TelemetryRegistry(db), InfluxDBSettings(url="http://influx:8181", database="acex"))
 
 
 def _add_node(db, hostname: str = "got-sw-1", ip: str = "192.0.2.1") -> int:
@@ -65,42 +67,53 @@ def _offered(renderer) -> set[str]:
     return {d["uid"] for d in renderer.list_dashboards()}
 
 
+def _titles(renderer, uid: str) -> set[str]:
+    return {p["title"] for p in renderer.get_dashboard(uid)["panels"]}
+
+
 def test_no_agent_means_no_dashboard_even_with_nodes(db, renderer):
     _add_node(db)
 
     assert renderer.registry.granted_capabilities() == set()
     assert _offered(renderer) == set()
-    for uid in (ICMP, SNMP):
-        with pytest.raises(HTTPException) as refused:
-            renderer.get_dashboard(uid)
-        assert refused.value.status_code == 404
+    with pytest.raises(HTTPException) as refused:
+        renderer.get_dashboard("acex-global")
+    assert refused.value.status_code == 404
 
 
-def test_an_agent_with_only_snmp_gives_the_snmp_dashboard_and_not_the_icmp_one(db, renderer):
+def test_an_agent_with_only_snmp_gives_the_levels_of_what_snmp_collects(db, renderer):
     """The stage lab: its agent measures SNMP, and its devices cannot be pinged."""
     _add_node(db)
     _add_agent(db, "snmp")
 
     assert renderer.registry.granted_capabilities() == {TelemetryCapability.snmp}
-    assert _offered(renderer) == {SNMP}
-    assert renderer.get_dashboard(SNMP)["uid"] == SNMP
+    # SNMP reads the interfaces of any vendor; no region is modelled, so that level is not offered.
+    assert _offered(renderer) == LEVELS_WITHOUT_PLACES | {"acex-interface"}
+    node = _titles(renderer, "acex-node")
+    assert {"Uptime", "Interfaces"} <= node and "Latency per probe" not in node
+
+
+def test_pinging_alone_gives_no_interfaces(db, renderer):
+    _add_node(db)
+    _add_agent(db, "icmp")
+
+    assert _offered(renderer) == LEVELS_WITHOUT_PLACES
     with pytest.raises(HTTPException) as refused:
-        renderer.get_dashboard(ICMP)
+        renderer.get_dashboard("acex-interface")
     assert refused.value.status_code == 404
-    assert "icmp" in refused.value.detail
 
 
-def test_the_icmp_dashboard_appears_when_an_agent_is_granted_icmp(db, renderer):
+def test_the_panels_of_ping_appear_when_an_agent_is_granted_icmp(db, renderer):
     _add_node(db)
     agent_id = _add_agent(db, "snmp")
-    assert ICMP not in _offered(renderer)
+    assert "Nodes down" not in _titles(renderer, "acex-global")
 
     with Session(db.engine) as s:
         s.add(TelemetryAgentCapabilityLink(telemetry_agent_id=agent_id, capability="icmp"))
         s.commit()
 
-    assert _offered(renderer) == {ICMP, SNMP}
-    assert renderer.get_dashboard(ICMP)["uid"] == ICMP
+    assert "Nodes down" in _titles(renderer, "acex-global")
+    assert "Latency per probe" in _titles(renderer, "acex-node")
 
 
 def test_it_is_enough_that_one_of_several_agents_has_the_capability(db, renderer):
@@ -114,24 +127,19 @@ def test_it_is_enough_that_one_of_several_agents_has_the_capability(db, renderer
         TelemetryCapability.icmp,
         TelemetryCapability.syslog_rfc5424,
     }
-    assert _offered(renderer) == {ICMP, SNMP}
+    assert _offered(renderer) == LEVELS_WITHOUT_PLACES | {"acex-interface"}
 
 
 def test_a_granted_capability_without_nodes_has_nothing_to_show_yet(db, renderer):
     _add_agent(db, "icmp", "snmp")
 
-    assert _offered(renderer) == {ICMP, SNMP}
-    for uid in (ICMP, SNMP):
-        with pytest.raises(HTTPException) as refused:
-            renderer.get_dashboard(uid)
-        assert refused.value.status_code == 404
-        assert "no telemetry agent" not in refused.value.detail
+    assert _offered(renderer) == set()
 
 
 def test_the_capability_of_an_agent_that_is_deleted_stops_counting(db, renderer):
     _add_node(db)
     agent_id = _add_agent(db, "icmp")
-    assert _offered(renderer) == {ICMP}
+    assert _offered(renderer) == LEVELS_WITHOUT_PLACES
 
     with Session(db.engine) as s:
         s.delete(s.get(TelemetryAgentCapabilityLink, (agent_id, "icmp")))
@@ -157,7 +165,7 @@ def test_the_api_lists_what_grafana_sync_should_put_in_grafana(db, renderer):
     _add_node(db)
 
     assert client.get(listing).json() == []
-    _add_agent(db, "snmp")
-    assert [d["uid"] for d in client.get(listing).json()] == [SNMP]
-    assert client.get(f"{listing}/{SNMP}").status_code == 200
-    assert client.get(f"{listing}/{ICMP}").status_code == 404
+    _add_agent(db, "icmp")
+    assert {d["uid"] for d in client.get(listing).json()} == LEVELS_WITHOUT_PLACES
+    assert client.get(f"{listing}/acex-global").status_code == 200
+    assert client.get(f"{listing}/acex-interface").status_code == 404

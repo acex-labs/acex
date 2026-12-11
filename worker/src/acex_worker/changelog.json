@@ -4,6 +4,21 @@
   "name": "ACEX worker",
   "releases": [
     {
+      "version": "1.1.0",
+      "date": "2026-12-11",
+      "entries": [
+        {
+          "id": "20261211-an-apply-tells-which-configuration-it-changed",
+          "kind": "changed",
+          "title": "An apply tells which configuration it changed",
+          "description": "A patch apply uploads its reads saying why it read: before the patch, a change it finds was made outside the intent\nflow; after it, the change is the apply's own, recorded with the job and who ordered it.",
+          "breaking": false,
+          "audience": "admin",
+          "refs": []
+        }
+      ]
+    },
+    {
       "version": "1.0.0",
       "date": "2026-12-07",
       "entries": [

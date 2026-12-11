@@ -128,6 +128,9 @@ A token that holds none of them can still read and write the inventory, so treat
 | `audit.read` | read the audit log: who did what, and when |
 | `audit.sessions.read` | read what one session did, given its id, without who it was |
 | `vulnerabilities.accept_risk` | accept the risk of a vulnerability, or grant it an exception until a review date |
+| `observability.metrics.read` | read metrics, the time series that telemetry collects |
+| `oper.read` | read the operational state that drivers last collected from the nodes |
+| `oper.write` | send the operational state a collector read from a node |
 <!-- permissions:end -->
 
 A guarded route asks for one of them, and its description in the API reference names it. A token holds a permission when
@@ -196,9 +199,9 @@ What the parts of ACEX call, and so what their accounts need once the checks are
 
 | Part | Needs |
 |---|---|
-| The collection agent | `credentials.reveal` |
+| The collection agent | `credentials.reveal`, and `oper.write` to send the facts it reads |
 | The worker | `credentials.reveal`, `workers.connect`, `workers.report` and `workflows.runs.read` |
-| The web interface | `credentials.reveal` when someone reveals a login, the permissions that begin with `operations.` and `workflows.` for what someone orders and reads under Operations, `audit.read` for the audit log and `vulnerabilities.accept_risk` to accept the risk of a vulnerability |
+| The web interface | `credentials.reveal` when someone reveals a login, the permissions that begin with `operations.` and `workflows.` for what someone orders and reads under Operations, `audit.read` for the audit log, `vulnerabilities.accept_risk` to accept the risk of a vulnerability, and `observability.metrics.read` and `oper.read` for metrics and operational state |
 
 The telemetry agent and the Grafana sync need none. A person does not need `workers.connect` and `workers.report`, and a
 worker needs nothing that orders commands.
@@ -337,6 +340,8 @@ An example, with made up values, from `GET /api/v1/inventory/node_instances/42`:
     {"id": 31, "node_id": 42, "primary": true, "connection_type": "ssh", "target_ip": "192.0.2.10"}
   ],
   "credentials": [{"id": 3, "name": "network-read", "credential_type": "ssh"}],
+  "created_by": "alice",
+  "updated_by": "bob",
   "created_at": "2026-01-01T00:00:00Z",
   "updated_at": "2026-01-02T00:00:00Z"
 }
@@ -351,6 +356,26 @@ connection and the hardware is pointed out by `asset_ref_id`, so the node keeps 
 
 The connection with `primary: true`. A node's connections are returned with the primary one first. The address is
 `target_ip`.
+
+### Who created or last changed an object, and when?
+
+Assets, asset clusters, sites, regions, availability zones, contacts, logical nodes, credentials, collection agents,
+telemetry agents and management connections have `created_by`, `updated_by`, `created_at` and `updated_at`. A node has
+`created_by` and `updated_by` beside the `created_at` and `updated_at` it had before. They are in every answer that shows
+the object: the one to `POST` and `PATCH`, the read of one, the lists, and the asset, logical node and management
+connections inside a node.
+
+- The name is the `preferred_username` of the token, or its `sub` when the token has none. A request without an identity
+  (the API in dev mode, and the ZTP routes that devices call) is `anonymous`. An object that ACEX creates on its own,
+  outside a request, is `system`.
+- The times are UTC.
+- Only a change counts. A `PATCH` that sends the values the object already has is not one, and neither is what agents and
+  ZTP write as part of their work: an agent fetching its manifest and acknowledging it, or the provisioning status of a
+  node moving on. Changing which nodes or rules an agent covers, which assets a cluster holds or the fields of a
+  credential is a change to that object.
+- An object that existed before the fields has them empty (`null`) until someone changes it. Then `updated_by` and
+  `updated_at` are filled, and `created_by` and `created_at` stay empty.
+- They cannot be set. A value in the body of a `POST` or `PATCH` is ignored.
 
 ## Synchronisation
 
@@ -368,7 +393,8 @@ the answer, and `limit` (100 unless you ask for another) and `offset` page throu
 ### Can I fetch only what changed since the last synchronisation?
 
 Not with a filter. Each node has `created_at` and `updated_at`. Fetch the list and compare `updated_at` with what you
-stored last time.
+stored last time. The other objects have them too, but their `updated_at` moves only when a person changes the object,
+not when an agent or ZTP writes to it, so it is not a log of everything that happened to it.
 
 ### How are decommissioned and deleted nodes shown?
 

@@ -18,6 +18,7 @@ class OS(StrEnum):
     cisco_smb = "cisco_smb"
     fortinet_fortios = "fortinet_fortios"
     juniper_junos = "juniper_junos"
+    juniper_mist = "juniper_mist"
     mikrotik_routeros = "mikrotik_routeros"
     waystream_ibos = "waystream_ibos"
 

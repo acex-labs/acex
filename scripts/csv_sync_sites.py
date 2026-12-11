@@ -134,14 +134,9 @@ class SiteSyncer:
         self.cols = cols
         self.log = log or SyncLogger()
         self.existing_sites: dict = {}
-        self.existing_assignments: set[tuple] = set()
 
     def prefetch(self) -> None:
         self.existing_sites = {s.name: s for s in self.client.inventory.sites.query(limit=10000).items}
-        self.existing_assignments = {
-            (a.region_name, a.site_name)
-            for a in self.client.inventory.region_assignments.query(limit=10000).items
-        }
         print(f"Found {len(self.existing_sites)} existing sites in ACEX\n")
 
     def sync_regions(self, rows: list[dict]) -> None:
@@ -160,7 +155,7 @@ class SiteSyncer:
                 unrecognized.add(raw)
 
         for value in sorted(unrecognized):
-            self.log.warn(f"continent '{value}'", "unrecognized — skipping region and assignment for affected sites")
+            self.log.warn(f"continent '{value}'", "unrecognized — skipping the region, and placing the affected sites in none")
 
         for continent in sorted(continents):
             if continent in existing:
@@ -173,16 +168,15 @@ class SiteSyncer:
                 except Exception as e:
                     self.log.error(f"region '{continent}'", "create", e)
 
-    def _assign_region(self, site_name: str, continent: str | None) -> None:
-        if not continent:
-            return
-        if (continent, site_name) in self.existing_assignments:
+    def _place(self, site_name: str, continent: str | None) -> None:
+        """Place an existing site in its continent's region, unless it is there already. A site is in one region."""
+        site = self.existing_sites[site_name]
+        if not continent or site.region == continent:
             return
         try:
-            self.client.inventory.region_assignments.create(region_name=continent, site_name=site_name)
-            self.existing_assignments.add((continent, site_name))
+            self.client.inventory.sites.update(id=site.id, region=continent)
         except Exception as e:
-            self.log.warn(f"region assignment {site_name} → {continent}", str(e))
+            self.log.warn(f"region of {site_name} → {continent}", str(e))
 
     def sync_row(self, row: dict) -> tuple[bool, bool]:
         cols = self.cols
@@ -218,19 +212,18 @@ class SiteSyncer:
                     self.log.error(name, "update", e)
                     raise
                 self.log.log_changes(name, changes)
-                self._assign_region(name, continent)
+                self._place(name, continent)
                 return False, True
             self.log.unchanged(name)
-            self._assign_region(name, continent)
+            self._place(name, continent)
             return False, False
 
         try:
-            self.client.inventory.sites.create(name=name, **body)
+            self.client.inventory.sites.create(name=name, region=continent, **body)
         except Exception as e:
             self.log.error(name, "create", e)
             raise
         self.log.created(name, body.get("display_name") or "")
-        self._assign_region(name, continent)
         return True, False
 
 

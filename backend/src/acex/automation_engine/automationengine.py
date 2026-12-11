@@ -19,6 +19,10 @@ from acex.lldp.lldp_neighbor_manager import LldpNeighborManager
 from acex.logging_config import build_logging_config
 from acex.management_connections import ManagementConnectionManager
 from acex.messaging import JobProducer
+from acex.metrics.publisher import MetricsPublisher
+from acex.metrics.service import MetricsService
+from acex.metrics.writer import InfluxWriter
+from acex.oper.state import OperState
 from acex.operations.runs import OperationRuns
 from acex.platforms import HardwareModelManager
 from acex.plugins import PluginManager
@@ -54,7 +58,6 @@ class AutomationEngine:
         db_connection: "Connection|None" = None,
         assets_plugin: "IntegrationPluginBase|None" = None,
         logical_nodes_plugin: "IntegrationPluginBase|None" = None,
-        sites_plugin: "IntegrationPluginBase|None" = None,
         contacts_plugin: "IntegrationPluginBase|None" = None,
         dev_mode: bool | None = None,
         settings: "Settings|None" = None,
@@ -123,9 +126,6 @@ class AutomationEngine:
         if logical_nodes_plugin is not None:
             self.plugin_manager.register_type_plugin("logical_nodes", logical_nodes_plugin)
 
-        if sites_plugin is not None:
-            self.plugin_manager.register_type_plugin("sites", sites_plugin)
-
         if contacts_plugin is not None:
             self.plugin_manager.register_type_plugin("contacts", contacts_plugin)
 
@@ -135,7 +135,6 @@ class AutomationEngine:
             hardware_models=self.hardware_models,
             assets_plugin=self.plugin_manager.get_plugin_for_object_type("assets"),
             logical_nodes_plugin=self.plugin_manager.get_plugin_for_object_type("logical_nodes"),
-            sites_plugin=self.plugin_manager.get_plugin_for_object_type("sites"),
             contacts_plugin=self.plugin_manager.get_plugin_for_object_type("contacts"),
             config_compiler=self.config_compiler,
             integrations=self.integrations,
@@ -147,6 +146,16 @@ class AutomationEngine:
 
         # Create LldpNeighborManager
         self.lldp_neighbor_manager = LldpNeighborManager(self.db)
+
+        # Metrics, read from the store the telemetry writes to, and the operational state drivers collect.
+        self.metrics = MetricsService(
+            self.influxdb_settings, self.inventory.node_instances, registry=self.inventory.telemetry_registry
+        )
+        self.oper = OperState(self.db, self.inventory.node_instances, self.lldp_neighbor_manager)
+        # What ACEX writes to InfluxDB itself: each change of configuration where it came from, compliance, the
+        # inventory and the CVEs. The compliance router adds compliance when it makes its service.
+        self.metrics_publisher = MetricsPublisher(self.db, InfluxWriter(self.influxdb_settings), self.cves)
+        self.device_config_manager.on_changed.append(self.metrics_publisher.config_changed)
 
         # Topology over layers of links; LLDP/CDP is the only layer so far.
         self.topology = TopologyService(self.db, [LldpTopologySource()])

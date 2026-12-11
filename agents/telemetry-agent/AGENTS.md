@@ -43,7 +43,7 @@ plus three link tables that define **scope**:
 - `TelemetryAgentNodeLink` — explicit node assignment.
 - `TelemetryAgentMatchRule` — dynamic node matching by `site` / `role` /
   `region` / `vendor` / `os` / `status`, resolved against `Node` /
-  `LogicalNode` / `Asset` / `SiteRegionAssignment` at read time (never
+  `LogicalNode` / `Asset` / the site's region (`acex.placements`) at read time (never
   materialized — see `_resolve_rule_nodes` in `manager.py`).
 
 `TelemetryAgentManager` (`observability/agents/manager.py`) is the whole
@@ -102,25 +102,34 @@ Grafana tag identity for one measurable thing, so they can't drift apart:
 - `capability` — gates which agents include it.
 - `target_node()` — which node it belongs to (`None` = cross-node).
 - `tags()` — tag set for the InfluxDB measurement / Grafana queries.
+- `metrics()` — the catalog metrics it writes; a Grafana panel of a metric appears when some component writes it.
 - `telegraf_input()` — `{"plugin", "config", "tags", "subtables"}` dict, or
   `None` if the component contributes nothing directly to telegraf.
 
-Providers (`observability/providers.py`) share a `_per_node_provider()`
-helper: it loads every `Node`, its `LogicalNode` (hostname/site), its
-primary `ManagementConnection` IP, and site→region assignments, then
-instantiates one component per node (or one per node per assigned region,
-if the node's site maps to multiple regions).
+The health summary (`observability/components/health.py`, `HealthSummary`) is rendered once per agent, as an
+`[[aggregators.starlark]]` with the script inlined, when the agent collects any metric a `health.*` metric of the catalog
+is summed up from (`summary_of`). The script keeps telegraf's `state` across periods: the counters and oper status each
+interface had at the end of the period before.
+
+Providers (`observability/providers.py`) are `NodeComponentProvider`s: `NodeTargets` loads every `Node`, its
+`LogicalNode` (hostname/site), its primary `ManagementConnection` IP, its platform (vendor, OS, model from the asset
+or cluster) and its region and zone; the provider asks devkit's `SourceResolver` which metrics its source collects on
+that platform and makes the components from those bindings. A node with none is skipped as `no_binding`.
+
+Components write the canonical schema of the metrics API: measurement = the metric's domain, field = the rest of its
+name, tags = its labels plus `source`; `[global_tags]` adds `telemetry_agent`. A component may return
+`telegraf_processors()` (renames, state mappings); alike ones are rendered once per agent.
 
 Current concrete components:
 
-- `IcmpPingTelemetry` (`icmp_ping.py`) — `[[inputs.ping]]`, capability `icmp`.
-- `SnmpTelemetry` (`snmp.py`) — `[[inputs.snmp]]` polling uptime + sysName,
-  capability `snmp`. Community string resolved per-node then per-site via
-  `credential_manager`, falling back to `"public"`.
+- `IcmpPingTelemetry` (`icmp_ping.py`) — `[[inputs.ping]]` as `reachability`, capability `icmp`.
+- `SnmpTelemetry` (`snmp.py`) — one `[[inputs.snmp]]` per node and domain (`system`: uptime), capability `snmp`.
+  Community string resolved per-node then per-site via `credential_manager`, falling back to `"public"`.
 
 ## Adding a new telemetry source
 
-To add a new collectible metric end-to-end:
+A metric of the catalog that an existing source can collect needs only its binding: a rule in
+`devkit/src/acex_devkit/metrics/bindings/<domain>.yaml`. To add a new source end-to-end:
 
 1. Add a `TelemetryCapability` value if it needs its own grant
    (`observability/capability.py`).

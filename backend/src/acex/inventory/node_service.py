@@ -3,9 +3,10 @@ import logging
 from datetime import UTC, datetime
 from typing import Annotated, Literal
 
-from acex.inventory.region_assignment_manager import site_names_allowed
 from acex.inventory.uniqueness import NODE_ASSET, NODE_CLUSTER, NODE_LOGICAL_NODE, unique
 from acex.models import Asset, AssetCluster, LogicalNode, ManagementConnection, Node
+from acex.models.authorship import dump_with_audit
+from acex.placements import Placements
 from acex.plugins.neds.manager.ned_manager import NEDManager
 from acex.search.match import as_list, exact_any, id_match, quick_match
 from acex.utils import collection_state
@@ -47,6 +48,9 @@ class NodeService:
     def __init__(self, adapter, inventory):
         self.adapter = adapter
         self.inventory = inventory
+        # Nodes in the database are placed through their sites; without one a region filter says nothing.
+        db = getattr(getattr(adapter, "plugin", None), "db", None)
+        self.placements = Placements(db) if db else None
 
     async def _call_method(self, method, *args, **kwargs):
         """Helper för att hantera både sync och async metoder."""
@@ -74,21 +78,21 @@ class NodeService:
 
         # A relationship, so model_dump() leaves it out; primary first, as nodes are listed.
         connections = sorted(getattr(node, "management_connections", None) or [], key=lambda c: (not c.primary, c.id))
-        node = node.model_dump()
-        node["management_connections"] = [c.model_dump() for c in connections]
+        node = dump_with_audit(node)
+        node["management_connections"] = [dump_with_audit(c) for c in connections]
         node["collection"] = self._collection_states([node["id"]]).get(node["id"])
         if node.get("asset_ref_type") == "asset_cluster":
             node["asset"] = self.inventory.asset_cluster_manager.get_cluster(node["asset_ref_id"]).model_dump()
         else:
             raw_asset = await self.inventory.assets.get(node["asset_ref_id"])
             if raw_asset:
-                node["asset"] = {**raw_asset.model_dump(), "type": "asset"}
+                node["asset"] = {**dump_with_audit(raw_asset), "type": "asset"}
             else:
                 node["asset"] = None
         ln = await self.inventory.logical_nodes.get(node["logical_node_id"])
         if ln is not None:
             node["logical_node"] = ln.model_dump()
-            node["regions"] = ln.regions if ln.regions else []
+            node["region"], node["availability_zone"] = ln.region, ln.availability_zone
         if self.inventory.credential_manager is not None:
             node["credentials"] = self.inventory.credential_manager.node_credential_refs(node["id"])
         return NodeInstance(**node)
@@ -194,6 +198,7 @@ class NodeService:
         self,
         site: Annotated[list[str] | None, Query()] = None,
         region: Annotated[list[str] | None, Query()] = None,
+        availability_zone: Annotated[list[str] | None, Query()] = None,
         hostname: str = None,
         management_connection_ip: str = None,
         logical_node_id: int = None,
@@ -216,8 +221,9 @@ class NodeService:
 
         `site`, `region`, `role`, `vendor`, `os`, `admin_status`, `provision_status` and `collection_status` may each be
         given more than once: a node matches a filter when it has any of its values. `site`, `role`, `vendor` and `os`
-        match a whole value, ignoring case (`hq` is not also `hq-2`). A `region` is every site in it, and with `site`
-        too a node has to be in one of those sites and in one of those regions. `hostname` is matched as a part of
+        match a whole value, ignoring case (`hq` is not also `hq-2`). A `region` is every site in it, directly or
+        through its availability zones, and an `availability_zone` every site in that zone; given together, a node
+        has to be in one of each, and with `site` in one of those sites too. `hostname` is matched as a part of
         the name and `management_connection_ip` as the start of the address. Every filter narrows the result together
         with the others, and with `q`.
         """
@@ -242,9 +248,10 @@ class NodeService:
 
         # What a node is for is on its logical node; what it runs on is on its asset. Each is looked up in its own
         # table and matched by id, so nothing is joined that a filter does not name (as `_quick_match` does).
-        site_names = site_names_allowed(
-            lambda name: self.inventory.region_assignment_manager.site_names_in(name), as_list(region), as_list(site)
-        )
+        if self.placements:
+            site_names = self.placements.allowed(as_list(region), as_list(site), as_list(availability_zone))
+        else:
+            site_names = as_list(site) or None
         if site_names is not None and not site_names:
             return PaginatedResponse(items=[], total=0, limit=limit, offset=offset)
         logical_node_filters = []
@@ -384,28 +391,23 @@ class NodeService:
             conns = sorted(node.management_connections or [], key=lambda c: (not c.primary, c.id))
             items.append(
                 NodeListResponse(
-                    **node.model_dump(),
+                    **dump_with_audit(node),
                     hostname=node.logical_node.hostname if node.logical_node else None,
                     site=node.logical_node.site if node.logical_node else None,
                     role=node.logical_node.role if node.logical_node else None,
                     vendor=vendor,
                     os=os_val,
                     ned_id=ned_id,
-                    management_connections=[ManagementConnectionResponse(**c.model_dump()) for c in conns],
+                    management_connections=[ManagementConnectionResponse.model_validate(c) for c in conns],
                     collection=states.get(node.id),
                 )
             )
 
-        # Enrich with region memberships
-        unique_sites = list({item.site for item in items if item.site})
-        site_region_map: dict = {}
-        if unique_sites and hasattr(self.inventory, "region_assignment_manager"):
-            assignments = self.inventory.region_assignment_manager.list_assignments(site_names=unique_sites)
-            for a in assignments:
-                site_region_map.setdefault(a.site_name, []).append(a.region_name)
+        placements = self.placements.of(item.site for item in items if item.site) if self.placements else {}
         for item in items:
-            if item.site and item.site in site_region_map:
-                item.regions = site_region_map[item.site]
+            placement = placements.get(item.site)
+            if placement:
+                item.region, item.availability_zone = placement.region, placement.availability_zone
 
         return PaginatedResponse(items=items, total=result["total"], limit=limit, offset=offset)
 

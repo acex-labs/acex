@@ -42,16 +42,13 @@ def make_datasource(output: InfluxDBOutput, index: int) -> dict:
     }
 
     if output.version == InfluxDBVersion.v3:
-        # v3 InfluxQL via the v2-compatible HTTP API. Token is sent as a
-        # bearer header — InfluxDB v3 doesn't use the v2 token field of
-        # the Grafana plugin. May need manual tweaking depending on plugin
-        # version and v3 deployment specifics.
-        ds["jsonData"]["version"] = "InfluxQL"
+        # SQL over Flight, InfluxDB 3's own language, which the generated dashboards are written in. A server
+        # without TLS is reached over plain gRPC.
+        ds["jsonData"]["version"] = "SQL"
         ds["jsonData"]["dbName"] = output.database or ""
-        ds["jsonData"]["httpMode"] = "POST"
+        ds["jsonData"]["insecureGrpc"] = output.url.startswith("http://")
         if output.token:
-            ds["jsonData"]["httpHeaderName1"] = "Authorization"
-            ds["secureJsonData"]["httpHeaderValue1"] = f"Bearer {output.token}"
+            ds["secureJsonData"]["token"] = output.token
     elif output.version == InfluxDBVersion.v2:
         ds["jsonData"]["version"] = "Flux"
         ds["jsonData"]["organization"] = output.organization or ""

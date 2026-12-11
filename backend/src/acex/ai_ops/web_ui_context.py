@@ -33,7 +33,7 @@ DETAIL PAGES
 
   /network/sites/:id  (Site detail)
     tabs:
-      Overview   address, city, country, regions, node count, map
+      Overview   address, city, country, region and zone, node count, map
       Nodes      list of nodes at this site
       Topology   visual topology diagram of the site
 

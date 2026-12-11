@@ -2,7 +2,7 @@ from enum import StrEnum
 
 from pydantic import BaseModel
 
-from acex_devkit.models.base import PersistedResponse
+from acex_devkit.models.base import AuthoredResponse, PersistedResponse
 
 
 class ConnectionType(StrEnum):
@@ -26,7 +26,7 @@ class ManagementConnectionUpdate(BaseModel):
     target_ip: str | None = None
 
 
-class ManagementConnectionResponse(PersistedResponse, ManagementConnectionBase):
+class ManagementConnectionResponse(PersistedResponse, ManagementConnectionBase, AuthoredResponse):
     node_id: int
 
 

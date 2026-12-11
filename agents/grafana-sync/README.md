@@ -10,14 +10,21 @@ truth) and optionally pruned when removed from ACE-X.
 
 On each poll cycle the agent fetches the full desired state (datasources +
 dashboards) from ACE-X and computes a SHA-256 digest. If the digest matches
-the last successful reconcile, the cycle is a no-op — no writes are sent to
-Grafana. When the digest changes (or the previous reconcile failed), it:
+the last successful reconcile and Grafana still has the datasources and the
+dashboards that were written, the cycle is a no-op — no writes are sent to
+Grafana. A Grafana without a persistent database is empty after a restart, and
+is filled again on the next cycle. When the digest changes, something is
+missing or the previous reconcile failed, it:
 
 1. Ensures the target folder (default uid `acex`, title `ACEX`) exists in
    Grafana via `GET /api/folders/{uid}` + `POST /api/folders`.
-2. For each ACE-X datasource, checks Grafana with `GET /api/datasources/uid/{uid}`
-   and creates via `POST /api/datasources` if missing. Existing datasources are
-   never overwritten — manual edits (e.g. rotated credentials) are preserved.
+2. For each ACE-X datasource, checks Grafana with `GET /api/datasources/uid/{uid}`,
+   creates it via `POST /api/datasources` if missing and otherwise replaces it via
+   `PUT /api/datasources/uid/{uid}` with what ACE-X renders, so that a datasource
+   follows ACE-X (e.g. the InfluxDB 3 datasource moving to SQL). This happens only
+   when the desired state changed or Grafana lost what was synced, and it replaces
+   manual edits of an ACE-X datasource: set credentials in the backend's InfluxDB
+   settings instead.
 3. For each ACE-X dashboard, looks up `GET /api/dashboards/uid/{uid}`. If the
    dashboard already lives in a different folder, the agent refuses to touch
    it. Otherwise upserts via `POST /api/dashboards/db` with `overwrite: true`

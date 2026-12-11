@@ -4,6 +4,30 @@
   "name": "Waystream iBOS CLI driver",
   "releases": [
     {
+      "version": "0.1.0",
+      "date": "2026-12-11",
+      "entries": [
+        {
+          "id": "20261210-ports-named-for-metrics-and-operational-state",
+          "kind": "added",
+          "title": "Ports are named for metrics and operational state",
+          "description": "The driver's port naming is offered as `interface_naming(node)`, so that metrics and operational state can give a port\nby ACEX's identity as well as by the device's name.",
+          "breaking": false,
+          "audience": "developer",
+          "refs": []
+        },
+        {
+          "id": "20261210-an-acl-address-with-an-irregular-wildcard-stops-the-write",
+          "kind": "changed",
+          "title": "An ACL address with an irregular wildcard mask stops the write",
+          "description": "iBOS writes an ACL address as a prefix. An address with a wildcard mask that is not a prefix, such as `10.0.1.1 0.0.255.0`, has no line here. ACEX now refuses to write the configuration and says which address, instead of leaving the entry out, which would change what the list lets through.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        }
+      ]
+    },
+    {
       "version": "0.0.1",
       "date": "2026-12-07",
       "entries": [

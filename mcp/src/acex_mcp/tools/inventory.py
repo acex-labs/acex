@@ -16,7 +16,8 @@ def _node_row(item: Any) -> dict:
         "hostname": item.hostname,
         "site": item.site,
         "role": item.role,
-        "regions": item.regions,
+        "region": item.region,
+        "availability_zone": item.availability_zone,
         "vendor": item.vendor,
         "os": item.os,
         "admin_status": str(item.admin_status) if item.admin_status else None,
@@ -31,6 +32,7 @@ def register(mcp: FastMCP) -> None:
         hostname: str | None = None,
         site: str | None = None,
         region: str | None = None,
+        availability_zone: str | None = None,
         role: str | None = None,
         vendor: str | None = None,
         os: str | None = None,
@@ -48,7 +50,10 @@ def register(mcp: FastMCP) -> None:
         Args:
             hostname: Exact hostname, e.g. "SW-CORE-01".
             site: The whole site name, e.g. "cph01" (list_sites() gives the names).
-            region: Region name.
+            region: Region name; a region holds its sites directly and through
+                its availability zones.
+            availability_zone: Availability zone name (a part of a region,
+                such as a data centre).
             role: The whole role, e.g. "core", "access".
             vendor: The whole vendor name, e.g. "cisco".
             os: The whole OS name as inventory has it, e.g. "cisco_iosxe" ("ios" finds nothing).
@@ -59,8 +64,8 @@ def register(mcp: FastMCP) -> None:
             limit: Maximum rows to return.
 
         Returns `{"nodes": [...], "total": n, "returned": m}`. Each row carries
-        node_id, hostname, site, role, regions, vendor, os, admin_status and
-        provision_status. It does
+        node_id, hostname, site, role, region, availability_zone, vendor, os,
+        admin_status and provision_status. It does
         NOT carry configuration — use get_desired_config, get_observed_config or
         get_config_drift once you have a node_id.
 
@@ -73,6 +78,7 @@ def register(mcp: FastMCP) -> None:
             hostname=hostname,
             site=site,
             region=region,
+            availability_zone=availability_zone,
             role=role,
             vendor=vendor,
             os=os,
@@ -93,7 +99,7 @@ def register(mcp: FastMCP) -> None:
         Args:
             node_id: From find_nodes().
 
-        Returns the node's identity (hostname, site, role, regions, status), the
+        Returns the node's identity (hostname, site, role, region, zone, status), the
         physical hardware it runs on (vendor, model, serial number, OS version,
         driver), and the internal ids that link them — `logical_node_id` for the
         desired configuration and `asset_ref_id` for the hardware record. Those
@@ -137,7 +143,8 @@ def register(mcp: FastMCP) -> None:
             "site": logical.site,
             "role": logical.role,
             "sequence": logical.sequence,
-            "regions": node.regions,
+            "region": node.region,
+            "availability_zone": node.availability_zone,
             "admin_status": str(node.admin_status) if node.admin_status else None,
             "provision_status": str(node.provision_status) if node.provision_status else None,
             "hardware": hardware,
@@ -234,6 +241,8 @@ def register(mcp: FastMCP) -> None:
                     "display_name": item.display_name,
                     "city": item.city,
                     "country": item.country,
+                    "region": item.region,
+                    "availability_zone": item.availability_zone,
                     "description": item.description,
                 }
                 for item in result.items
@@ -244,18 +253,21 @@ def register(mcp: FastMCP) -> None:
 
     @mcp.tool(annotations=READ_ONLY)
     async def list_regions(limit: int = 100) -> dict:
-        """List regions — logical groupings of sites.
+        """List regions — logical groupings of sites, each with its availability zones.
 
-        Use this to find a region's exact name before passing it to
-        find_nodes(region=...) or list_sites(region=...).
+        A site is in at most one region, directly or through one of the
+        region's availability zones. Use this to find a region's or zone's
+        exact name before passing it to find_nodes(region=..., availability_zone=...)
+        or list_sites(region=...).
         """
-        result = await call(client().inventory.regions.query, limit=limit, doing="listing regions")
+        result = await call(client().inventory.regions.query, limit=limit, include_sites=True, doing="listing regions")
         return {
             "regions": [
                 {
                     "name": item.name,
                     "display_name": item.display_name,
                     "description": item.description,
+                    "availability_zones": [zone.name for zone in item.availability_zones],
                     "sites": [site.name for site in item.sites],
                 }
                 for item in result.items

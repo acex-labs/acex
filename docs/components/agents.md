@@ -147,14 +147,54 @@ The grafana-sync agent:
 
 ### The dashboards
 
-A dashboard is offered only when a telemetry agent is granted the capability it shows (`icmp` for the ICMP overview, `snmp` for the SNMP overview) and there are nodes with a management address to measure. Without that every panel would say "No data", so a dashboard that nothing measures is not listed by `GET /api/v1/observability/grafana/dashboards`, is not put into Grafana and, if it was, is removed from the folder at the next sync. Both read one measurement shared by all nodes, filtered on the tags `node` and `site`, with the Site and Node variables at the top.
+ACEX generates the dashboards for any network, from a handful of nodes to many thousands, without knowing its shape
+beforehand. They are levels the network is looked at from, each a summary of the level under it, and perspectives
+across them:
 
-| Dashboard | UID | Measurement | What it shows |
-|---|---|---|---|
-| ACEX — ICMP Ping Overview | `acex-icmp-overview` | `ping` | Latency, jitter and packet loss per node and site, the worst ten, and a reachability timeline |
-| ACEX — SNMP Overview | `acex-snmp-overview` | `snmp` | Nodes reporting, uptime per node and over time (a drop is a restart), and a timeline of when a node was not polled |
+| Dashboard | UID | Answers |
+|---|---|---|
+| Network overview | `acex-global` | Is anything wrong, and where, and is it getting better? Coverage (the share of the inventory measured, configurations collected), nodes down, with drops, errors, full or flapping links, hardware faults, restarted; compliance, exposure to CVEs and changes; the direction of each over a week or a day; a row per region (per site without regions) |
+| Region overview | `acex-region` | Is it the region or one site of it? The same per availability zone and site. Offered when some node has a region |
+| Site overview | `acex-site` | Which node? A row per node, per role, the nodes of the inventory that nothing measures, reachability (the worst nodes of a large site), and changes |
+| Node details | `acex-node` | What is wrong with it? Reachability per probe, system, hardware, a row per interface, the top interfaces, compliance and changes |
+| Interface details | `acex-interface` | What happens on the link? Traffic, utilization, packets, errors, discards and state. Offered when interfaces are collected |
+| Changes and compliance | `acex-changes-compliance` | How compliant the network is and is becoming, the versions it runs, and how much changes outside the intent flow, where |
+| Telemetry collection | `acex-collection` | Does the telemetry arrive? The nodes each agent collects now beside the last day, and the nodes that went silent |
 
-The SNMP input writes the field `uptime` (`sysUpTime`, in hundredths of a second) and the tags `node`, `node_id`, `site`, `region` and `source` (the node's own `sysName`). An installation that polled SNMP before this dashboard existed has its samples in one measurement per node name; they stay where they are, and new samples go to `snmp`.
+Flags go up and comparisons stay down. Above a node, a dashboard counts the nodes in a bad state per place, from the
+summary each telemetry agent writes per node (`health`: interfaces down, discarding, erroring, above 80 % of their speed, flapping; components not ok), and
+never compares interfaces across the network; interfaces are ranked only on a node's dashboard. A table row links to
+the level under it, keeping the range and the places chosen, and every dashboard links to the others at the top.
+
+A panel appears only when what it reads is written: a metric that some telemetry agent collects (granted the
+capability, for a node with a binding of the metric), or what ACEX writes itself to its InfluxDB 3: the compliance of each node
+(`compliance`, the counts ACEX's compliance pages sum, so that a percentage is the same in both), written each time the
+installation is measured (every ten minutes) and when a node's configuration changes; and each change of configuration
+(`config_change`), with its `source`: `apply` when a patch applied by a job made it (with the job and who ordered it),
+`shadow` for any other, found by the collection or by an apply's first read, which uploads saying why it read.
+ACEX also writes its inventory every hour (`inventory`: each node, and how long ago its
+configuration was collected), so that what is not measured shows, and each node's exposure to CVEs (`cve`: the
+unresolved CVEs affecting it by severity, and those not triaged). Changes are drawn over the time series of every dashboard of a place.
+
+The dashboards read InfluxDB 3 with SQL: the generated datasource uses the InfluxDB datasource's SQL mode (Flight SQL),
+with the token of the backend's InfluxDB settings. InfluxDB 3 Core reads at most 432 Parquet files in one query, which
+is about three days of what is written every minute and a week of what is written every hour; the dashboards' default
+ranges stay within that. For longer ranges, raise the server's `--query-file-limit` or use InfluxDB 3 Enterprise, which
+compacts its files. A level the network is not modelled
+with is skipped, and a dashboard with nothing to show, or with no InfluxDB 3 to read, is not listed by `GET /api/v1/observability/grafana/dashboards`,
+not put into Grafana and, if it was, removed from the folder at the next sync.
+
+Telemetry is written in the canonical schema of the [metrics API](../design/metrics-api.md): the measurement is the metric's domain and the field the rest of its name. Ping writes `latency`, `jitter` and `packet_loss` to `reachability`; SNMP writes `uptime` (`sysUpTime`, in seconds) to `system`. Every value has the tags `node`, `node_id`, `site`, `availability_zone` and `region` where the node has them, `source` (`icmp`, `snmp`) and `telemetry_agent`, the agent that collected it. What is read from which OID on which platform is declared in devkit's metric bindings. Samples written before as `ping` and `snmp` (and, before that, in one measurement per node name) stay where they are.
+
+Each agent also sums up the health of each node it collects, once per period (60 s), in telegraf itself: an
+`[[aggregators.starlark]]` in its configuration writes one row per node to `health` (tags as the node's, `source=summary`)
+with the `health.*` metrics of the catalog: `unreachable` (no answer to the last pings), and the interfaces down (enabled
+but not up), discarding, erroring (a counter that grew since the period before), above 80 % of their speed in or out,
+and flapping (oper status changed), and the components not ok (fans and power supplies worse than ok, after the
+agent's mapping to the catalog's states). A flag is written only when what it is summed up from was collected for the
+node in the period, so a node that is only pinged has `unreachable` and no interface flag that would read as all well.
+The first period after a start has no counters to compare with, so it raises no discarding, erroring or full link. The
+levels above a node read these rows, one per node, never the interfaces themselves; the work is spread over the agents.
 
 ### Configuration
 
