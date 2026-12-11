@@ -40,7 +40,7 @@ _AGENT_WORK = ("config_revision", "acked_revision", "acked_at", "agent_version",
 OPERATIONAL: dict[str, frozenset[str]] = {
     "node": frozenset({"provision_status", "ztp_previous_status"}),
     "collectionagent": frozenset({*_AGENT_WORK, "last_manifest_poll"}),
-    "telemetryagent": frozenset({*_AGENT_WORK, "last_config_poll"}),
+    "telemetryagent": frozenset({*_AGENT_WORK, "last_config_poll", "config_digest"}),
 }
 
 

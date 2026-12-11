@@ -2,7 +2,7 @@
 and the digest of the config each telemetry agent was last given, so that a changed one bumps its revision
 
 Revision ID: 7c3f5a9e2d14
-Revises: 4b7e2d9a1c6f
+Revises: a9d3e7b1c5f2
 Create Date: 2026-12-11 08:00:00.000000
 
 """
@@ -14,7 +14,7 @@ import sqlmodel
 from alembic import op
 
 revision: str = "7c3f5a9e2d14"
-down_revision: str | Sequence[str] | None = "4b7e2d9a1c6f"
+down_revision: str | Sequence[str] | None = "a9d3e7b1c5f2"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
