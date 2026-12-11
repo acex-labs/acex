@@ -120,3 +120,8 @@ def test_the_catalog_gives_examples_of_cisco_smb_versions(api):
     examples = api.get("/api/v1/platforms").json()["version_examples"]
 
     assert "4.1.7.17" in examples["cisco_smb"]
+
+
+def test_a_mist_access_point_is_offered_on_mist_firmware_with_no_ned_yet(api):
+    assert model(api, "AP43")["operating_systems"] == ["juniper_mist"]
+    assert model(api, "AP43")["supported_os"] == []

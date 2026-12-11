@@ -388,7 +388,7 @@ class MyDriver(NetworkElementDriver):
     state_class = MyState  # optional: facts, LLDP neighbors
 ```
 
-Shipped: `acex-driver-cisco-iosxe-cli`, `acex-driver-cisco-ios-cli`, `acex-driver-juniper-junos-cli`, `acex-driver-fortinet-fortios-cli`, `acex-driver-cisco-smb-cli`, `acex-driver-waystream-ibos-cli`. Hardware models (181 of them, describing real port layouts) are declared once in the devkit and shared by every driver.
+Shipped: `acex-driver-cisco-iosxe-cli`, `acex-driver-cisco-ios-cli`, `acex-driver-juniper-junos-cli`, `acex-driver-fortinet-fortios-cli`, `acex-driver-cisco-smb-cli`, `acex-driver-waystream-ibos-cli`. Hardware models (201 of them, describing real port layouts) are declared once in the devkit and shared by every driver.
 
 **Config normalizers** — declarative rules that strip non-intent lines (counters, timestamps) and redact secrets from collected configurations, in two isolated passes, so diffs mean something and secrets are never stored.
 

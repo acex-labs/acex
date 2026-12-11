@@ -56,6 +56,7 @@ class PlatformCpe:
         Vendor.mikrotik: "mikrotik",
         Vendor.waystream: "waystream",
     }
+    #: Juniper Mist access point firmware is not here: NVD has no CPE product for it.
     PRODUCTS: ClassVar[dict[OS, str]] = {
         OS.arista_eos: "eos",
         OS.cisco_ios: "ios",

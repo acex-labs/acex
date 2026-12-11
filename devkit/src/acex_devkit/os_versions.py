@@ -89,6 +89,15 @@ class JuniperJunosVersions(OsVersionScheme):
     examples: list[str] = ["22.4R1.10", "20.4R3-S4", "22.4R1-S2.3", "21.2R3"]
 
 
+class JuniperMistVersions(OsVersionScheme):
+    """Juniper Mist access point firmware. It is three numbers, such as 0.15.35064, and not a Junos release, which
+    the Junos scheme would reject. The last number is a build that grows across series, so it compares as a number."""
+
+    os: OS = OS.juniper_mist
+    patterns: list[str] = [DOTTED]
+    examples: list[str] = ["0.15.35064", "0.14.29543", "0.12.27475", "0.2.13411"]
+
+
 class FortinetFortiosVersions(OsVersionScheme):
     os: OS = OS.fortinet_fortios
     patterns: list[str] = [DOTTED]
