@@ -77,7 +77,9 @@ def create_router(automation_engine):
         return dcm.list_config_hashes(node_instance_id=id, point_in_time=point_in_time, limit=limit)
 
     async def upload_observed(id: str, payload: DeviceConfigUpload):
-        return await dcm.upload_config(DeviceConfig(node_instance_id=id, content=payload.content))
+        return await dcm.upload_config(
+            DeviceConfig(node_instance_id=id, content=payload.content, reason=payload.reason, job_id=payload.job_id)
+        )
 
     async def get_observed_latest(id: str, output: ConfigOutput = ConfigOutput.RENDERED):
         result = await dcm.get_latest_config(node_instance_id=id, output=output)

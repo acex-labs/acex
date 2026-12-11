@@ -12,6 +12,11 @@ def create_router(automation_engine):
     )
     # The API starts measuring the installation in the background when it starts.
     automation_engine.compliance = compliance
+    # Each measurement is written to InfluxDB, and a node whose configuration changed is measured again at once.
+    publisher = getattr(automation_engine, "metrics_publisher", None)
+    if publisher is not None:
+        compliance.on_measured.append(publisher.compliance)
+        automation_engine.device_config_manager.on_changed.append(compliance.changed)
 
     router.add_api_route("", compliance.latest_overview, methods=["GET"], tags=tags)
     router.add_api_route("/nodes/{node_instance_id}", compliance.node, methods=["GET"], tags=tags)

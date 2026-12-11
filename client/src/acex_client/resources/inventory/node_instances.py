@@ -55,7 +55,7 @@ class NodeInstances(
     def configuration_desired(self, id: int) -> str: ...
 
     def upload_observed(self, id: int, payload: DeviceConfigUpload) -> Any:
-        encoded = DeviceConfigUpload(content=_b64_encode(payload.content))
+        encoded = payload.model_copy(update={"content": _b64_encode(payload.content)})
         body = encoded.model_dump(exclude_none=True)
         return self.rest.request("POST", f"{self.path}/{id}/configuration/observed", json=body)
 

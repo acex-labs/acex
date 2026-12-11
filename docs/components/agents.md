@@ -167,10 +167,12 @@ never compares interfaces across the network; interfaces are ranked only on a no
 the level under it, keeping the range and the places chosen, and every dashboard links to the others at the top.
 
 A panel appears only when what it reads is written: a metric that some telemetry agent collects (granted the
-capability, for a node with a binding of the metric), or what ACEX writes itself: the compliance of each node
-(`compliance`, the counts ACEX's compliance pages sum, so that a percentage is the same in both) and each change of
-configuration (`config_change`, with its `source`: `apply` through the intent flow, `shadow` for any other, `provision`
-by ZTP). ACEX also writes its inventory every hour (`inventory`: each node, and how long ago its
+capability, for a node with a binding of the metric), or what ACEX writes itself to its InfluxDB 3: the compliance of each node
+(`compliance`, the counts ACEX's compliance pages sum, so that a percentage is the same in both), written each time the
+installation is measured (every ten minutes) and when a node's configuration changes; and each change of configuration
+(`config_change`), with its `source`: `apply` when a patch applied by a job made it (with the job and who ordered it),
+`shadow` for any other, found by the collection or by an apply's first read, which uploads saying why it read.
+ACEX also writes its inventory every hour (`inventory`: each node, and how long ago its
 configuration was collected), so that what is not measured shows, and each node's exposure to CVEs (`cve`: the
 unresolved CVEs affecting it by severity, and those not triaged). Changes are drawn over the time series of every dashboard of a place.
 

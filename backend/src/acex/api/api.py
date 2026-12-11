@@ -75,6 +75,10 @@ class Api:
             compliance = getattr(automation_engine, "compliance", None)
             if compliance is not None:
                 compliance.start()
+            # The inventory and the CVEs are written to InfluxDB every hour.
+            publisher = getattr(automation_engine, "metrics_publisher", None)
+            if publisher is not None:
+                publisher.start()
             if audit_requests.enabled:
                 audit_requests.start()
             yield
@@ -83,6 +87,8 @@ class Api:
             dispatcher.cancel()
             if compliance is not None:
                 compliance.stop()
+            if publisher is not None:
+                publisher.stop()
             if git_sync is not None:
                 git_sync.cancel()
 

@@ -1,17 +1,37 @@
 import base64
 import difflib
 import hashlib
+import logging
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
 
 from acex.models import DeviceConfig, DeviceConfigResponse, StoredDeviceConfig
+from acex.models.job import Job
 from acex.models.logical_node import LogicalNode
 from acex.models.node import Node
 from acex.plugins.neds.manager import NEDManager
 from acex.utils.collection_state import record_success
+from acex_devkit.models.config_snapshot import ConfigChangeSource, ConfigReadReason
 from fastapi import HTTPException
 from sqlalchemy import func
 from sqlmodel import select
+
+log = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class ConfigChange:
+    """A node's configuration changed: where the change came from, and how many lines it added and removed."""
+
+    node_id: int
+    source: ConfigChangeSource
+    at: datetime
+    lines_added: int
+    lines_removed: int
+    job_id: int | None = None
+    actor: str | None = None
 
 
 class ConfigOutput(StrEnum):
@@ -29,6 +49,8 @@ class DeviceConfigManager:
         self.db = db_manager
         self.inventory = inventory
         self.neds = NEDManager()
+        #: Called with each change of a node's configuration once it is stored, the first one excepted.
+        self.on_changed: list[Callable[[ConfigChange], Awaitable[None]]] = []
 
     async def _get_ned(self, node_instance):
         # Hitta asset baserat på node instance id.
@@ -50,6 +72,9 @@ class DeviceConfigManager:
                 StoredDeviceConfig.created_at,
                 StoredDeviceConfig.last_collected_at,
                 StoredDeviceConfig.node_instance_id,
+                StoredDeviceConfig.source,
+                StoredDeviceConfig.job_id,
+                StoredDeviceConfig.actor,
             ).where(StoredDeviceConfig.node_instance_id == node_instance_id)
 
             if point_in_time is not None:
@@ -64,6 +89,9 @@ class DeviceConfigManager:
                     "created_at": result.created_at,
                     "last_collected_at": result.last_collected_at,
                     "node_instance_id": result.node_instance_id,
+                    "source": result.source,
+                    "job_id": result.job_id,
+                    "actor": result.actor,
                 }
                 for result in results
             ]
@@ -383,18 +411,64 @@ class DeviceConfigManager:
                     },
                 )
 
+            source, actor = self.source_of(session, latest, payload)
             save_this = StoredDeviceConfig(
                 node_instance_id=payload.node_instance_id,
                 hash=config_hash,
                 content=content,
                 created_at=now,
                 last_collected_at=now,
+                source=source.value,
+                job_id=payload.job_id if source is ConfigChangeSource.apply else None,
+                actor=actor,
             )
 
             session.add(save_this)
             record_success(session, int(payload.node_instance_id), now)
             session.commit()
             session.refresh(save_this)
-            return save_this
+            previous = latest.content if latest else None
         finally:
             session.close()
+        if previous is not None:
+            await self.changed(self.change_of(save_this, previous))
+        return save_this
+
+    @staticmethod
+    def source_of(
+        session, latest: StoredDeviceConfig | None, payload: DeviceConfig
+    ) -> tuple[ConfigChangeSource, str | None]:
+        """Where a change came from: the patch of the job that read it after applying, or anything else. A node's
+        first configuration changed nothing."""
+        if latest is None:
+            return ConfigChangeSource.initial, None
+        if payload.reason == ConfigReadReason.after_apply and payload.job_id is not None:
+            job = session.get(Job, payload.job_id)
+            return ConfigChangeSource.apply, job.created_by if job else None
+        return ConfigChangeSource.shadow, None
+
+    @staticmethod
+    def change_of(stored: StoredDeviceConfig, previous: str) -> ConfigChange:
+        added = removed = 0
+        for line in difflib.unified_diff(previous.splitlines(), stored.content.splitlines(), lineterm="", n=0):
+            if line.startswith("+") and not line.startswith("+++"):
+                added += 1
+            elif line.startswith("-") and not line.startswith("---"):
+                removed += 1
+        return ConfigChange(
+            node_id=int(stored.node_instance_id),
+            source=ConfigChangeSource(stored.source),
+            at=stored.created_at,
+            lines_added=added,
+            lines_removed=removed,
+            job_id=stored.job_id,
+            actor=stored.actor,
+        )
+
+    async def changed(self, change: ConfigChange) -> None:
+        """Tells each listener of a change; one that fails does not fail the upload."""
+        for listener in self.on_changed:
+            try:
+                await listener(change)
+            except Exception:
+                log.exception(f"A listener of configuration changes failed for node {change.node_id}")

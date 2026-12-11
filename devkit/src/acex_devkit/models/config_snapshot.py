@@ -11,8 +11,33 @@ class ConfigOutput(StrEnum):
     RENDERED = "rendered"
 
 
+class ConfigReadReason(StrEnum):
+    """Why a configuration was read, which tells where a change it shows came from."""
+
+    #: Collected on the agent's schedule: a change it finds was made outside the intent flow.
+    collection = "collection"
+    #: Read by the intent flow before it changes anything: a change it finds was made outside it.
+    before_apply = "before_apply"
+    #: Read by the intent flow after it applied a patch: the change it finds is that patch.
+    after_apply = "after_apply"
+
+
+class ConfigChangeSource(StrEnum):
+    """Where a change of a node's configuration came from."""
+
+    #: The intent flow: a patch applied by a job.
+    apply = "apply"
+    #: Anything else: commands, or changes on the device itself.
+    shadow = "shadow"
+    #: The node's first configuration: nothing it changed from.
+    initial = "initial"
+
+
 class DeviceConfigUpload(BaseModel):
     content: str
+    reason: ConfigReadReason = ConfigReadReason.collection
+    #: The job that read it, for a read of the intent flow.
+    job_id: int | None = None
 
 
 class ConfigSnapshotListItem(BaseModel):
@@ -20,6 +45,10 @@ class ConfigSnapshotListItem(BaseModel):
     hash: str
     created_at: datetime
     last_collected_at: datetime | None = None
+    #: Where the change to this configuration came from, for those stored since it is told.
+    source: ConfigChangeSource | None = None
+    job_id: int | None = None
+    actor: str | None = None
     node_instance_id: str
 
 
