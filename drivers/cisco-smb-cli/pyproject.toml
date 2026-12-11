@@ -1,6 +1,6 @@
 [tool.poetry]
 name = "acex-driver-cisco-smb-cli"
-version = "0.0.1"
+version = "0.1.0"
 description = "ACE-X Driver: Cisco SMB CLI SSH (Catalyst 1300, CBS250, CBS350)"
 authors = ["Isak Ljunggren <Isak.Ljunggren@Acebit.se>"]
 license = "AGPL-3.0"

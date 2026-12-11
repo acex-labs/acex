@@ -4,6 +4,21 @@
   "name": "Fortinet FortiOS CLI driver",
   "releases": [
     {
+      "version": "1.0.1",
+      "date": "2026-12-11",
+      "entries": [
+        {
+          "id": "20261208-a-fortigate-that-cut-its-configuration",
+          "kind": "fixed",
+          "title": "A FortiGate that cut its configuration short is read whole",
+          "description": "Some units ended `show full-configuration` part-way through, and the node\nfailed with \"The configuration does not end where a configuration ends\".\nACEX now asks the device for a terminal when it reads it. Nothing has to be\nchanged on the device.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        }
+      ]
+    },
+    {
       "version": "1.0.0",
       "date": "2026-12-07",
       "entries": [

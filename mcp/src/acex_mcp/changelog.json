@@ -4,6 +4,30 @@
   "name": "ACEX MCP server",
   "releases": [
     {
+      "version": "2.3.0",
+      "date": "2026-12-11",
+      "entries": [
+        {
+          "id": "20261210-an-assistant-can-read-metrics-and-what",
+          "kind": "added",
+          "title": "An assistant can read metrics and what the drivers collected",
+          "description": "`list_metrics` lists the time series ACE-X collects, such as latency, CPU and interface traffic, and\n`query_metrics` reads one over a window: statistics per series by default, points when asked for, and a baseline\nfrom an earlier window to tell what is unusual. `get_oper_state` reads the facts or LLDP neighbours last collected\nfrom nodes.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        },
+        {
+          "id": "20261209-nodes-and-sites-show-their-region-and",
+          "kind": "changed",
+          "title": "Nodes and sites show their region and availability zone",
+          "description": "`find_nodes` and `get_node` return `region` and `availability_zone` instead of `regions`, and `find_nodes` can\nfilter on `availability_zone`. `list_sites` shows each site's region and zone, and `list_regions` lists the\navailability zones and sites of each region.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        }
+      ]
+    },
+    {
       "version": "2.2.0",
       "date": "2026-12-07",
       "entries": [

@@ -4,6 +4,138 @@
   "name": "ACEX backend",
   "releases": [
     {
+      "version": "10.0.0",
+      "date": "2026-12-11",
+      "entries": [
+        {
+          "id": "20261209-a-site-is-in-one-region-directly-or",
+          "kind": "changed",
+          "title": "A site is in one region, directly or through an availability zone",
+          "description": "A region can now be divided into availability zones, such as data centres or power feeds. A site is placed\neither directly in a region or in one of its availability zones, and its region follows from the zone.\n\nA site can no longer be in several regions. When upgrading, each site keeps the region it was first added to;\nthe other memberships are listed in the migration's log, so you can create availability zones or place those\nsites again by hand. The upgrade stops if two regions or two sites share a name: rename them first.\n\nSites now always live in ACEX's database; the option to read them from an integration plugin is removed.\n`/inventory/region_assignments` is replaced by `region` or `availability_zone` on the site, and\n`/inventory/availability_zones` is new. Lists of nodes, logical nodes, topology nodes and software assets carry\n`region` and `availability_zone` instead of `regions`, and can be filtered on `availability_zone`. Telemetry\nwrites an `availability_zone` tag and polls a node once, not once per region.",
+          "breaking": true,
+          "audience": "user",
+          "refs": []
+        },
+        {
+          "id": "20261210-grafana-dashboards-from-global-to-interface",
+          "kind": "changed",
+          "title": "Grafana dashboards from the whole network down to one interface",
+          "description": "The generated dashboards are now levels the network is looked at from, each a summary of the level under it: Global,\nRegion, Site, Node and Interface, with links from each row to the level under it. Two more look across them: Changes &\ncompliance, and Collection. They replace `acex-icmp-overview` and `acex-snmp-overview`, which grafana-sync removes from\nits folder at the next sync (unless `PRUNE_DASHBOARDS=false`); update links and bookmarks to them. A panel appears when\nwhat it shows is collected, the region level when some node has a region, and a large site shows its worst nodes\ninstead of a line per node. Telemetry now carries each node's `role` as a tag.\n\nThe dashboards read InfluxDB 3 with SQL: the generated InfluxDB datasource is now in SQL mode (Flight SQL) with the\ntoken of the backend's InfluxDB settings, instead of InfluxQL with a bearer header. grafana-sync updates it at the next\nsync.",
+          "breaking": true,
+          "audience": "admin",
+          "refs": []
+        },
+        {
+          "id": "20261210-telemetry-is-written-in-one-schema-whatever",
+          "kind": "changed",
+          "title": "Telemetry is written in one schema whatever collects it",
+          "description": "Ping results are written to the measurement `reachability` (fields `latency`, `jitter`, `packet_loss`) instead of\n`ping`, and SNMP uptime to `system` (field `uptime`, in seconds) instead of `snmp` in hundredths of a second. Every\nvalue carries the tags `source` and `telemetry_agent`, the agent that collected it. The generated Grafana dashboards\nread the new measurements; dashboards of your own that read `ping` or `snmp` must be changed. Data written before the\nchange stays under the old names.",
+          "breaking": true,
+          "audience": "admin",
+          "refs": []
+        },
+        {
+          "id": "20261211-acex-writes-compliance-changes-inventory-and",
+          "kind": "added",
+          "title": "ACEX writes compliance, changes, inventory and CVEs to InfluxDB",
+          "description": "With an InfluxDB 3 configured, ACEX writes each node's compliance whenever it is measured (every ten minutes, and at\nonce when the node's configuration changes), each change of a node's configuration with where it came from (`apply`\nby a job, with the job and who ordered it, or `shadow` for any other), and every hour its inventory and exposure to\nCVEs. The dashboards' compliance, change, coverage and CVE panels read these. A stored configuration now keeps where\nits change came from; configurations stored before have none.",
+          "breaking": false,
+          "audience": "admin",
+          "refs": []
+        },
+        {
+          "id": "20261211-each-nodes-health-is-summed-up-by-its-agent",
+          "kind": "added",
+          "title": "Each node's health is summed up by the telemetry agent that collects it",
+          "description": "A telemetry agent now writes, once a minute and per node, the measurement `health`: whether the node answered no ping,\nand how many of its interfaces are down, discarding, erroring, above 80 % of their speed or flapping, and how many fans\nand power supplies are not ok. It is summed up in telegraf from what the agent collects, by an aggregator ACEX renders\ninto the agent's configuration; a flag is written only for what is collected. The network, region and site overviews\ncount their nodes by these rows.",
+          "breaking": false,
+          "audience": "admin",
+          "refs": []
+        },
+        {
+          "id": "20261210-the-network-overview-shows-coverage-risk-and",
+          "kind": "added",
+          "title": "Network overview: coverage, CVE exposure, full and flapping links, direction",
+          "description": "The network overview now shows how much of the inventory telemetry reaches and how many configurations were collected\nwithin a day, the nodes exposed to critical CVEs and the CVE findings nobody has triaged, and the nodes with links above\n80 % of their speed or flapping. A new Direction row shows compliance, CVE exposure and shadow changes over the last\nweek and problems over the last day, each with its change. The site overview lists the nodes of the inventory that\nnothing measures. Without an InfluxDB 3 to read, no dashboard is offered.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        },
+        {
+          "id": "20261210-read-metrics-through-acexs-own-api",
+          "kind": "added",
+          "title": "Read metrics through ACEX's own API",
+          "description": "`GET /api/v1/observability/metrics` lists the metrics ACEX knows (reachability, system, hardware, interfaces) and\n`POST /api/v1/observability/metrics/query` answers a batch of queries about them: over a window or as one value, folded\nby site, region or any label, counters as a rate or an increase, in bits when asked, with statistics and a comparison\nwith the same window earlier. Interfaces come by the device's name and by ACEX's identity of the port. The metrics are\nread from the configured InfluxDB 3 output, so the API answers 503 without one. It needs the permission\n`observability.metrics.read`.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        },
+        {
+          "id": "20261208-see-who-created-and-last-changed-an",
+          "kind": "added",
+          "title": "See who created and last changed an object, and when",
+          "description": "Assets, asset clusters, sites, regions, availability zones, contacts, logical nodes, credentials, collection agents, telemetry agents and\nmanagement connections now record who created them, who last changed them and when. Nodes record who, next to the\ntimes they already had. The API returns `created_by`, `updated_by`, `created_at` and `updated_at` with each of them.\n\nThe name is the user of the token, or the service account of a client. It is `anonymous` when a request has no identity,\nwhich is how devices reach the ZTP routes, and `system` when ACEX itself creates the object.\n\nOnly a change counts. Saving an object with the values it already has does not, and neither does what agents and ZTP\nwrite as part of their work, such as an agent fetching its manifest or a node's provisioning status moving on.\nObjects that exist already have no creator and no creation time to show. The first change to one gives it a name and a\ntime for the last change.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        },
+        {
+          "id": "20261210-the-metric-catalog-says-what-is-collected",
+          "kind": "added",
+          "title": "The metric catalog says what is collected, and errors say why",
+          "description": "`GET /api/v1/observability/metrics` gives each metric `collected`: whether some telemetry agent collects it now. Without\nan InfluxDB 3 the query endpoints answer 503 with `{\"code\": \"not_configured\", \"message\": ...}`, and when InfluxDB does not\nanswer 502 with `{\"code\": \"unavailable\", ...}`; in a batch each failed query has `error_code` (`invalid`,\n`unavailable`, `failed`). The catalog has a node's health (`health.*`), summed up by the telemetry agents.",
+          "breaking": false,
+          "audience": "developer",
+          "refs": []
+        },
+        {
+          "id": "20261210-the-operational-state-drivers-read-has-its-own",
+          "kind": "added",
+          "title": "The operational state drivers read has its own API",
+          "description": "`/api/v1/oper` holds what the drivers last read from each node, one snapshot per node and kind: the device's facts\n(vendor, OS version, model, serial number) and its LLDP/CDP neighbours, each local port also by ACEX's identity of it.\nSnapshots are listed by node, site, region or availability zone. Reading needs `oper.read`; the collection agent sends\nthe facts it reads and needs `oper.write` once permissions are enforced.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        },
+        {
+          "id": "20261211-state-mappings-apply-to-their-own-nodes-only",
+          "kind": "fixed",
+          "title": "A vendor's state mapping applies to its own nodes only",
+          "description": "The processor that maps a vendor's fan and power supply states to the catalog's passed every node's SNMP values, as\ntelegraf passes a metric matching any one key of a `tagpass`; with two vendors in one agent, states were mapped twice.\nIt is now narrowed by the node alone. Gauges are written as floats from every vendor, so that a scaled value and an\ninteger are one type in InfluxDB.",
+          "breaking": false,
+          "audience": "admin",
+          "refs": []
+        },
+        {
+          "id": "20261211-telemetry-agents-get-what-a-new-backend-renders",
+          "kind": "fixed",
+          "title": "Telemetry agents get the config a new backend version renders",
+          "description": "A telemetry agent fetches its `telegraf.conf` only when its revision changes, and a new backend version or new metric\nbindings change what is rendered without anyone editing the agent, so a running agent kept writing what the previous\nversion rendered (e.g. `ping` and `snmp` instead of `reachability` and `system`). The backend now remembers a digest of\nthe config each agent was last given, secrets masked, and the first poll of an agent after the backend starts bumps\nits revision when what it renders differs. Agents running when this version is rolled out get a new config once.",
+          "breaking": false,
+          "audience": "admin",
+          "refs": []
+        },
+        {
+          "id": "20261210-telemetry-works-for-nodes-that-are-a-cluster",
+          "kind": "fixed",
+          "title": "Telemetry and the metric catalog work for nodes that are a cluster of assets",
+          "description": "Rendering a telemetry agent's configuration, and listing the metric catalog, failed when a node's device was a cluster\nof assets (`'AssetCluster' object has no attribute 'vendor'`). A cluster's platform is now read from its members: what\nthey agree on, and a model they differ in is left unknown.",
+          "breaking": false,
+          "audience": "admin",
+          "refs": []
+        },
+        {
+          "id": "20261208-what-the-ai-assistant-looks-up-is",
+          "kind": "fixed",
+          "title": "What the AI assistant looks up is counted to your session",
+          "description": "The AI assistant asks ACEX through the MCP server. It now passes on the session id of your browser tab, so the audit\nlog shows those lookups together with what you did yourself, also when you follow a bug report. Before, each question\nwas recorded under an id of its own.",
+          "breaking": false,
+          "audience": "admin",
+          "refs": []
+        }
+      ]
+    },
+    {
       "version": "9.0.0",
       "date": "2026-12-07",
       "entries": [

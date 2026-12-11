@@ -4,6 +4,111 @@
   "name": "ACEX devkit",
   "releases": [
     {
+      "version": "6.0.0",
+      "date": "2026-12-11",
+      "entries": [
+        {
+          "id": "20261209-sites-nodes-and-lists-carry-one-region",
+          "kind": "changed",
+          "title": "Sites, nodes and lists carry one region and an availability zone",
+          "description": "New `AvailabilityZoneCreate`, `AvailabilityZoneUpdate` and `AvailabilityZoneResponse`. `SiteCreate` and\n`SiteUpdate` take `region` or `availability_zone` (not both), and `SiteResponse` returns the site's region and\nzone. `regions: list[str]` on nodes, logical nodes, topology nodes and software asset rows is replaced by\n`region` and `availability_zone`. `RegionResponse` lists its availability zones. `RegionAssignmentCreate` and\n`RegionAssignmentResponse` are removed.",
+          "breaking": true,
+          "audience": "developer",
+          "refs": []
+        },
+        {
+          "id": "20261210-a-catalog-of-metrics-and-the-models-of-a",
+          "kind": "added",
+          "title": "A catalog of metrics and the models of a metrics query",
+          "description": "`acex_devkit.metrics.MetricCatalog` holds the 32 metrics ACEX knows, by domain name (`reachability.latency`,\n`interface.in_octets`), without their source, and says what is wrong with a query about one. `MetricQuery`,\n`MetricsQueryRequest`, `MetricResult` and `MetricsQueryResponse` in `acex_devkit.models.metrics` are the shapes the\nmetrics API will take and answer.",
+          "breaking": false,
+          "audience": "developer",
+          "refs": []
+        },
+        {
+          "id": "20261210-a-nodes-health-in-the-metric-catalog",
+          "kind": "added",
+          "title": "A node's health in the metric catalog",
+          "description": "The catalog has the domain `health`: per node, whether it answered no ping (`health.unreachable`) and how many of its\ninterfaces are down, discarding, erroring, above 80 % of their speed or flapping, and how many components are not ok.\nThe telemetry agents sum these up from the metrics they read (`MetricDefinition.summary_of`), so nothing binds them.\n`MetricCatalog.sources_of` and `is_collected` tell what a metric comes from and whether it is there.",
+          "breaking": false,
+          "audience": "developer",
+          "refs": []
+        },
+        {
+          "id": "20261210-an-acl-address-can-be-an-address-and-a-wildcard",
+          "kind": "added",
+          "title": "An ACL address can be an address and a wildcard mask",
+          "description": "`source_address` and `destination_address` of an IPv4 ACL entry now also take `AddressWildcard`, an address with a wildcard mask whose set bits are not one run at the end (`10.5.1.0 0.0.0.254`). A mask that is contiguous is still an `IPv4Network`; `acl_address(address, wildcard)` picks the right one. A driver whose syntax has no such pair must not write it (the iBOS driver leaves the entry out).",
+          "breaking": false,
+          "audience": "developer",
+          "refs": []
+        },
+        {
+          "id": "20261210-an-unmatched-line-says-why",
+          "kind": "added",
+          "title": "An unmatched line says why a token could not read it",
+          "description": "`UnmatchedLine` has a new `reason`. When a line has the shape of a known one but a token raises `ValueError` for its text, the reason names the pattern, the field, the text and the error. It is `None` for a line no pattern fits. The `acex_devkit.drivers.mapper.syntax` logger notes the pattern and field at debug level, never the text.",
+          "breaking": false,
+          "audience": "developer",
+          "refs": []
+        },
+        {
+          "id": "20261211-nexus-and-fortigate-bindings",
+          "kind": "added",
+          "title": "Bindings for Nexus and FortiGate, and per OS version",
+          "description": "The metric bindings now read NX-OS memory (CISCO-PROCESS-MIB) and its fans and power supplies\n(CISCO-ENTITY-FRU-CONTROL-MIB, named by ENTITY-MIB), and the CPU of a FortiGate per processor. A rule can match a range\nof OS versions in the OS's own notation (`version: \">=9.3(1), <10.2.1\"`), take a label from a row's index\n(`labels: {cpu: index}`), keep only some rows of its table (`where`), and scale by any factor (`scale: 1024` for\nkilobytes). `python -m acex_devkit.metrics os` shows the coverage per OS.",
+          "breaking": false,
+          "audience": "admin",
+          "refs": []
+        },
+        {
+          "id": "20261211-interfaces-cpu-memory-and-hardware-are-collected",
+          "kind": "added",
+          "title": "Interfaces, CPU, memory, fans and power supplies are collected over SNMP",
+          "description": "The metric bindings now read every interface metric of the catalog from the standard IF-MIB and EtherLike-MIB, for\nany vendor: traffic, packets, discards, errors, speed and state, one row per interface named by `ifDescr`, the name the\ndrivers read back to a port. For Cisco they also read CPU (CISCO-PROCESS-MIB), memory per pool (CISCO-MEMORY-POOL-MIB)\nand the state of fans and power supplies (CISCO-ENVMON-MIB). A binding's table can be joined by other tables indexed\nalike (`joined`), so that columns of ifTable, ifXTable and dot3StatsTable make one row. Telemetry agents get the new\ninputs in their next configuration.",
+          "breaking": false,
+          "audience": "admin",
+          "refs": []
+        },
+        {
+          "id": "20261211-juniper-mist-access-points-are-a-known",
+          "kind": "added",
+          "title": "Juniper Mist access points are a known platform",
+          "description": "New `OS.juniper_mist`, with a version scheme (`JuniperMistVersions`) that accepts Mist access point firmware as the Mist dashboard reports it, for example `0.15.35064` and `0.2.13411`. Before this an access point could only be declared on `juniper_junos`, whose scheme rejects such versions. Versions compare by their numbers, so `0.2.13411` sorts before `0.12.27475`. Twenty models are declared under Juniper, so they are offered when an asset is created: `AP12`, `AP21`, `AP24`, `AP32`, `AP32E`, `AP33`, `AP34`, `AP41`, `AP41E`, `AP43`, `AP43E`, `AP45`, `AP45E`, `AP47`, `AP61`, `AP61E`, `AP63`, `AP63E`, `AP64` and `BT11`. They do not stack and declare no ports. NVD has no CPE product for Mist firmware, so CVE matching skips these assets. There is no driver for them.",
+          "breaking": false,
+          "audience": "developer",
+          "refs": []
+        },
+        {
+          "id": "20261208-response-models-carry-who-created-and",
+          "kind": "added",
+          "title": "Response models carry who created and last changed an object",
+          "description": "`acex_devkit.models.base` has two new bases, `AuthoredByResponse` (`created_by`, `updated_by`) and `AuthoredResponse`\n(those two and `created_at`, `updated_at`). Every field is optional and empty for a row that predates it, so a model of\nthis version reads an answer from an older backend.\n\nThey are on the responses of sites, regions, availability zones, contacts, assets, asset clusters, logical nodes, credentials, management\nconnections, collection agents and telemetry agents. `NodeListItem` and `NodeInstance` carry the two `by` fields.\n`AssetClusterRowResponse` and `LogicalNodeRowResponse` are the cluster and the logical node as a list, create or edit\nreturns them, without the assets, or the region and availability zone, that reading one looks up.\n\nThe fields are columns of the backend's tables and not fields of its models, so `Response(**row.model_dump())` leaves\nthem out. Build a response with `Response.model_validate(row)`.",
+          "breaking": false,
+          "audience": "developer",
+          "refs": []
+        },
+        {
+          "id": "20261210-metric-bindings-and-interface-naming",
+          "kind": "added",
+          "title": "Where each metric comes from, and interfaces by name and identity",
+          "description": "The YAML files under `acex_devkit/metrics/bindings/` say, per metric, which ping field, SNMP OID or MDT path gives it\non which vendor, OS or model; `BindingCatalog` reads and checks them, and `python -m acex_devkit.metrics` prints what\nis covered. `SourceResolver` picks one source per node and metric. A driver names its ports through\n`NetworkElementDriver.port_naming_class`, and `interface_naming(node)` turns a device's interface name into\n`InterfaceIdentity` and back. `acex_devkit.models.oper` has the snapshots of the operational state API. Devkit now\ndepends on PyYAML.",
+          "breaking": false,
+          "audience": "developer",
+          "refs": []
+        },
+        {
+          "id": "20261209-a-token-that-cannot-read-its-text-leaves",
+          "kind": "fixed",
+          "title": "A token that cannot read its text leaves the line unmatched",
+          "description": "`Token.parse` may raise `ValueError` for text it cannot read. `Pattern.match` now treats that as no match, so the line is reported among the unmatched lines instead of the parse failing for the whole configuration. Before, any such token (for example an ACL wildcard mask that is not contiguous) raised out of `Mapper.parse`.",
+          "breaking": false,
+          "audience": "developer",
+          "refs": []
+        }
+      ]
+    },
+    {
       "version": "5.0.0",
       "date": "2026-12-07",
       "entries": [
