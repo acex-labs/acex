@@ -19,7 +19,9 @@ from acex.lldp.lldp_neighbor_manager import LldpNeighborManager
 from acex.logging_config import build_logging_config
 from acex.management_connections import ManagementConnectionManager
 from acex.messaging import JobProducer
+from acex.metrics.publisher import MetricsPublisher
 from acex.metrics.service import MetricsService
+from acex.metrics.writer import InfluxWriter
 from acex.oper.state import OperState
 from acex.operations.runs import OperationRuns
 from acex.platforms import HardwareModelManager
@@ -146,8 +148,14 @@ class AutomationEngine:
         self.lldp_neighbor_manager = LldpNeighborManager(self.db)
 
         # Metrics, read from the store the telemetry writes to, and the operational state drivers collect.
-        self.metrics = MetricsService(self.influxdb_settings, self.inventory.node_instances)
+        self.metrics = MetricsService(
+            self.influxdb_settings, self.inventory.node_instances, registry=self.inventory.telemetry_registry
+        )
         self.oper = OperState(self.db, self.inventory.node_instances, self.lldp_neighbor_manager)
+        # What ACEX writes to InfluxDB itself: each change of configuration where it came from, compliance, the
+        # inventory and the CVEs. The compliance router adds compliance when it makes its service.
+        self.metrics_publisher = MetricsPublisher(self.db, InfluxWriter(self.influxdb_settings), self.cves)
+        self.device_config_manager.on_changed.append(self.metrics_publisher.config_changed)
 
         # Topology over layers of links; LLDP/CDP is the only layer so far.
         self.topology = TopologyService(self.db, [LldpTopologySource()])

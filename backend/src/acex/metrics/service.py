@@ -387,9 +387,22 @@ class MetricsService:
     #: How far back the values of a label are looked for by default.
     LABEL_WINDOW = "-24h"
 
-    def __init__(self, influxdb_settings: InfluxDBSettings, node_instances, catalog: MetricCatalog | None = None):
+    #: What a client is told when there is nothing to read from, beside why: it shows no metrics at all.
+    NOT_CONFIGURED = "not_configured"
+    #: ...and when the store does not answer now: it shows what it last had, and asks again.
+    UNAVAILABLE = "unavailable"
+
+    def __init__(
+        self,
+        influxdb_settings: InfluxDBSettings,
+        node_instances,
+        catalog: MetricCatalog | None = None,
+        registry=None,
+    ):
         self.influxdb_settings = influxdb_settings
         self.node_instances = node_instances
+        #: The telemetry registry, which tells which metrics some agent collects.
+        self.registry = registry
         self.catalog = catalog or MetricCatalog()
         self._store: tuple[tuple, MetricStore] | None = None
 
@@ -397,15 +410,27 @@ class MetricsService:
         """The store of the primary InfluxDB output; 503 when there is no InfluxDB 3 to read."""
         output = self.influxdb_settings.primary_output
         if output is None or output.version != InfluxDBVersion.v3:
-            raise HTTPException(status_code=503, detail="Metrics are read from InfluxDB 3, and none is configured")
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "code": self.NOT_CONFIGURED,
+                    "message": "Metrics are read from InfluxDB 3, and none is configured",
+                },
+            )
         key = (output.url, output.database, output.token)
         if self._store is None or self._store[0] != key:
             self._store = (key, InfluxV3MetricStore(output))
         return self._store[1]
 
     def list_metrics(self) -> list[MetricInfo]:
+        """The catalog, each metric with whether it is collected now: a client shows nothing of what is not."""
+        collected = self.registry.collected_metrics() if self.registry is not None else set()
         return [
-            MetricInfo(**definition.model_dump(), query_labels=self.catalog.labels_of(definition))
+            MetricInfo(
+                **definition.model_dump(),
+                query_labels=self.catalog.labels_of(definition),
+                collected=self.catalog.is_collected(definition, collected),
+            )
             for definition in self.catalog
         ]
 
@@ -429,7 +454,7 @@ class MetricsService:
         try:
             values = await self.values_of(run, label)
         except StoreError as e:
-            raise HTTPException(status_code=502, detail=str(e)) from e
+            raise HTTPException(status_code=502, detail={"code": self.UNAVAILABLE, "message": str(e)}) from e
         return LabelValues(label=label, values=sorted(values, key=int) if label in NUMERIC_LABELS else sorted(values))
 
     @staticmethod
@@ -462,13 +487,14 @@ class MetricsService:
     async def answer(self, store: MetricStore, query: MetricQuery, naming: NodeInterfaceNaming, scope) -> MetricResult:
         problems = self.catalog.problems(query)
         if problems:
-            return MetricResult(metric=query.metric, error="; ".join(problems))
+            return MetricResult(metric=query.metric, error="; ".join(problems), error_code="invalid")
+        unit = self.catalog.unit_of(self.catalog.get(query.metric), query)
         try:
             return await QueryRun(self.catalog, store, query, naming, scope).answer()
-        except (StoreError, ValueError) as e:
-            return MetricResult(
-                metric=query.metric, unit=self.catalog.unit_of(self.catalog.get(query.metric), query), error=str(e)
-            )
+        except StoreError as e:
+            return MetricResult(metric=query.metric, unit=unit, error=str(e), error_code=self.UNAVAILABLE)
+        except ValueError as e:
+            return MetricResult(metric=query.metric, unit=unit, error=str(e), error_code="invalid")
         except Exception as e:
             logger.exception(f"The query of {query.metric} failed")
-            return MetricResult(metric=query.metric, error=f"the query failed: {e}")
+            return MetricResult(metric=query.metric, error=f"the query failed: {e}", error_code="failed")

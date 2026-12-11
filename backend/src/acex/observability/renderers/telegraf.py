@@ -112,9 +112,10 @@ class ProcessorBlocks:
         for block in self.blocks.values():
             config = dict(block.config)
             if block.node_ids is not None:
-                tagpass = dict(config.get("tagpass", {}))
-                tagpass["node_id"] = [str(node_id) for node_id in sorted(block.node_ids)]
-                config["tagpass"] = tagpass
+                # Telegraf passes a metric that matches any one key of a tagpass, so the node must be its only key.
+                if "tagpass" in config:
+                    raise ValueError(f"processors.{block.plugin} is narrowed to nodes and has a tagpass of its own")
+                config["tagpass"] = {"node_id": [str(node_id) for node_id in sorted(block.node_ids)]}
             lines += self.table(f"processors.{block.plugin}", config, array=True)
             lines.append("")
         return "\n".join(lines)

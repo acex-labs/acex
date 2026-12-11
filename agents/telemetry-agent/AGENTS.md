@@ -106,6 +106,11 @@ Grafana tag identity for one measurable thing, so they can't drift apart:
 - `telegraf_input()` — `{"plugin", "config", "tags", "subtables"}` dict, or
   `None` if the component contributes nothing directly to telegraf.
 
+The health summary (`observability/components/health.py`, `HealthSummary`) is rendered once per agent, as an
+`[[aggregators.starlark]]` with the script inlined, when the agent collects any metric a `health.*` metric of the catalog
+is summed up from (`summary_of`). The script keeps telegraf's `state` across periods: the counters and oper status each
+interface had at the end of the period before.
+
 Providers (`observability/providers.py`) are `NodeComponentProvider`s: `NodeTargets` loads every `Node`, its
 `LogicalNode` (hostname/site), its primary `ManagementConnection` IP, its platform (vendor, OS, model from the asset
 or cluster) and its region and zone; the provider asks devkit's `SourceResolver` which metrics its source collects on

@@ -1,4 +1,5 @@
 import builtins
+import hashlib
 import json
 import logging
 from collections.abc import Iterable, Iterator
@@ -33,6 +34,7 @@ from acex_devkit.models.telemetry_agent import (
     TelemetryAgentUpdate,
 )
 from fastapi import HTTPException
+from sqlalchemy import or_, update
 from sqlmodel import delete, select
 
 logger = logging.getLogger("acex.observability.agents")
@@ -66,6 +68,9 @@ class TelemetryAgentManager:
         self.db = db_manager
         self.telemetry_registry = telemetry_registry
         self.influxdb_settings = influxdb_settings
+        #: The agents whose rendered config this process has compared with the one they were last given. What this
+        #: backend renders changes with its version, so once per agent and process is enough.
+        self._followed: set[int] = set()
 
     def _bump_revision(self, session, agent_id: int):
         agent = session.get(TelemetryAgent, agent_id)
@@ -304,7 +309,13 @@ class TelemetryAgentManager:
     def get(self, id: int, include_coverage: bool = False) -> TelemetryAgentResponse:
         """Single agent. `include_coverage=true` adds `node_coverage`, which runs
         the telemetry providers (DB queries, per-node credential lookups) — the
-        UI opts in; telemetry agents polling for `config_revision` do not."""
+        UI opts in; telemetry agents polling for `config_revision` do not.
+
+        A telemetry agent polls this for its revision. The first poll of an agent this process answers first brings
+        the revision up to what this backend renders for it (see follow_rendered_config); the others stay cheap."""
+        if id not in self._followed:
+            self.follow_rendered_config(id)
+            self._followed.add(id)
         session = next(self.db.get_session())
         try:
             agent = session.get(TelemetryAgent, id)
@@ -544,6 +555,52 @@ class TelemetryAgentManager:
         to get a working config; this default-masked view is for humans
         (e.g. the frontend's "View config" link).
         """
+        config = self._render(id, reveal_secrets)
+        # Record the poll only once a valid config has been produced. Only the agent's own fetch, with its secrets,
+        # records what it was given: a person viewing the config has not given the agent anything.
+        given = self.digest(self._render(id, reveal_secrets=False)) if reveal_secrets else None
+        self._touch_last_config_poll(id, given)
+        return config
+
+    @staticmethod
+    def digest(config: str) -> str:
+        """What a config is compared by: its SHA-256, of the config with its secrets masked, so none is stored."""
+        return hashlib.sha256(config.encode()).hexdigest()
+
+    def follow_rendered_config(self, id: int) -> None:
+        """Bump the agent's revision when the config this backend renders for it differs from the one it was last
+        given: a new version of the backend or new bindings change it without anyone editing the agent, and an
+        agent fetches its config only when its revision changes. One update, conditional on the stored digest, so
+        that two backends asking at once bump it once. An agent never given one since the digest was kept gets
+        its revision bumped once. An agent that has not acked its latest revision is left alone: it fetches its
+        config anyway."""
+        try:
+            config = self._render(id, reveal_secrets=False)
+        except HTTPException:
+            return  # no such agent: the caller says so
+        except Exception as e:
+            logger.warning(f"telemetry agent {id}: config not rendered to see whether it changed: {e}")
+            return
+        digest = self.digest(config)
+        session = next(self.db.get_session())
+        try:
+            changed = session.execute(
+                update(TelemetryAgent)
+                .where(
+                    TelemetryAgent.id == id,
+                    TelemetryAgent.acked_revision == TelemetryAgent.config_revision,
+                    or_(TelemetryAgent.config_digest.is_(None), TelemetryAgent.config_digest != digest),
+                )
+                .values(config_revision=TelemetryAgent.config_revision + 1, config_digest=digest)
+            )
+            session.commit()
+        finally:
+            session.close()
+        if changed.rowcount:
+            logger.info(f"telemetry agent {id}: the config rendered for it changed, so its revision is bumped")
+
+    def _render(self, id: int, reveal_secrets: bool) -> str:
+        """The agent's telegraf config as this backend renders it now."""
         # 1. Read the agent's intent; the session is closed before providers
         #    run, since they (and credential lookups) open their own.
         session = next(self.db.get_session())
@@ -558,29 +615,25 @@ class TelemetryAgentManager:
 
         # 2. Build components scoped to the agent's nodes and capabilities.
         scoped = self._agent_components(node_ids, capabilities)
-        for s in scoped.skipped:
-            logger.warning(
-                "telemetry agent %s: node %s not rendered for %s (%s)%s",
-                id,
-                s.node_id,
-                s.capability or "unknown capability",
-                s.reason,
-                f": {s.detail}" if s.detail else "",
-            )
+        if reveal_secrets:  # the agent's own fetch; a check on each poll would say it every minute
+            for s in scoped.skipped:
+                detail = f": {s.detail}" if s.detail else ""
+                logger.warning(
+                    f"telemetry agent {id}: node {s.node_id} not rendered for "
+                    f"{s.capability or 'unknown capability'} ({s.reason}){detail}"
+                )
 
         # 3. Render. Agent-level errors (e.g. a misconfigured trap credential) still raise.
-        config = self._render_telegraf_config(agent, capabilities, scoped.components, reveal_secrets)
+        return self._render_telegraf_config(agent, capabilities, scoped.components, reveal_secrets)
 
-        # 4. Record the poll only once a valid config has been produced.
-        self._touch_last_config_poll(id)
-        return config
-
-    def _touch_last_config_poll(self, id: int) -> None:
+    def _touch_last_config_poll(self, id: int, given: str | None = None) -> None:
         session = next(self.db.get_session())
         try:
             agent = session.get(TelemetryAgent, id)
             if agent:
                 agent.last_config_poll = now_text()
+                if given is not None:
+                    agent.config_digest = given
                 session.commit()
         finally:
             session.close()
@@ -592,6 +645,7 @@ class TelemetryAgentManager:
         components: builtins.list[TelemetryComponent],
         reveal_secrets: bool = False,
     ) -> str:
+        from acex.observability.components.health import HealthSummary
         from acex.observability.renderers import (
             render_inputs,
             render_processors,
@@ -623,6 +677,11 @@ class TelemetryAgentManager:
         if inputs_toml.strip():
             lines.append(inputs_toml)
             has_inputs = True
+
+        # Each node's health, summed up from what this agent collects of it: once per agent.
+        health = HealthSummary.render(components)
+        if health:
+            lines.append(health)
 
         # Service inputs — agent-scoped listeners, not registry-driven.
         cap_set = set(capabilities)

@@ -1,0 +1,58 @@
+# Where the hardware metrics come from: the state of each fan and power supply. There is no standard MIB every
+# vendor answers, so they are bound per vendor, and per OS where an OS of the vendor answers otherwise: NX-OS has no
+# CISCO-ENVMON-MIB and gives the states in CISCO-ENTITY-FRU-CONTROL-MIB, a row per entity, named by ENTITY-MIB.
+# FortiOS gives fans and power supplies only among all its sensors (fgHwSensorTable), as an alarm, and only on some
+# models, so nothing tells a fan from a temperature; it is not bound. OIDs are numeric, with the MIB's name in a
+# comment.
+#
+# How to bind a metric: per metric (defined in ../catalog.py) and source (icmp, snmp, mdt), a list of rules. A rule
+# without `match` holds for every platform; `match: {vendor: …, os: …, version: …, model: …}` narrows it, and of the
+# rules that hold for a node the most specific wins: model, then OS version, then OS, then vendor. `version` is a range
+# in the OS's own notation, `>=9.3(1), <10.2.1`, for releases that answer otherwise than the rest of their OS.
+# For SNMP: `oid` numeric with the MIB's name in a comment, a scalar with its instance `.0`; a column also names its
+# `table` and, in `labels`, the column of each label of the metric, or `index` for the row's index; `joined` names
+# other tables indexed as `table` is, whose columns join its rows; `where` keeps the rows whose column has one of the
+# values. `scale` multiplies the value to the metric's unit (0.01 for hundredths, 1024 for kilobytes), `states` maps
+# the device's values to the catalog's states. The file is checked when loaded (devkit's tests catch a mistake);
+# `python -m acex_devkit.metrics` prints the coverage per vendor. Telemetry agents get the change in their next
+# telegraf.conf, and readers see no difference.
+
+# CISCO-ENVMON-MIB's CiscoEnvMonState: 1 normal, 2 warning, 3 critical, 4 shutdown, 5 notPresent, 6 notFunctioning.
+hardware.fan_status:
+  snmp:
+    - match: {vendor: cisco}
+      table: 1.3.6.1.4.1.9.9.13.1.4  # CISCO-ENVMON-MIB::ciscoEnvMonFanStatusTable, a row per fan
+      oid: 1.3.6.1.4.1.9.9.13.1.4.1.3  # ciscoEnvMonFanState
+      labels:
+        component: 1.3.6.1.4.1.9.9.13.1.4.1.2  # ciscoEnvMonFanStatusDescr: "Switch 1 - FAN 1"
+      states: {1: ok, 2: warning, 3: critical, 4: failed, 5: not_present, 6: failed}
+    # cefcFanTrayOperStatus: 1 unknown, 2 up, 3 down, 4 warning.
+    - match: {os: cisco_nxos}
+      table: 1.3.6.1.4.1.9.9.117.1.4.1  # CISCO-ENTITY-FRU-CONTROL-MIB::cefcFanTrayStatusTable, a row per fan tray
+      joined:
+        - 1.3.6.1.2.1.47.1.1.1  # ENTITY-MIB::entPhysicalTable, indexed by entPhysicalIndex as well
+      oid: 1.3.6.1.4.1.9.9.117.1.4.1.1.1  # cefcFanTrayOperStatus
+      labels:
+        component: 1.3.6.1.2.1.47.1.1.1.1.7  # entPhysicalName: "Fan Module-1"
+      states: {1: unknown, 2: ok, 3: failed, 4: warning}
+
+hardware.psu_status:
+  snmp:
+    - match: {vendor: cisco}
+      table: 1.3.6.1.4.1.9.9.13.1.5  # CISCO-ENVMON-MIB::ciscoEnvMonSupplyStatusTable, a row per power supply
+      oid: 1.3.6.1.4.1.9.9.13.1.5.1.3  # ciscoEnvMonSupplyState
+      labels:
+        component: 1.3.6.1.4.1.9.9.13.1.5.1.2  # ciscoEnvMonSupplyStatusDescr
+      states: {1: ok, 2: warning, 3: critical, 4: failed, 5: not_present, 6: failed}
+    # cefcFRUPowerOperStatus: 2 on; 9 and 12 on but with a fault; 3 switched off by an operator; any other off with a
+    # fault (1 offEnvOther, 4 offDenied, 5 offEnvPower, 6 offEnvTemp, 7 offEnvFan, 8 failed, 10, 11).
+    - match: {os: cisco_nxos}
+      table: 1.3.6.1.4.1.9.9.117.1.1.2  # CISCO-ENTITY-FRU-CONTROL-MIB::cefcFRUPowerStatusTable, a row per powered FRU
+      joined:
+        - 1.3.6.1.2.1.47.1.1.1  # ENTITY-MIB::entPhysicalTable
+      oid: 1.3.6.1.4.1.9.9.117.1.1.2.1.2  # cefcFRUPowerOperStatus
+      labels:
+        component: 1.3.6.1.2.1.47.1.1.1.1.7  # entPhysicalName: "PowerSupply-1"
+      where:
+        1.3.6.1.2.1.47.1.1.1.1.5: [6]  # entPhysicalClass powerSupply(6): the table has the modules' power too
+      states: {1: failed, 2: ok, 3: warning, 4: failed, 5: failed, 6: failed, 7: failed, 8: failed, 9: warning, 10: failed, 11: failed, 12: warning}

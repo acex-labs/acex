@@ -124,17 +124,23 @@ class GrafanaAgent:
     def _apply(self, desired: dict) -> bool:
         ok = True
 
+        # This runs when what ACEX wants changed, or Grafana lost what was synced. A datasource that exists is
+        # replaced by what ACEX wants: Grafana does not hand back its secrets, so it cannot be compared, and one
+        # left as it was keeps what an older ACEX made of it (e.g. InfluxQL where the dashboards now read SQL).
         for body in desired["datasources"]:
             uid = body["uid"]
-            if self.grafana.datasource_exists(uid):
-                logger.debug(f"Datasource {uid} already exists, skipping")
-                continue
+            exists = self.grafana.datasource_exists(uid)
             try:
-                self.grafana.create_datasource(body)
-                logger.info(f"Created Grafana datasource uid={uid} name={body.get('name')!r}")
+                if exists:
+                    self.grafana.update_datasource(body)
+                    logger.info(f"Updated Grafana datasource uid={uid} name={body.get('name')!r}")
+                else:
+                    self.grafana.create_datasource(body)
+                    logger.info(f"Created Grafana datasource uid={uid} name={body.get('name')!r}")
             except requests.HTTPError as e:
                 ok = False
-                logger.error(f"Failed to create datasource {uid}: {e.response.status_code} {e.response.text}")
+                action = "update" if exists else "create"
+                logger.error(f"Failed to {action} datasource {uid}: {e.response.status_code} {e.response.text}")
 
         applied_uids: set[str] = set()
         for dashboard in desired["dashboards"]:

@@ -1,11 +1,13 @@
 import asyncio
 import logging
 from collections import defaultdict
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 
 from acex.compliance.configuration import ConfigurationCheck
 from acex.compliance.software import ApprovedVersions, SoftwareCheck
 from acex.config_diff import DiffLogicalNode
+from acex.device_configs.device_config_manager import ConfigChange
 from acex_devkit.models.compliance import (
     ComplianceOverview,
     ComplianceSummary,
@@ -35,6 +37,8 @@ class ComplianceService:
     first_answer_seconds = 20
 
     def __init__(self, inventory, device_config_manager, software_policies):
+        #: Called with each node's compliance whenever nodes are measured: the installation, or a node again.
+        self.on_measured: list[Callable[[dict[int, NodeCompliance]], Awaitable[None]]] = []
         self._overview: ComplianceOverview | None = None
         self._measured_at: datetime | None = None
         self._task: asyncio.Task | None = None
@@ -99,6 +103,7 @@ class ComplianceService:
         """Every node, with a summary per site and per region besides the total."""
         nodes = await self.nodes()
         results = await self.measure_all(nodes)
+        await self.measured(results)
         overview = self.overview_of(nodes, results)
         by_region = defaultdict(list)
         for node in nodes:
@@ -142,6 +147,18 @@ class ComplianceService:
             configuration=await self.configuration.node(node_instance_id),
             software=self.software.node(node, approved),
         )
+
+    async def changed(self, change: ConfigChange) -> None:
+        """A node's configuration changed: it is measured again at once, rather than at the next round."""
+        results = await self.measure_all([await self.inventory.node_instances.get(str(change.node_id))])
+        await self.measured(results)
+
+    async def measured(self, results: dict[int, NodeCompliance]) -> None:
+        for listener in self.on_measured:
+            try:
+                await listener(results)
+            except Exception:
+                log.exception("A listener of compliance measurements failed")
 
     async def nodes(self, sites: list[str] | None = None) -> list[NodeListItem]:
         """Every node, or every node at one of `sites` by exact name."""

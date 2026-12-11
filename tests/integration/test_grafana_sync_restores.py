@@ -33,6 +33,9 @@ class _Grafana:
     def create_datasource(self, body):
         self.datasources.add(body["uid"])
 
+    def update_datasource(self, body):
+        assert body["uid"] in self.datasources
+
     def dashboard_folder(self, uid):
         return self.dashboards.get(uid)
 

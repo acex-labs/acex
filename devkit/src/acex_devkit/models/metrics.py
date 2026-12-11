@@ -44,10 +44,21 @@ class MetricDefinition(BaseModel):
     description: str
     #: Set for a metric the server computes from others instead of reading it.
     derivation: Utilization | None = None
+    #: Set for a metric each telemetry agent sums up per node from the metrics named, as it collects them: nothing
+    #: binds it, and it is written wherever one of them is collected.
+    summary_of: list[str] = []
+
+    @property
+    def bound(self) -> bool:
+        """Whether it is read from a device through a binding, rather than derived or summed up."""
+        return self.derivation is None and not self.summary_of
 
 
 class MetricInfo(MetricDefinition):
     """A metric as the catalog endpoint lists it."""
+
+    #: Whether some telemetry agent collects it now; for a summed up or derived metric, what it comes from.
+    collected: bool = False
 
     #: Every label a query of the metric may filter or group on: the common ones, the interface's, its own.
     query_labels: list[str]
@@ -184,6 +195,9 @@ class MetricResult(BaseModel):
     truncated: bool = False
     #: Why this query has no answer; the others in the batch still have theirs.
     error: str | None = None
+    #: What kind of failure: `invalid` for a query the catalog cannot answer, `unavailable` when the store did not
+    #: answer, which asking again later may change.
+    error_code: Literal["invalid", "unavailable", "failed"] | None = None
 
 
 class MetricsQueryResponse(BaseModel):

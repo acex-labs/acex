@@ -102,6 +102,56 @@ DEFINITIONS = [
         states=COMPONENT_STATES,
         description="State of a power supply; ordered by severity, so the maximum is the worst.",
     ),
+    # A node's health, summed up by the telemetry agent that collects it: what in it is in a bad state now. Above a
+    # node, places count their nodes by these, and never read the interfaces themselves.
+    MetricDefinition(
+        name="health.unreachable",
+        kind=GAUGE,
+        description="1 when the node answered none of the agent's last pings, else 0. Summed, the nodes down.",
+        summary_of=["reachability.packet_loss"],
+    ),
+    MetricDefinition(
+        name="health.interfaces_down",
+        unit="interfaces",
+        kind=GAUGE,
+        description="Interfaces enabled but not up.",
+        summary_of=["interface.oper_status", "interface.admin_status"],
+    ),
+    MetricDefinition(
+        name="health.interfaces_discarding",
+        unit="interfaces",
+        kind=GAUGE,
+        description="Interfaces that discarded packets since the agent's last summary.",
+        summary_of=["interface.in_discards", "interface.out_discards"],
+    ),
+    MetricDefinition(
+        name="health.interfaces_erroring",
+        unit="interfaces",
+        kind=GAUGE,
+        description="Interfaces that received or sent errors since the agent's last summary.",
+        summary_of=["interface.in_errors", "interface.out_errors"],
+    ),
+    MetricDefinition(
+        name="health.interfaces_hot",
+        unit="interfaces",
+        kind=GAUGE,
+        description="Interfaces whose traffic in or out is above 80 % of their speed.",
+        summary_of=["interface.in_octets", "interface.out_octets", "interface.speed"],
+    ),
+    MetricDefinition(
+        name="health.interfaces_flapping",
+        unit="interfaces",
+        kind=GAUGE,
+        description="Interfaces whose oper status changed since the agent's last summary.",
+        summary_of=["interface.oper_status"],
+    ),
+    MetricDefinition(
+        name="health.components_not_ok",
+        unit="components",
+        kind=GAUGE,
+        description="Fans and power supplies in a worse state than ok.",
+        summary_of=["hardware.fan_status", "hardware.psu_status"],
+    ),
     *[
         MetricDefinition(name=f"interface.{name}", unit=unit, kind=COUNTER, interface=True, description=description)
         for name, unit, description in INTERFACE_COUNTERS
@@ -166,6 +216,20 @@ class MetricCatalog:
     def get(self, name: str) -> MetricDefinition | None:
         return self._by_name.get(name)
 
+    def sources_of(self, definition: MetricDefinition) -> list[str]:
+        """The metrics a metric comes from: those it is summed up or derived from, or itself."""
+        if definition.summary_of:
+            return list(definition.summary_of)
+        if definition.derivation is not None:
+            return [definition.derivation.counter, definition.derivation.speed]
+        return [definition.name]
+
+    def is_collected(self, definition: MetricDefinition, collected: set[str]) -> bool:
+        """Whether a metric is there, given the metrics collected: a summary of any of its sources, a derived metric
+        of all of them."""
+        sources = set(self.sources_of(definition))
+        return bool(sources & collected) if definition.summary_of else sources <= collected
+
     def labels_of(self, definition: MetricDefinition) -> list[str]:
         """Every label a query of the metric may filter or group on."""
         interface = [INTERFACE_NAME, *INTERFACE_IDENTITY] if definition.interface else []
@@ -228,6 +292,14 @@ class MetricCatalog:
             raise ValueError(f"{definition.name} has states but is a {definition.kind}")
         if definition.kind is MetricKind.state and not definition.states:
             raise ValueError(f"{definition.name} is a state without states")
+        if definition.summary_of and definition.derivation is not None:
+            raise ValueError(f"{definition.name} is either summed up or derived, not both")
+        for source in definition.summary_of:
+            found = self.get(source)
+            if found is None or not found.bound:
+                raise ValueError(
+                    f"{definition.name} is summed up from {source!r}, which is no metric read from devices"
+                )
         derivation = definition.derivation
         if derivation is not None:
             counter, speed = self.get(derivation.counter), self.get(derivation.speed)

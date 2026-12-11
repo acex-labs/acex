@@ -41,10 +41,14 @@ class Db:
         with Session(self.engine) as session:
             yield session
 
-    def add_node(self, hostname: str, ip: str, vendor: Vendor = Vendor.cisco) -> int:
+    def add_node(
+        self, hostname: str, ip: str, vendor: Vendor = Vendor.cisco, os: OS = OS.cisco_ios, version: str | None = None
+    ) -> int:
         with Session(self.engine) as session:
             ln = LogicalNode(hostname=hostname, site="HQ")
-            asset = Asset(vendor=vendor, os=OS.cisco_ios, hardware_model="WS-C2960X-48FPD-L", serial_number=hostname)
+            asset = Asset(
+                vendor=vendor, os=os, os_version=version, hardware_model="WS-C2960X-48FPD-L", serial_number=hostname
+            )
             session.add(ln)
             session.add(asset)
             session.flush()
@@ -97,14 +101,21 @@ def test_snmp_writes_uptime_in_seconds_to_the_system_measurement():
     assert 'name = "source"' not in config  # sysName no longer overwrites the tag
 
 
-def add_cluster_node(db: Db, hostname: str, models: list[str]) -> int:
-    """A node whose device is a cluster of assets, one of each model."""
+def add_cluster_node(db: Db, hostname: str, models: list[str], versions: list[str] | None = None) -> int:
+    """A node whose device is a cluster of assets, one of each model, on the versions given."""
+    versions = versions or [None] * len(models)
     with Session(db.engine) as session:
         ln = LogicalNode(hostname=hostname, site="HQ")
         cluster = AssetCluster(name=hostname)
         members = [
-            Asset(vendor=Vendor.cisco, os=OS.cisco_iosxe, hardware_model=model, serial_number=f"{hostname}-{i}")
-            for i, model in enumerate(models)
+            Asset(
+                vendor=Vendor.cisco,
+                os=OS.cisco_iosxe,
+                os_version=version,
+                hardware_model=model,
+                serial_number=f"{hostname}-{i}",
+            )
+            for i, (model, version) in enumerate(zip(models, versions, strict=True))
         ]
         session.add_all([ln, cluster, *members])
         session.flush()
@@ -122,14 +133,17 @@ def add_cluster_node(db: Db, hostname: str, models: list[str]) -> int:
 def test_a_cluster_is_the_platform_its_members_are():
     """A cluster has no vendor of its own: it is what its members agree on, and a model they differ in is unknown."""
     db = Db()
-    stack = add_cluster_node(db, "stack1", ["C9300-48P", "C9300-48P"])
-    mixed = add_cluster_node(db, "stack2", ["C9300-48P", "C9300-24T"])
+    stack = add_cluster_node(db, "stack1", ["C9300-48P", "C9300-48P"], ["17.9.4", "17.9.4"])
+    mixed = add_cluster_node(db, "stack2", ["C9300-48P", "C9300-24T"], ["17.9.4", "17.6.5"])
 
     targets, _ = NodeTargets(db).load(None)
     platforms = {t.node_id: t.platform for t in targets}
 
-    assert platforms[stack] == NodePlatform(vendor=Vendor.cisco, os=OS.cisco_iosxe, model="C9300-48P")
-    assert platforms[mixed] == NodePlatform(vendor=Vendor.cisco, os=OS.cisco_iosxe, model=None)
+    assert platforms[stack] == NodePlatform(
+        vendor=Vendor.cisco, os=OS.cisco_iosxe, os_version="17.9.4", model="C9300-48P"
+    )
+    # A rule for versions holds for neither version of a cluster whose members differ: its OS's rule does.
+    assert platforms[mixed] == NodePlatform(vendor=Vendor.cisco, os=OS.cisco_iosxe, os_version=None, model=None)
 
 
 def test_a_node_with_no_binding_for_its_platform_is_reported():
@@ -154,5 +168,34 @@ def test_a_table_is_walked_with_its_label_columns_as_tags_and_a_vendors_states_m
     assert '  [[inputs.snmp.table]]\n    name = "hardware"' in inputs
     assert f'oid = "{FAN_TABLE}.1.2"\n    name = "component"\n    is_tag = true' in inputs
     assert processors.count("[[processors.enum]]") == 1
-    assert 'node_id = ["1", "2"]' in processors
+    # Telegraf passes a metric matching any key of a tagpass, so the node is its only key: a `source` beside it
+    # would map every node's states with this vendor's mapping.
+    assert '  [processors.enum.tagpass]\n    node_id = ["1", "2"]' in processors and "source" not in processors
     assert '      "2" = 3\n' in processors and '      "5" = 0\n' in processors  # warning, not_present
+
+
+def test_a_nexus_keeps_the_power_supplies_of_its_entity_table_and_scales_its_memory_from_kilobytes():
+    db = Db()
+    nexus = db.add_node("nx1", "192.0.2.5", Vendor.cisco, OS.cisco_nxos, "10.2.5")
+
+    config = config_of(db, db.add_agent("a", [nexus], ["snmp"]))
+
+    assert "metricpass = \"(!('psu_status' in fields) || ('acex_where_1_0' in tags && " in config
+    assert "tags['acex_where_1_0'] in ['6']))\"" in config
+    assert 'tagexclude = ["acex_where_*"]' in config
+    assert 'oid = "1.3.6.1.2.1.47.1.1.1.1.5"\n    name = "acex_where_1_0"\n    is_tag = true' in config
+    assert '[[processors.scale]]\n  namepass = ["system"]' in config
+    assert 'fields = ["memory_free", "memory_used"]\n    factor = 1024.0' in config
+    assert 'name = "cpu_utilization"\n    conversion = "float"' in config  # a gauge is a float from any vendor
+
+
+def test_a_fortigate_names_its_cpus_by_the_rows_index():
+    db = Db()
+    fortigate = db.add_node("fw1", "192.0.2.6", Vendor.fortinet, OS.fortinet_fortios, "7.4.1")
+
+    config = config_of(db, db.add_agent("a", [fortigate], ["snmp"]))
+
+    assert '  [[inputs.snmp.table]]\n    name = "system"\n    index_as_tag = true' in config
+    assert '[[processors.rename]]\n  namepass = ["system"]\n  metricpass = "\'cpu_utilization\' in fields"' in config
+    assert '    tag = "index"\n    dest = "cpu"' in config
+    assert 'name = "hardware"' not in config  # nothing tells its fans from its other sensors

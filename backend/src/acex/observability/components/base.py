@@ -32,7 +32,8 @@ class NodeTarget:
 @dataclass(frozen=True)
 class TelegrafProcessor:
     """A `[[processors.X]]` block. Blocks alike are rendered once; `node_ids` narrows one to the nodes it is for, and
-    the nodes of blocks otherwise alike are joined."""
+    the nodes of blocks otherwise alike are joined. A block narrowed to nodes has no `tagpass` of its own: telegraf
+    passes a metric that matches any one key of a tagpass, so a second key would widen it to every node."""
 
     plugin: str
     #: The block's keys; a dict value is a table, a list of dicts an array of tables.

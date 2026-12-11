@@ -2,12 +2,16 @@
 # to the metric's own name as it writes.
 #
 # How to bind a metric: per metric (defined in ../catalog.py) and source (icmp, snmp, mdt), a list of rules. A rule
-# without `match` holds for every platform; with `match: {vendor: …, os: …, model: …}` the most specific rule that
-# holds for a node wins (model, then os, then vendor). For SNMP: `oid` numeric with the MIB's name in a comment, a
-# scalar with its instance `.0`; a column also names its `table` and, in `labels`, the column of each label of the
-# metric. `scale` is a power of ten below one, `states` maps the device's values to the catalog's states. The file
-# is checked when loaded (devkit's tests catch a mistake); `python -m acex_devkit.metrics` prints the coverage per
-# vendor. Telemetry agents get the change in their next telegraf.conf, and readers see no difference.
+# without `match` holds for every platform; `match: {vendor: …, os: …, version: …, model: …}` narrows it, and of the
+# rules that hold for a node the most specific wins: model, then OS version, then OS, then vendor. `version` is a range
+# in the OS's own notation, `>=9.3(1), <10.2.1`, for releases that answer otherwise than the rest of their OS.
+# For SNMP: `oid` numeric with the MIB's name in a comment, a scalar with its instance `.0`; a column also names its
+# `table` and, in `labels`, the column of each label of the metric, or `index` for the row's index; `joined` names
+# other tables indexed as `table` is, whose columns join its rows; `where` keeps the rows whose column has one of the
+# values. `scale` multiplies the value to the metric's unit (0.01 for hundredths, 1024 for kilobytes), `states` maps
+# the device's values to the catalog's states. The file is checked when loaded (devkit's tests catch a mistake);
+# `python -m acex_devkit.metrics` prints the coverage per vendor. Telemetry agents get the change in their next
+# telegraf.conf, and readers see no difference.
 
 reachability.latency:
   icmp:

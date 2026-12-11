@@ -45,6 +45,13 @@ class Store(MetricStore):
         return [{label: row[label] for label in labels} for row in self.interfaces]
 
 
+class Broken(Store):
+    """A store that does not answer."""
+
+    async def query(self, query: StoreQuery) -> list[StoreRow]:
+        raise StoreError("InfluxDB refused the query")
+
+
 class Naming:
     """Ports named `Gi0/N`, at index N - 1."""
 
@@ -235,6 +242,28 @@ def test_one_query_of_a_batch_failing_says_why_and_the_others_are_answered():
     assert results[0].series[0].value == 1.0 and results[0].error is None
     assert results[1].error == "interface.in_errors is a counter; read it as a rate or an increase"
     assert results[2].error == "there is no metric 'nothing.at_all'"
+    assert [r.error_code for r in results] == [None, "invalid", "invalid"]
+
+
+def test_a_store_that_does_not_answer_is_told_apart_from_a_query_that_cannot_be_answered():
+    """A client shows what it last had and asks again; it does not tell the user the query is wrong."""
+    service = MetricsService(InfluxDBSettings(), node_instances=None)
+    store = Store({"uptime": [row(1.0, None)]})
+    broken = MetricQuery(metric="system.uptime")
+    result = asyncio.run(service.answer(Broken(), broken, Naming(), None))
+    assert result.error_code == "unavailable" and result.error == "InfluxDB refused the query"
+    assert asyncio.run(service.answer(store, broken, Naming(), None)).error_code is None
+
+
+def test_the_catalog_says_which_metrics_are_collected_now():
+    """A client shows nothing of a metric nobody collects; a summed up flag is there where what it sums is."""
+    registry = SimpleNamespace(collected_metrics=lambda: {"system.uptime", "interface.oper_status"})
+    listed = {m.name: m for m in MetricsService(InfluxDBSettings(), None, registry=registry).list_metrics()}
+
+    assert listed["system.uptime"].collected and listed["health.interfaces_down"].collected
+    assert not listed["reachability.latency"].collected and not listed["health.unreachable"].collected
+    assert not listed["interface.in_utilization"].collected
+    assert not any(m.collected for m in MetricsService(InfluxDBSettings(), None).list_metrics())
 
 
 # ── the routes ───────────────────────────────────────────────────────────────────────────────────────────────
@@ -259,7 +288,7 @@ def test_the_catalog_lists_every_metric_with_the_labels_a_query_may_use(client):
     client, _, _ = client
     metrics = {m["name"]: m for m in client.get("/api/v1/observability/metrics").json()}
 
-    assert len(metrics) == 32
+    assert len(metrics) == 39
     assert "interface_index" in metrics["interface.in_octets"]["query_labels"]
     assert metrics["hardware.fan_status"]["states"]["5"] == "failed"
 
@@ -301,6 +330,7 @@ def test_without_influxdb_3_there_are_no_metrics_to_read(client):
     response = client.post("/api/v1/observability/metrics/query", json={"queries": [{"metric": "system.uptime"}]})
 
     assert response.status_code == 503
+    assert response.json()["detail"]["code"] == "not_configured"  # a client shows no metrics, and says why once
     assert client.get("/api/v1/observability/metrics").status_code == 200  # the catalog needs no store
 
 

@@ -138,7 +138,12 @@ class NodeTargets:
         """What the assets of a node are, as far as they agree: a cluster has no platform of its own, and its members
         are one platform, but a value they differ in is left unknown rather than picked."""
         shared = {}
-        for field_, name in (("vendor", "vendor"), ("os", "os"), ("hardware_model", "model")):
+        for field_, name in (
+            ("vendor", "vendor"),
+            ("os", "os"),
+            ("os_version", "os_version"),
+            ("hardware_model", "model"),
+        ):
             values = {getattr(member, field_) for member in members}
             shared[name] = values.pop() if len(values) == 1 else None
         return NodePlatform(**shared)

@@ -11,8 +11,10 @@ of one metric is seen together:
           oid: ...
 
 A rule without `match` holds for every platform; of the rules that hold for a node, the most specific wins: the one
-for its model, then its OS, then its vendor. Collecting writes what a binding reads under the metric's own name, so
-reading needs to know neither the source nor the vendor.
+for its model, then its OS version, then its OS, then its vendor. A version is a range in the OS's own notation, as
+its version scheme reads it (`match: {os: cisco_nxos, version: ">=9.3(1), <10.2.1"}`), so a release that changed
+an OID is a rule beside the OS's rule, and two ranges of one OS may not overlap. Collecting writes what a binding
+reads under the metric's own name, so reading needs to know neither the source nor the vendor.
 """
 
 import math
@@ -20,13 +22,15 @@ from collections.abc import Iterable, Iterator
 from enum import StrEnum
 from importlib import resources
 from pathlib import Path
+from typing import Annotated, ClassVar
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, ValidationError, model_validator
 
-from acex_devkit import device_types
+from acex_devkit import device_types, os_versions  # noqa: F401  (registers the version schemes)
 from acex_devkit.metrics.catalog import COMMON_LABELS, MetricCatalog
 from acex_devkit.models.metrics import MetricDefinition, MetricKind
+from acex_devkit.models.os_version import OsVersion, OsVersionScheme
 from acex_devkit.models.platform import OS, Vendor
 
 #: An OID in numbers, so that telegraf needs no MIB files: the MIB's name goes in a comment.
@@ -46,7 +50,62 @@ class NodePlatform(BaseModel):
 
     vendor: Vendor | None = None
     os: OS | None = None
+    #: As the device reports it; a rule for a range of versions holds only for a version its OS's scheme can compare.
+    os_version: str | None = None
     model: str | None = None
+
+
+class VersionRange:
+    """The versions of one OS between two bounds, each written in the OS's own notation: `>=9.3(1)`, `<10.2.1`, or
+    both, `>=7.0.0, <7.4.0`; `==7.2.5` is one version. Bounds are compared by the OS's version scheme."""
+
+    OPERATORS = (">=", "<=", "==", ">", "<")
+
+    def __init__(self, os: OS, text: str):
+        self.scheme = OsVersionScheme.for_os(os)
+        if self.scheme is None:
+            raise ValueError(f"{os} has no version scheme, so its versions cannot be compared")
+        #: Each bound as (version, inclusive), or None for no bound.
+        self.lower: tuple[OsVersion, bool] | None = None
+        self.upper: tuple[OsVersion, bool] | None = None
+        for part in (part.strip() for part in text.split(",")):
+            operator = next((o for o in self.OPERATORS if part.startswith(o)), None)
+            if operator is None:
+                raise ValueError(f"{part!r} is not a bound: >=, >, <=, < or == and a version")
+            version = self.parse(part.removeprefix(operator).strip())
+            if version is None:
+                raise ValueError(f"{part!r}: not a version {os} can compare")
+            if operator[0] in ">=" and (self.lower is not None or operator == "==" and self.upper is not None):
+                raise ValueError(f"{text!r} has two lower bounds")
+            if operator[0] in "<=" and self.upper is not None:
+                raise ValueError(f"{text!r} has two upper bounds")
+            if operator[0] in ">=":
+                self.lower = (version, operator != ">")
+            if operator[0] in "<=":
+                self.upper = (version, operator != "<")
+
+    def parse(self, raw: str) -> OsVersion | None:
+        try:
+            return self.scheme.normalize(raw)
+        except ValueError:
+            return None
+
+    def holds(self, raw: str | None) -> bool:
+        """Whether a version reported by a device is in the range; one that cannot be compared is not."""
+        version = self.parse(raw) if raw else None
+        return (
+            version is not None and self.below(self.lower, (version, True)) and self.below((version, True), self.upper)
+        )
+
+    def overlaps(self, other: "VersionRange") -> bool:
+        return self.below(self.lower, other.upper) and self.below(other.lower, self.upper)
+
+    @staticmethod
+    def below(lower: tuple[OsVersion, bool] | None, upper: tuple[OsVersion, bool] | None) -> bool:
+        """Whether a version can be at or above `lower` and at or below `upper` at once."""
+        if lower is None or upper is None:
+            return True
+        return lower[0] < upper[0] or lower[0] == upper[0] and lower[1] and upper[1]
 
 
 class PlatformMatch(BaseModel):
@@ -56,22 +115,52 @@ class PlatformMatch(BaseModel):
 
     vendor: Vendor | None = None
     os: OS | None = None
+    #: The versions of `os` the rule holds for, a range in the OS's own notation: `>=9.3(1), <10.2.1`.
+    version: str | None = None
     model: str | None = None
 
+    _range: VersionRange | None = PrivateAttr(None)
+
+    @model_validator(mode="after")
+    def _version_of_an_os(self):
+        if self.version is not None:
+            if self.os is None:
+                raise ValueError("a version is of an OS, so a rule with a version names its os")
+            self._range = VersionRange(self.os, self.version)
+        return self
+
     @property
-    def rank(self) -> int:
-        """How specific the rule is: a model before an OS, an OS before a vendor, a vendor before none."""
-        return 3 if self.model else 2 if self.os else 1 if self.vendor else 0
+    def range(self) -> VersionRange | None:
+        return self._range
+
+    @property
+    def rank(self) -> tuple[bool, bool, bool, bool]:
+        """How specific the rule is: a model first, then an OS version, an OS, a vendor; none last."""
+        return self.model is not None, self.version is not None, self.os is not None, self.vendor is not None
+
+    def same_platforms(self, other: "PlatformMatch") -> bool:
+        """Whether both rules can hold for a node at the same rank: alike, with ranges that overlap if any."""
+        if self.model_dump(exclude={"version"}) != other.model_dump(exclude={"version"}):
+            return False
+        if (self.range is None) != (other.range is None):
+            return False
+        return self.range is None or self.range.overlaps(other.range)
 
     def vendor_of(self) -> Vendor | None:
         """The vendor of the platforms the rule holds for; None for a rule of every vendor."""
         device = device_types.get(self.model) if self.model else None
         if self.vendor or device:
             return self.vendor or device.vendor
-        # Every OS is named after its vendor: `cisco_ios`.
-        return Vendor(self.os.value.split("_")[0]) if self.os else None
+        return self.vendor_of_os(self.os) if self.os else None
+
+    @staticmethod
+    def vendor_of_os(os: OS) -> Vendor:
+        """Every OS is named after its vendor: `cisco_ios`."""
+        return Vendor(os.value.split("_")[0])
 
     def covers(self, platform: NodePlatform) -> bool:
+        if self.range is not None and not self.range.holds(platform.os_version):
+            return False
         return all(
             wanted is None or wanted == have
             for wanted, have in (
@@ -86,15 +175,19 @@ class Binding(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     match: PlatformMatch = PlatformMatch()
-    #: What the read value is multiplied by: a power of ten below one, which telegraf applies as it reads.
+    #: What the read value is multiplied by, to the metric's unit: `0.01` for hundredths, `1024` for kilobytes.
     scale: float | None = None
     #: For a state: the device's value of each of the catalog's states, by the state's name.
     states: dict[int, str] = {}
 
     @property
     def decimals(self) -> int | None:
-        """The scale as the number of decimal places the value is moved, `0.01` → 2."""
-        return round(-math.log10(self.scale)) if self.scale else None
+        """A scale that is a power of ten below one as the number of decimal places the value is moved, `0.01` → 2,
+        which telegraf applies as it reads; None for any other scale, which a processor applies."""
+        if self.scale is None or not 0 < self.scale < 1:
+            return None
+        places = round(-math.log10(self.scale))
+        return places if math.isclose(self.scale, 10.0**-places) else None
 
 
 class IcmpBinding(Binding):
@@ -104,20 +197,35 @@ class IcmpBinding(Binding):
 
 
 class SnmpBinding(Binding):
+    #: A label read from a row's index rather than from a column, for a table whose index is not readable.
+    INDEX: ClassVar[str] = "index"
+
     #: A scalar's OID with its instance (`.0`), or a column of `table`.
     oid: str = Field(pattern=NUMERIC_OID)
-    #: The table a column belongs to: the columns of one table are walked together.
+    #: The table a column belongs to: the columns of one table are walked together, a row per index.
     table: str | None = Field(None, pattern=NUMERIC_OID)
-    #: For a column: the column that gives each label, `interface` from `ifName`.
+    #: Other tables indexed as `table` is, whose columns join its rows: ifXTable and the EtherLike-MIB's
+    #: dot3StatsTable are indexed by ifIndex as ifTable is, so a row of each is the same interface.
+    joined: list[Annotated[str, Field(pattern=NUMERIC_OID)]] = []
+    #: For a column: the column that gives each label, `interface` from `ifDescr`, or `index`, the row's index.
     labels: dict[str, str] = {}
+    #: For a column: only the rows whose column has one of the values, by the column. Of a table that holds more
+    #: than the metric is of, the rows it is of: the power supplies of a table of every component.
+    where: dict[Annotated[str, Field(pattern=NUMERIC_OID)], list[int | str]] = {}
 
     @model_validator(mode="after")
     def _columns_of_the_table(self):
-        if self.labels and self.table is None:
-            raise ValueError("labels are read from columns, so a binding with labels names its table")
-        for oid in [self.oid, *self.labels.values()] if self.table else []:
-            if not oid.startswith(f"{self.table}."):
-                raise ValueError(f"{oid} is not a column of the table {self.table}")
+        if (self.labels or self.where or self.joined) and self.table is None:
+            raise ValueError("labels, where and joined are of a table's rows, so the binding names its table")
+        if list(self.labels.values()).count(self.INDEX) > 1:
+            raise ValueError("a row has one index, so one label at most is read from it")
+        tables = [self.table, *self.joined]
+        columns = [self.oid, *(oid for oid in self.labels.values() if oid != self.INDEX), *self.where]
+        for oid in columns if self.table else []:
+            if not any(oid.startswith(f"{table}.") for table in tables):
+                raise ValueError(f"{oid} is not a column of the table {self.table} or of one joined to it")
+        if any(not values for values in self.where.values()):
+            raise ValueError("a column of `where` keeps the rows with one of its values, so it names one at least")
         return self
 
 
@@ -184,27 +292,24 @@ class BindingCatalog:
         rules = [rule for rule in found.of(source) if rule.match.covers(platform)] if found else []
         return max(rules, key=lambda rule: rule.match.rank, default=None)
 
-    def coverage(self) -> dict[str, dict[Vendor, list[MetricSource]]]:
-        """Per metric that is read rather than derived, and per vendor: the sources with a rule that can hold for it.
-        A rule for a model or OS counts for its vendor."""
-        report: dict[str, dict[Vendor, list[MetricSource]]] = {}
+    def coverage(self, by: type[Vendor] | type[OS] = Vendor) -> dict[str, dict[Vendor | OS, list[MetricSource]]]:
+        """Per metric that is read from devices, and per vendor or per OS: the sources with a rule that can hold for
+        it. A rule for a model counts for its vendor and each OS of it; a rule for an OS or its versions for the OS."""
+        report: dict[str, dict[Vendor | OS, list[MetricSource]]] = {}
         for definition in self.metrics:
-            if definition.derivation is not None:
+            if not definition.bound:
                 continue
             found = self._by_metric.get(definition.name) or MetricBindings()
             report[definition.name] = {
-                vendor: [source for source in MetricSource if self._reaches(found.of(source), vendor)]
-                for vendor in Vendor
+                column: [source for source in MetricSource if self._reaches(found.of(source), column)] for column in by
             }
         return report
 
-    def coverage_table(self) -> str:
-        """The coverage as a text table: metrics down, vendors across, the sources in each cell."""
-        vendors = list(Vendor)
-        rows = [["metric", *vendors]]
-        rows += [
-            [name, *(",".join(by_vendor[v]) or "-" for v in vendors)] for name, by_vendor in self.coverage().items()
-        ]
+    def coverage_table(self, by: type[Vendor] | type[OS] = Vendor) -> str:
+        """The coverage as a text table: metrics down, vendors or OSes across, the sources in each cell."""
+        columns = list(by)
+        rows = [["metric", *columns]]
+        rows += [[name, *(",".join(cells[c]) or "-" for c in columns)] for name, cells in self.coverage(by).items()]
         widths = [max(len(row[i]) for row in rows) for i in range(len(rows[0]))]
         lines = ["  ".join(cell.ljust(width) for cell, width in zip(row, widths, strict=True)) for row in rows]
         return "\n".join(line.rstrip() for line in lines)
@@ -215,6 +320,8 @@ class BindingCatalog:
             return [f"{name} is not a metric of the catalog"]
         if definition.derivation is not None:
             return [f"{name} is derived by the server, so nothing collects it"]
+        if definition.summary_of:
+            return [f"{name} is summed up by the telemetry agents, so nothing binds it"]
         problems: list[str] = []
         for source in MetricSource:
             rules = found.of(source)
@@ -225,7 +332,7 @@ class BindingCatalog:
             problems += [
                 f"{name} ({source}) has two rules for {match.model_dump(exclude_none=True) or 'every platform'}"
                 for i, match in enumerate(matches)
-                if match in matches[:i]
+                if any(match.same_platforms(before) for before in matches[:i])
             ]
         return problems
 
@@ -243,8 +350,8 @@ class BindingCatalog:
         if rule.scale is not None:
             if definition.kind is MetricKind.state:
                 problems.append("a state is not scaled")
-            elif not 0 < rule.scale < 1 or not math.isclose(rule.scale, 10.0**-rule.decimals):
-                problems.append(f"the scale {rule.scale} is not a power of ten below one")
+            elif rule.scale <= 0:
+                problems.append(f"the scale {rule.scale} is not above zero")
         if rule.states and definition.kind is not MetricKind.state:
             problems.append(f"has states but {definition.name} is a {definition.kind}")
         problems += [
@@ -255,5 +362,8 @@ class BindingCatalog:
         return problems
 
     @staticmethod
-    def _reaches(rules: list[Binding], vendor: Vendor) -> bool:
-        return any(rule.match.vendor_of() in (None, vendor) for rule in rules)
+    def _reaches(rules: list[Binding], column: Vendor | OS) -> bool:
+        if isinstance(column, OS):
+            vendor = PlatformMatch.vendor_of_os(column)
+            return any(rule.match.os in (None, column) and rule.match.vendor_of() in (None, vendor) for rule in rules)
+        return any(rule.match.vendor_of() in (None, column) for rule in rules)

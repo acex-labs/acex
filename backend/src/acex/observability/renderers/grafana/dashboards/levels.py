@@ -16,7 +16,7 @@ from acex.observability.renderers.grafana.dashboards.base import (
     Panels,
     Variable,
 )
-from acex.observability.renderers.grafana.dashboards.signals import Collected, Signal, Signals
+from acex.observability.renderers.grafana.dashboards.signals import Collected, Signal, Signals, Sql
 
 
 class LevelDashboard(GeneratedDashboard):
@@ -33,39 +33,45 @@ class LevelDashboard(GeneratedDashboard):
         found = [Signals.LOSS, Signals.UPTIME, Signals.INTERFACES_DOWN, Signals.COMPONENTS_NOT_OK]
         return next((signal for signal in found if signal.present(collected)), None)
 
+    #: The flags a node raises about its interfaces and hardware: any of them is a problem.
+    FLAGS = [
+        Signals.INTERFACES_DOWN,
+        Signals.INTERFACES_DISCARDING,
+        Signals.INTERFACES_ERRORING,
+        Signals.INTERFACES_HOT,
+        Signals.INTERFACES_FLAPPING,
+        Signals.COMPONENTS_NOT_OK,
+    ]
+
     def health(self, board: Board, panels: Panels, collected: Collected) -> None:
         q, presence = panels.q, self.presence(collected)
         board.section("Health now")
         board.row(
             4,
-            panels.stat("Nodes", q.nodes(presence, [], "Nodes"), signals=[presence]) if presence else None,
+            panels.stat(
+                "Nodes",
+                q.nodes(presence, [], "Nodes"),
+                signals=[presence],
+                description="Nodes that sent a value in the last five minutes.",
+            )
+            if presence
+            else None,
+            panels.stat(
+                "Measured",
+                q.coverage(presence, [], "Measured"),
+                unit="percent",
+                thresholds=Look.COMPLIANCE,
+                description="Nodes of the inventory that telemetry reaches now. The others are blind spots.",
+                signals=[presence],
+            )
+            if presence
+            else None,
             panels.stat(
                 "Nodes down",
                 q.nodes(Signals.LOSS, [], "Down", ">= 100"),
                 thresholds=Look.PROBLEMS,
                 description="Nodes that answered no ping in the last five minutes.",
                 signals=[Signals.LOSS],
-            ),
-            panels.stat(
-                "Nodes with drops",
-                q.nodes(Signals.INTERFACES_DISCARDING, [], "Drops", "> 0"),
-                thresholds=Look.PROBLEMS,
-                description="Nodes with an interface that discards packets now.",
-                signals=[Signals.INTERFACES_DISCARDING],
-            ),
-            panels.stat(
-                "Nodes with errors",
-                q.nodes(Signals.INTERFACES_ERRORING, [], "Errors", "> 0"),
-                thresholds=Look.PROBLEMS,
-                description="Nodes with an interface that receives or sends errors now.",
-                signals=[Signals.INTERFACES_ERRORING],
-            ),
-            panels.stat(
-                "Interfaces down",
-                q.total(Signals.INTERFACES_DOWN, [], "Interfaces down"),
-                thresholds=Look.PROBLEMS,
-                description="Interfaces enabled but not up.",
-                signals=[Signals.INTERFACES_DOWN],
             ),
             panels.stat(
                 "Hardware faults",
@@ -81,11 +87,63 @@ class LevelDashboard(GeneratedDashboard):
                 description="Nodes up for less than a day.",
                 signals=[Signals.UPTIME],
             ),
+            panels.stat(
+                "Configuration collected",
+                q.fresh([], "Fresh"),
+                unit="percent",
+                thresholds=Look.COMPLIANCE,
+                description="Nodes of the inventory whose configuration was collected within a day.",
+            ),
+        )
+        board.row(
+            4,
+            *[
+                panels.stat(
+                    title,
+                    q.nodes(signal, [], name, "> 0"),
+                    thresholds=Look.PROBLEMS,
+                    description=description,
+                    signals=[signal],
+                )
+                for signal, title, name, description in [
+                    (
+                        Signals.INTERFACES_DISCARDING,
+                        "Nodes with drops",
+                        "Drops",
+                        "Nodes with an interface that discards packets now.",
+                    ),
+                    (
+                        Signals.INTERFACES_ERRORING,
+                        "Nodes with errors",
+                        "Errors",
+                        "Nodes with an interface that receives or sends errors now.",
+                    ),
+                    (
+                        Signals.INTERFACES_HOT,
+                        "Nodes with full links",
+                        "Hot",
+                        "Nodes with an interface above 80 % of its speed now.",
+                    ),
+                    (
+                        Signals.INTERFACES_FLAPPING,
+                        "Nodes with flapping links",
+                        "Flapping",
+                        "Nodes with an interface that went down or up lately.",
+                    ),
+                ]
+            ],
+            panels.stat(
+                "Interfaces down",
+                q.total(Signals.INTERFACES_DOWN, [], "Interfaces down"),
+                thresholds=Look.PROBLEMS,
+                description="Interfaces enabled but not up.",
+                signals=[Signals.INTERFACES_DOWN],
+            ),
         )
 
     def governance(self, board: Board, panels: Panels) -> None:
         q = panels.q
-        board.section("Compliance and changes")
+        board.section("Compliance, risk and changes")
         board.row(
             4,
             panels.stat(
@@ -101,6 +159,18 @@ class LevelDashboard(GeneratedDashboard):
                 unit="percent",
                 thresholds=Look.COMPLIANCE,
                 description="Assets on a golden or accepted version, of those a policy covers.",
+            ),
+            panels.stat(
+                "Exposed to critical CVEs",
+                q.nodes(Signals.CVE_CRITICAL, [], "Critical", "> 0", q.COMPLIANCE),
+                thresholds=Look.PROBLEMS,
+                description="Nodes affected by a critical CVE that is not resolved.",
+            ),
+            panels.stat(
+                "Untriaged CVE findings",
+                q.total(Signals.CVE_UNTRIAGED, [], "Untriaged", q.COMPLIANCE),
+                thresholds=Look.NOTABLE,
+                description="CVEs affecting a node that nobody has looked at yet, counted per node.",
             ),
             panels.stat("Changes", q.events(Signals.CHANGE, [], "Changes"), description="Changes in the range."),
             panels.stat(
@@ -118,34 +188,92 @@ class LevelDashboard(GeneratedDashboard):
             ),
         )
 
+    def direction(self, board: Board, panels: Panels, collected: Collected) -> None:
+        """Whether things get better or worse: the KPIs over the last week, problems over the last day."""
+        q = panels.q
+        flags = [s for s in self.FLAGS if s.present(collected)]
+        board.section("Direction")
+        board.row(
+            5,
+            panels.trend(
+                "Configuration compliance (7 d)",
+                q.share_over_time(*Compliance.CONFIGURATION, [], "Configuration"),
+                "7d",
+                "percent",
+                Look.COMPLIANCE,
+            ),
+            panels.trend(
+                "Software compliance (7 d)",
+                q.share_over_time(*Compliance.SOFTWARE, [], "Software"),
+                "7d",
+                "percent",
+                Look.COMPLIANCE,
+            ),
+            panels.trend(
+                "Exposed to critical CVEs (7 d)",
+                q.nodes_over_time(Signals.CVE_CRITICAL, [], "> 0", "Critical"),
+                "7d",
+                thresholds=Look.PROBLEMS,
+                better="down",
+            ),
+            panels.trend(
+                "Shadow changes per day (7 d)",
+                q.events_over_time(Signals.CHANGE, "Shadow", source="shadow"),
+                "7d",
+                thresholds=Look.NOTABLE,
+                better="down",
+            ),
+            panels.trend(
+                "Nodes with a problem (24 h)",
+                q.flagged_over_time(flags, "Problems"),
+                "24h",
+                thresholds=Look.PROBLEMS,
+                better="down",
+                description="Nodes with any interface or hardware flag raised, per hour.",
+            )
+            if flags
+            else None,
+            panels.trend(
+                "Nodes down (24 h)",
+                q.nodes_over_time(Signals.LOSS, [], ">= 100", "Down"),
+                "24h",
+                thresholds=Look.PROBLEMS,
+                better="down",
+                signals=[Signals.LOSS],
+            ),
+        )
+
     def summary(self, panels: Panels, collected: Collected, key: str, link: str | None, title: str):
-        """A row per place under: its nodes in each bad state, its compliance and its changes."""
+        """A row per place under: its nodes in each bad state, its compliance and risk, and its changes."""
         q, by, presence = panels.q, [key], self.presence(collected)
+        flagged = [
+            ("Drops", Signals.INTERFACES_DISCARDING),
+            ("Errors", Signals.INTERFACES_ERRORING),
+            ("Full", Signals.INTERFACES_HOT),
+            ("Flapping", Signals.INTERFACES_FLAPPING),
+            ("Hardware", Signals.COMPONENTS_NOT_OK),
+        ]
         columns = [
             Column("Nodes", q.nodes(presence, by, "Nodes"), (presence,)) if presence else None,
+            Column(
+                "Measured",
+                q.coverage(presence, by, "Measured"),
+                (presence,),
+                unit="percent",
+                thresholds=Look.COMPLIANCE,
+                decimals=0,
+            )
+            if presence
+            else None,
             Column("Down", q.nodes(Signals.LOSS, by, "Down", ">= 100"), (Signals.LOSS,), thresholds=Look.PROBLEMS),
-            Column(
-                "Drops",
-                q.nodes(Signals.INTERFACES_DISCARDING, by, "Drops", "> 0"),
-                (Signals.INTERFACES_DISCARDING,),
-                thresholds=Look.PROBLEMS,
-            ),
-            Column(
-                "Errors",
-                q.nodes(Signals.INTERFACES_ERRORING, by, "Errors", "> 0"),
-                (Signals.INTERFACES_ERRORING,),
-                thresholds=Look.PROBLEMS,
-            ),
+            *[
+                Column(name, q.nodes(signal, by, name, "> 0"), (signal,), thresholds=Look.PROBLEMS)
+                for name, signal in flagged
+            ],
             Column(
                 "Interfaces down",
                 q.total(Signals.INTERFACES_DOWN, by, "Interfaces down"),
                 (Signals.INTERFACES_DOWN,),
-                thresholds=Look.PROBLEMS,
-            ),
-            Column(
-                "Hardware",
-                q.nodes(Signals.COMPONENTS_NOT_OK, by, "Hardware", "> 0"),
-                (Signals.COMPONENTS_NOT_OK,),
                 thresholds=Look.PROBLEMS,
             ),
             Column(
@@ -168,12 +296,13 @@ class LevelDashboard(GeneratedDashboard):
                 thresholds=Look.COMPLIANCE,
                 decimals=1,
             ),
-            Column("Apply", q.events(Signals.CHANGE, by, "Apply", source="apply")),
             Column(
-                "Shadow",
-                q.events(Signals.CHANGE, by, "Shadow", source="shadow"),
-                thresholds=[{"color": "text", "value": None}, {"color": "orange", "value": 1}],
+                "Critical CVEs",
+                q.nodes(Signals.CVE_CRITICAL, by, "Critical CVEs", "> 0", q.COMPLIANCE),
+                thresholds=Look.PROBLEMS,
             ),
+            Column("Apply", q.events(Signals.CHANGE, by, "Apply", source="apply")),
+            Column("Shadow", q.events(Signals.CHANGE, by, "Shadow", source="shadow"), thresholds=Look.NOTABLE),
         ]
         return panels.table(
             title,
@@ -181,7 +310,7 @@ class LevelDashboard(GeneratedDashboard):
             [c for c in columns if c],
             link=link,
             sort_by="Down" if Signals.LOSS.present(collected) else None,
-            description="The state now and the changes in the range. Open a row to look closer.",
+            description="The state now, compliance and risk, and the changes in the range. Open a row to look closer.",
         )
 
     def trends(self, board: Board, panels: Panels, collected: Collected, key: str, noun: str) -> None:
@@ -257,6 +386,7 @@ class GlobalDashboard(LevelDashboard):
         key, noun, link = self.top(collected)
         self.health(board, panels, collected)
         self.governance(board, panels)
+        self.direction(board, panels, collected)
         board.section(f"Per {noun}")
         board.row(10, self.summary(panels, collected, key, link, f"Per {noun}"))
         self.trends(board, panels, collected, key, noun)
@@ -310,6 +440,7 @@ class SiteDashboard(LevelDashboard):
         self.governance(board, panels)
         board.section("Nodes")
         board.row(12, self.nodes(panels, collected, names))
+        board.row(8, self.blind_spots(panels, collected))
         if "role" in collected.labels:
             board.row(6, self.summary(panels, collected, "role", None, "Per role"))
         board.section("Reachability")
@@ -352,6 +483,40 @@ class SiteDashboard(LevelDashboard):
             )
         board.section("Changes")
         board.row(10, panels.changes_over_time("Changes over time"), self.recent_changes(panels, "Latest changes"))
+
+    @staticmethod
+    def blind_spots(panels: Panels, collected: Collected):
+        """The nodes of the site's inventory that no telemetry reaches now: what the rest of the dashboard cannot
+        tell anything about."""
+        presence = LevelDashboard.presence(collected)
+        if presence is None:
+            return None
+        overrides = [
+            {
+                "matcher": {"id": "byName", "options": "Configuration collected"},
+                "properties": [
+                    {"id": "unit", "value": "dtdurations"},
+                    {"id": "displayName", "value": "Configuration collected (ago)"},
+                    {
+                        "id": "thresholds",
+                        "value": {
+                            "mode": "absolute",
+                            "steps": [{"color": "green", "value": None}, {"color": "red", "value": Sql.FRESH}],
+                        },
+                    },
+                    {"id": "custom.cellOptions", "value": {"type": "color-text"}},
+                ],
+            }
+        ]
+        return table_panel(
+            0,
+            "Not measured",
+            [sql_target(panels.q.blind_spots(presence), result_format="table")],
+            {},
+            overrides=overrides,
+            description="Nodes in the inventory that no telemetry reaches: blind spots. Give them a telemetry agent, "
+            "a management address, or a binding for their platform.",
+        )
 
     def nodes(self, panels: Panels, collected: Collected, names: list[str]):
         """A row per node of the site: its state now, its compliance and its changes."""
@@ -399,6 +564,18 @@ class SiteDashboard(LevelDashboard):
                 thresholds=Look.PROBLEMS,
             ),
             Column(
+                "Full",
+                q.now(Signals.INTERFACES_HOT, ["node"], "Full"),
+                (Signals.INTERFACES_HOT,),
+                thresholds=Look.PROBLEMS,
+            ),
+            Column(
+                "Flapping",
+                q.now(Signals.INTERFACES_FLAPPING, ["node"], "Flapping"),
+                (Signals.INTERFACES_FLAPPING,),
+                thresholds=Look.PROBLEMS,
+            ),
+            Column(
                 "Hardware",
                 q.now(Signals.COMPONENTS_NOT_OK, ["node"], "Hardware"),
                 (Signals.COMPONENTS_NOT_OK,),
@@ -417,6 +594,11 @@ class SiteDashboard(LevelDashboard):
                 unit="percent",
                 thresholds=Look.COMPLIANCE,
                 decimals=0,
+            ),
+            Column(
+                "Critical CVEs",
+                q.now(Signals.CVE_CRITICAL, ["node"], "Critical CVEs", q.COMPLIANCE),
+                thresholds=Look.PROBLEMS,
             ),
             Column(
                 "Shadow",
@@ -455,29 +637,24 @@ class NodeDashboard(LevelDashboard):
             panels.stat("Uptime", q.now(Signals.UPTIME, [], "Uptime"), "s", Look.UPTIME, signals=[Signals.UPTIME]),
             panels.stat("CPU", q.now(Signals.CPU, [], "CPU"), "percent", Look.LOAD, signals=[Signals.CPU]),
             panels.stat(
-                "Interfaces down",
-                q.now(Signals.INTERFACES_DOWN, [], "Down"),
-                thresholds=Look.PROBLEMS,
-                signals=[Signals.INTERFACES_DOWN],
-            ),
-            panels.stat(
-                "Discarding",
-                q.now(Signals.INTERFACES_DISCARDING, [], "Discarding"),
-                thresholds=Look.PROBLEMS,
-                signals=[Signals.INTERFACES_DISCARDING],
-            ),
-            panels.stat(
-                "Erroring",
-                q.now(Signals.INTERFACES_ERRORING, [], "Erroring"),
-                thresholds=Look.PROBLEMS,
-                signals=[Signals.INTERFACES_ERRORING],
-            ),
-            panels.stat(
                 "Hardware faults",
                 q.now(Signals.COMPONENTS_NOT_OK, [], "Hardware"),
                 thresholds=Look.PROBLEMS,
                 signals=[Signals.COMPONENTS_NOT_OK],
             ),
+        )
+        board.row(
+            4,
+            *[
+                panels.stat(title, q.now(signal, [], title), thresholds=Look.PROBLEMS, signals=[signal])
+                for signal, title in [
+                    (Signals.INTERFACES_DOWN, "Interfaces down"),
+                    (Signals.INTERFACES_DISCARDING, "Discarding"),
+                    (Signals.INTERFACES_ERRORING, "Erroring"),
+                    (Signals.INTERFACES_HOT, "Full"),
+                    (Signals.INTERFACES_FLAPPING, "Flapping"),
+                ]
+            ],
         )
         board.row(
             4,
@@ -490,11 +667,17 @@ class NodeDashboard(LevelDashboard):
             panels.stat(
                 "Software compliance", q.share(*Compliance.SOFTWARE, [], "Software"), "percent", Look.COMPLIANCE
             ),
+            panels.stat(
+                "Critical CVEs",
+                q.now(Signals.CVE_CRITICAL, [], "Critical", q.COMPLIANCE),
+                thresholds=Look.PROBLEMS,
+                description="CVEs of critical severity that affect the node and are not resolved.",
+            ),
             panels.stat("Changes", q.events(Signals.CHANGE, [], "Changes")),
             panels.stat(
                 "Shadow changes",
                 q.events(Signals.CHANGE, [], "Shadow", source="shadow"),
-                thresholds=[{"color": "green", "value": None}, {"color": "orange", "value": 1}],
+                thresholds=Look.NOTABLE,
             ),
         )
         board.section("Reachability")

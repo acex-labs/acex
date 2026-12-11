@@ -146,6 +146,41 @@ class CveManager:
         finally:
             session.close()
 
+    #: The severities a node's exposure is counted in.
+    EXPOSED_SEVERITIES = ("critical", "high")
+
+    def exposure(self) -> dict[int, dict[str, int]]:
+        """Per node, the CVEs that affect one of its assets and are not resolved, by severity, and how many of them
+        nobody has triaged yet. A CVE assessed as not concerning us does not count; one whose risk is accepted still
+        does, since the node still runs it."""
+        assets = self.inventory.read()
+        self.reconcile(assets)
+        applicability = Applicability(assets)
+        exposure: dict[int, dict[str, int]] = {}
+        session = next(self.db.get_session())
+        try:
+            rows = session.exec(
+                self.joined(Cve, CveState).where(
+                    Cve.applicability == CveApplicability.affected.value,
+                    not_(self.is_resolved()),
+                    or_(CveState.assessment.is_(None), CveState.assessment != CveAssessment.not_applicable.value),
+                )
+            ).all()
+            for cve, state in rows:
+                configurations = self.store.lists(session, cve.id)["configurations"]
+                affected = applicability.assets_of(configurations)
+                nodes = {a.node_id for a in affected if a.applicability == CveApplicability.affected}
+                severity = (cve.base_severity or "").lower()
+                for node_id in nodes:
+                    counts = exposure.setdefault(node_id, {s: 0 for s in (*self.EXPOSED_SEVERITIES, "untriaged")})
+                    if severity in self.EXPOSED_SEVERITIES:
+                        counts[severity] += 1
+                    if state.status == CveStatus.new.value:
+                        counts["untriaged"] += 1
+        finally:
+            session.close()
+        return exposure
+
     def get(self, id: int) -> CveResponse | None:
         """A CVE in full, with every asset whose platform it names."""
         assets = self.inventory.read()
