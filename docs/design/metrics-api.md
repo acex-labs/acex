@@ -152,19 +152,26 @@ hardware.fan_status:
 
 Sources are `icmp` (a field of telegraf's ping input), `snmp` (a scalar, or a column of a table) and `mdt` (a path
 and the keys that give labels). The shipped bindings read reachability (ping), `system.uptime` and every interface
-metric (IF-MIB and EtherLike-MIB, any vendor) and, for Cisco, CPU, memory, fans and power supplies. The interface
-columns of ifTable, ifXTable and dot3StatsTable, all indexed by ifIndex, are one table (`joined`), each row named by
-`ifDescr`, the full name the drivers read back to a port.
+metric (IF-MIB and EtherLike-MIB, any vendor); CPU, memory, fans and power supplies for Cisco (NX-OS from
+CISCO-PROCESS-MIB and CISCO-ENTITY-FRU-CONTROL-MIB, as it has neither CISCO-MEMORY-POOL-MIB nor CISCO-ENVMON-MIB);
+and CPU per processor for FortiGate. The interface columns of ifTable, ifXTable and dot3StatsTable, all indexed by
+ifIndex, are one table (`joined`), each row named by `ifDescr`, the full name the drivers read back to a port.
 
-- `match` takes `vendor`, `os` and `model`; the most specific rule wins (model, OS, vendor, none). Values are checked
-  against devkit's `Vendor` and `OS` and the `DeviceType` registry.
+- `match` takes `vendor`, `os`, `version` and `model`; the most specific rule wins (model, OS version, OS, vendor,
+  none). Values are checked against devkit's `Vendor` and `OS` and the `DeviceType` registry. `version` is a range in
+  the OS's own notation (`>=9.3(1), <10.2.1`), compared by the OS's version scheme, for releases that answer otherwise
+  than the rest of their OS; two ranges of one OS may not overlap. A node whose version is unknown, or a cluster whose
+  members run different versions, gets the OS's rule.
 - OIDs are numeric, with the MIB name as a comment, so telegraf needs no MIB files.
-- A binding also says which column or key gives each label (`interface` from `ifName`, or `ifDescr` where a vendor
-  puts the short name in `ifName`), how to scale the value (a power of ten below one, which telegraf applies with
-  `conversion = "float(n)"`) and how to map a vendor's states (an enum processor, narrowed to the nodes of the
-  binding by `tagpass` on `node_id`).
+- A binding also says which column or key gives each label (`interface` from `ifDescr`), or `index` for a table whose
+  index is not readable (telegraf's `index_as_tag`, renamed per node); which rows of its table it is of (`where`: the
+  power supplies of a table of every powered component, kept as they are read); how to scale the value to the
+  metric's unit (`0.01`, applied by telegraf as `conversion = "float(n)"`, or `1024`, by a scale processor); and how
+  to map a vendor's states (an enum processor). A gauge is always written as a float, so that one vendor's integer and
+  another's scaled value are one type in InfluxDB. Processors are narrowed to the nodes of the binding by `tagpass` on
+  `node_id` alone: telegraf passes a metric that matches any one key of a tagpass.
 - Tests check that every binding names a metric of the catalog, a valid OID and known match values. A coverage report
-  (metric × vendor) shows what is missing.
+  (metric × vendor, or × OS: `python -m acex_devkit.metrics os`) shows what is missing.
 
 **One source per node and metric.** When the telegraf config is rendered, a `SourceResolver` picks MDT when the
 agent may collect MDT and a binding exists for the platform, and SNMP otherwise. Nothing is collected twice, and
@@ -313,7 +320,8 @@ to the catalog once steps 1 to 3 are in.
 
 ## Out of scope
 
-- CPU, memory and hardware of vendors other than Cisco: each needs its vendor's MIB as rules in the bindings.
+- CPU, memory and hardware of other vendors: each needs its vendor's MIB as rules in the bindings. FortiOS gives its
+  memory only as a share and has no table of fans and power supplies apart from its other sensors.
 - Anomaly detection; clients can do it from statistics and baselines.
 - Retention and downsampling in Influx.
 - Fewer, larger telegraf inputs: the config stays one input per node for now.
