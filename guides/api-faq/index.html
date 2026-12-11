@@ -1011,6 +1011,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#who-created-or-last-changed-an-object-and-when" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Who created or last changed an object, and when?
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -1643,6 +1654,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#who-created-or-last-changed-an-object-and-when" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Who created or last changed an object, and when?
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -1921,6 +1943,18 @@ decided where the roles are made, in your identity provider (see below).</p>
 <td><code>vulnerabilities.accept_risk</code></td>
 <td>accept the risk of a vulnerability, or grant it an exception until a review date</td>
 </tr>
+<tr>
+<td><code>observability.metrics.read</code></td>
+<td>read metrics, the time series that telemetry collects</td>
+</tr>
+<tr>
+<td><code>oper.read</code></td>
+<td>read the operational state that drivers last collected from the nodes</td>
+</tr>
+<tr>
+<td><code>oper.write</code></td>
+<td>send the operational state a collector read from a node</td>
+</tr>
 </tbody>
 </table>
 <!-- permissions:end -->
@@ -2021,7 +2055,7 @@ there are no numbers of users. The agents and workers change things too, so list
 <tbody>
 <tr>
 <td>The collection agent</td>
-<td><code>credentials.reveal</code></td>
+<td><code>credentials.reveal</code>, and <code>oper.write</code> to send the facts it reads</td>
 </tr>
 <tr>
 <td>The worker</td>
@@ -2029,7 +2063,7 @@ there are no numbers of users. The agents and workers change things too, so list
 </tr>
 <tr>
 <td>The web interface</td>
-<td><code>credentials.reveal</code> when someone reveals a login, the permissions that begin with <code>operations.</code> and <code>workflows.</code> for what someone orders and reads under Operations, <code>audit.read</code> for the audit log and <code>vulnerabilities.accept_risk</code> to accept the risk of a vulnerability</td>
+<td><code>credentials.reveal</code> when someone reveals a login, the permissions that begin with <code>operations.</code> and <code>workflows.</code> for what someone orders and reads under Operations, <code>audit.read</code> for the audit log, <code>vulnerabilities.accept_risk</code> to accept the risk of a vulnerability, and <code>observability.metrics.read</code> and <code>oper.read</code> for metrics and operational state</td>
 </tr>
 </tbody>
 </table>
@@ -2186,9 +2220,11 @@ and still does not get in is not made of the permission.</p>
 <a id="__codelineno-7-18" name="__codelineno-7-18" href="#__codelineno-7-18"></a><span class="w">    </span><span class="p">{</span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="mi">31</span><span class="p">,</span><span class="w"> </span><span class="nt">"node_id"</span><span class="p">:</span><span class="w"> </span><span class="mi">42</span><span class="p">,</span><span class="w"> </span><span class="nt">"primary"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span><span class="w"> </span><span class="nt">"connection_type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"ssh"</span><span class="p">,</span><span class="w"> </span><span class="nt">"target_ip"</span><span class="p">:</span><span class="w"> </span><span class="s2">"192.0.2.10"</span><span class="p">}</span>
 <a id="__codelineno-7-19" name="__codelineno-7-19" href="#__codelineno-7-19"></a><span class="w">  </span><span class="p">],</span>
 <a id="__codelineno-7-20" name="__codelineno-7-20" href="#__codelineno-7-20"></a><span class="w">  </span><span class="nt">"credentials"</span><span class="p">:</span><span class="w"> </span><span class="p">[{</span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="mi">3</span><span class="p">,</span><span class="w"> </span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"network-read"</span><span class="p">,</span><span class="w"> </span><span class="nt">"credential_type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"ssh"</span><span class="p">}],</span>
-<a id="__codelineno-7-21" name="__codelineno-7-21" href="#__codelineno-7-21"></a><span class="w">  </span><span class="nt">"created_at"</span><span class="p">:</span><span class="w"> </span><span class="s2">"2026-01-01T00:00:00Z"</span><span class="p">,</span>
-<a id="__codelineno-7-22" name="__codelineno-7-22" href="#__codelineno-7-22"></a><span class="w">  </span><span class="nt">"updated_at"</span><span class="p">:</span><span class="w"> </span><span class="s2">"2026-01-02T00:00:00Z"</span>
-<a id="__codelineno-7-23" name="__codelineno-7-23" href="#__codelineno-7-23"></a><span class="p">}</span>
+<a id="__codelineno-7-21" name="__codelineno-7-21" href="#__codelineno-7-21"></a><span class="w">  </span><span class="nt">"created_by"</span><span class="p">:</span><span class="w"> </span><span class="s2">"alice"</span><span class="p">,</span>
+<a id="__codelineno-7-22" name="__codelineno-7-22" href="#__codelineno-7-22"></a><span class="w">  </span><span class="nt">"updated_by"</span><span class="p">:</span><span class="w"> </span><span class="s2">"bob"</span><span class="p">,</span>
+<a id="__codelineno-7-23" name="__codelineno-7-23" href="#__codelineno-7-23"></a><span class="w">  </span><span class="nt">"created_at"</span><span class="p">:</span><span class="w"> </span><span class="s2">"2026-01-01T00:00:00Z"</span><span class="p">,</span>
+<a id="__codelineno-7-24" name="__codelineno-7-24" href="#__codelineno-7-24"></a><span class="w">  </span><span class="nt">"updated_at"</span><span class="p">:</span><span class="w"> </span><span class="s2">"2026-01-02T00:00:00Z"</span>
+<a id="__codelineno-7-25" name="__codelineno-7-25" href="#__codelineno-7-25"></a><span class="p">}</span>
 </code></pre></div>
 <h3 id="which-id-identifies-a-node-for-good">Which id identifies a node for good?<a class="headerlink" href="#which-id-identifies-a-node-for-good" title="Permanent link">¶</a></h3>
 <p>The <code>id</code> of the node (<code>node_instance</code>). The hostname is on the logical node, the address is on the management
@@ -2196,6 +2232,25 @@ connection and the hardware is pointed out by <code>asset_ref_id</code>, so the 
 <h3 id="which-management-address-should-i-use">Which management address should I use?<a class="headerlink" href="#which-management-address-should-i-use" title="Permanent link">¶</a></h3>
 <p>The connection with <code>primary: true</code>. A node's connections are returned with the primary one first. The address is
 <code>target_ip</code>.</p>
+<h3 id="who-created-or-last-changed-an-object-and-when">Who created or last changed an object, and when?<a class="headerlink" href="#who-created-or-last-changed-an-object-and-when" title="Permanent link">¶</a></h3>
+<p>Assets, asset clusters, sites, regions, availability zones, contacts, logical nodes, credentials, collection agents,
+telemetry agents and management connections have <code>created_by</code>, <code>updated_by</code>, <code>created_at</code> and <code>updated_at</code>. A node has
+<code>created_by</code> and <code>updated_by</code> beside the <code>created_at</code> and <code>updated_at</code> it had before. They are in every answer that shows
+the object: the one to <code>POST</code> and <code>PATCH</code>, the read of one, the lists, and the asset, logical node and management
+connections inside a node.</p>
+<ul>
+<li>The name is the <code>preferred_username</code> of the token, or its <code>sub</code> when the token has none. A request without an identity
+  (the API in dev mode, and the ZTP routes that devices call) is <code>anonymous</code>. An object that ACEX creates on its own,
+  outside a request, is <code>system</code>.</li>
+<li>The times are UTC.</li>
+<li>Only a change counts. A <code>PATCH</code> that sends the values the object already has is not one, and neither is what agents and
+  ZTP write as part of their work: an agent fetching its manifest and acknowledging it, or the provisioning status of a
+  node moving on. Changing which nodes or rules an agent covers, which assets a cluster holds or the fields of a
+  credential is a change to that object.</li>
+<li>An object that existed before the fields has them empty (<code>null</code>) until someone changes it. Then <code>updated_by</code> and
+  <code>updated_at</code> are filled, and <code>created_by</code> and <code>created_at</code> stay empty.</li>
+<li>They cannot be set. A value in the body of a <code>POST</code> or <code>PATCH</code> is ignored.</li>
+</ul>
 <h2 id="synchronisation">Synchronisation<a class="headerlink" href="#synchronisation" title="Permanent link">¶</a></h2>
 <h3 id="how-do-i-list-and-filter-nodes">How do I list and filter nodes?<a class="headerlink" href="#how-do-i-list-and-filter-nodes" title="Permanent link">¶</a></h3>
 <p><code>GET /api/v1/inventory/node_instances</code> takes these filters: <code>site</code>, <code>region</code>, <code>hostname</code>, <code>management_connection_ip</code>,
@@ -2206,7 +2261,8 @@ the answer, and <code>limit</code> (100 unless you ask for another) and <code>of
 </code></pre></div>
 <h3 id="can-i-fetch-only-what-changed-since-the-last-synchronisation">Can I fetch only what changed since the last synchronisation?<a class="headerlink" href="#can-i-fetch-only-what-changed-since-the-last-synchronisation" title="Permanent link">¶</a></h3>
 <p>Not with a filter. Each node has <code>created_at</code> and <code>updated_at</code>. Fetch the list and compare <code>updated_at</code> with what you
-stored last time.</p>
+stored last time. The other objects have them too, but their <code>updated_at</code> moves only when a person changes the object,
+not when an agent or ZTP writes to it, so it is not a log of everything that happened to it.</p>
 <h3 id="how-are-decommissioned-and-deleted-nodes-shown">How are decommissioned and deleted nodes shown?<a class="headerlink" href="#how-are-decommissioned-and-deleted-nodes-shown" title="Permanent link">¶</a></h3>
 <p>A decommissioned node stays in the list with <code>admin_status</code> <code>decommissioned</code>. Filter on <code>admin_status</code> to include or
 leave it out. A node that is deleted (<code>DELETE</code>) is gone, with its management connections, so a node that was in your

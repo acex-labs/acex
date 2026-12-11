@@ -1425,7 +1425,7 @@
     TG --&gt;|write metrics| IDB[(InfluxDB)]
     BE --&gt;|generate dashboards + datasources| GS[Grafana Sync]
     GS --&gt;|upsert| GF[Grafana]
-    GF --&gt;|Flux/InfluxQL query| IDB</code></pre>
+    GF --&gt;|SQL query| IDB</code></pre>
 <h2 id="collection-agent-flow">Collection agent flow<a class="headerlink" href="#collection-agent-flow" title="Permanent link">¶</a></h2>
 <p>How observed configs are kept up to date:</p>
 <pre class="mermaid"><code>sequenceDiagram
