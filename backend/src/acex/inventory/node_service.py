@@ -5,6 +5,7 @@ from typing import Annotated, Literal
 
 from acex.inventory.uniqueness import NODE_ASSET, NODE_CLUSTER, NODE_LOGICAL_NODE, unique
 from acex.models import Asset, AssetCluster, LogicalNode, ManagementConnection, Node
+from acex.models.authorship import dump_with_audit
 from acex.placements import Placements
 from acex.plugins.neds.manager.ned_manager import NEDManager
 from acex.search.match import as_list, exact_any, id_match, quick_match
@@ -77,15 +78,15 @@ class NodeService:
 
         # A relationship, so model_dump() leaves it out; primary first, as nodes are listed.
         connections = sorted(getattr(node, "management_connections", None) or [], key=lambda c: (not c.primary, c.id))
-        node = node.model_dump()
-        node["management_connections"] = [c.model_dump() for c in connections]
+        node = dump_with_audit(node)
+        node["management_connections"] = [dump_with_audit(c) for c in connections]
         node["collection"] = self._collection_states([node["id"]]).get(node["id"])
         if node.get("asset_ref_type") == "asset_cluster":
             node["asset"] = self.inventory.asset_cluster_manager.get_cluster(node["asset_ref_id"]).model_dump()
         else:
             raw_asset = await self.inventory.assets.get(node["asset_ref_id"])
             if raw_asset:
-                node["asset"] = {**raw_asset.model_dump(), "type": "asset"}
+                node["asset"] = {**dump_with_audit(raw_asset), "type": "asset"}
             else:
                 node["asset"] = None
         ln = await self.inventory.logical_nodes.get(node["logical_node_id"])
@@ -390,14 +391,14 @@ class NodeService:
             conns = sorted(node.management_connections or [], key=lambda c: (not c.primary, c.id))
             items.append(
                 NodeListResponse(
-                    **node.model_dump(),
+                    **dump_with_audit(node),
                     hostname=node.logical_node.hostname if node.logical_node else None,
                     site=node.logical_node.site if node.logical_node else None,
                     role=node.logical_node.role if node.logical_node else None,
                     vendor=vendor,
                     os=os_val,
                     ned_id=ned_id,
-                    management_connections=[ManagementConnectionResponse(**c.model_dump()) for c in conns],
+                    management_connections=[ManagementConnectionResponse.model_validate(c) for c in conns],
                     collection=states.get(node.id),
                 )
             )

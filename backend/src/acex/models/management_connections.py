@@ -1,3 +1,4 @@
+from acex.models.authorship import Authored
 from acex_devkit.models.management_connection import (
     ManagementConnectionBase as ManagementConnectionSchema,
 )
@@ -17,7 +18,7 @@ class ManagementConnectionBase(ManagementConnectionSchema, SQLModel):
     )
 
 
-class ManagementConnection(ManagementConnectionBase, table=True):
+class ManagementConnection(ManagementConnectionBase, Authored, table=True):
     __tablename__ = "mgmt_connection"
     id: int = Field(primary_key=True)
 

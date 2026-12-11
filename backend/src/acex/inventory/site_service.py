@@ -2,6 +2,7 @@ import inspect
 from typing import Annotated
 
 from acex.inventory.uniqueness import SITE_NAME, as_id, require_text, unique
+from acex.models.authorship import dump_with_audit
 from acex.models.sites import Site
 from acex.placements import NOWHERE, Placement
 from acex.search.match import as_list, distinct_values, exact_any, quick_match
@@ -37,7 +38,7 @@ class SiteService:
         """Berika site med tillhörande kontakter via assignments, och var den är placerad."""
         if site is None:
             return None
-        data = site.model_dump() if hasattr(site, "model_dump") else dict(site)
+        data = dump_with_audit(site) if hasattr(site, "model_dump") else dict(site)
         contacts = []
         if self.inventory and hasattr(self.inventory, "contact_assignment_manager"):
             assignments = self.inventory.contact_assignment_manager.list_assignments(site_name=site.name)

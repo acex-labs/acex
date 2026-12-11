@@ -1,3 +1,4 @@
+from acex.models.authorship import Authored
 from acex_devkit.models.capability import TelemetryCapability
 from acex_devkit.models.telemetry_agent import (
     InfluxDBVersion,
@@ -13,7 +14,7 @@ from acex_devkit.models.telemetry_agent import (
 from sqlmodel import Field, SQLModel
 
 
-class TelemetryAgent(_TelemetryAgentSchema, SQLModel, table=True):
+class TelemetryAgent(_TelemetryAgentSchema, SQLModel, Authored, table=True):
     id: int | None = Field(default=None, primary_key=True)
     config_revision: int = Field(default=0)
     #: The SHA-256 of the config last rendered for the agent, secrets masked. When what this backend renders differs,

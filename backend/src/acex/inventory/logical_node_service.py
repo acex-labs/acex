@@ -3,11 +3,17 @@ from typing import Annotated
 
 from acex.inventory.uniqueness import LOGICAL_NODE_HOSTNAME, as_id, require_text, unique
 from acex.models import LogicalNode
+from acex.models.authorship import dump_with_audit
 from acex.models.node import Node
 from acex.placements import NOWHERE, Placement, Placements
 from acex.search.match import as_list, distinct_values, exact_any, quick_match
 from acex.utils.identity import key_of
-from acex_devkit.models.logical_node import LogicalNodeConfigResponse, LogicalNodeListResponse, LogicalNodeResponse
+from acex_devkit.models.logical_node import (
+    LogicalNodeConfigResponse,
+    LogicalNodeListResponse,
+    LogicalNodeResponse,
+    LogicalNodeRowResponse,
+)
 from acex_devkit.models.pagination import PaginatedResponse
 from fastapi import HTTPException, Query
 from pydantic import BaseModel
@@ -48,7 +54,7 @@ class LogicalNodeService:
                 return self.config_compiler.compile(logical_node, self.integrations, resolve)
         return logical_node
 
-    async def create(self, logical_node: LogicalNode):
+    async def create(self, logical_node: LogicalNode) -> LogicalNodeRowResponse:
         """Add a logical node; 409 if its hostname is taken."""
         logical_node.hostname = require_text(logical_node.hostname, "hostname")
         async with unique(self.adapter, LOGICAL_NODE_HOSTNAME, logical_node.hostname):
@@ -69,7 +75,7 @@ class LogicalNodeService:
         ln = await self._existing(id)
         placement = self._placement(ln.site)
         return LogicalNodeResponse(
-            **ln.model_dump(), region=placement.region, availability_zone=placement.availability_zone
+            **dump_with_audit(ln), region=placement.region, availability_zone=placement.availability_zone
         )
 
     async def compile(self, id: str, resolve: bool = False):
@@ -151,7 +157,7 @@ class LogicalNodeService:
             placement = placements.get(ln.site, NOWHERE)
             items.append(
                 LogicalNodeListResponse(
-                    **ln.model_dump(), region=placement.region, availability_zone=placement.availability_zone
+                    **dump_with_audit(ln), region=placement.region, availability_zone=placement.availability_zone
                 )
             )
 
@@ -175,7 +181,7 @@ class LogicalNodeService:
         finally:
             session.close()
 
-    async def update(self, id: str, logical_node: LogicalNode):
+    async def update(self, id: str, logical_node: LogicalNode) -> LogicalNodeRowResponse:
         # A changed hostname must be free. One left as it is is not checked (the frontend sends every field).
         hostname = None
         hostname_changed = False

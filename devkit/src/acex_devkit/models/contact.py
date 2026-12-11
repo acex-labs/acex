@@ -1,6 +1,6 @@
 from pydantic import BaseModel, Field
 
-from acex_devkit.models.base import PersistedResponse
+from acex_devkit.models.base import AuthoredResponse, PersistedResponse
 
 
 class ContactBase(BaseModel):
@@ -27,5 +27,5 @@ class ContactUpdate(BaseModel):
     role: str | None = None
 
 
-class ContactResponse(PersistedResponse, ContactBase):
+class ContactResponse(PersistedResponse, ContactBase, AuthoredResponse):
     pass

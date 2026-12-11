@@ -1,6 +1,6 @@
 from pydantic import BaseModel
 
-from acex_devkit.models.base import PersistedResponse
+from acex_devkit.models.base import AuthoredResponse, PersistedResponse
 
 
 class CollectionAgentBase(BaseModel):
@@ -35,7 +35,7 @@ class CollectionAgentUpdate(BaseModel):
     enabled: bool | None = None
 
 
-class CollectionAgentResponse(PersistedResponse, CollectionAgentBase):
+class CollectionAgentResponse(PersistedResponse, CollectionAgentBase, AuthoredResponse):
     config_revision: int = 0
     last_manifest_poll: str | None = None
     acked_revision: int = 0

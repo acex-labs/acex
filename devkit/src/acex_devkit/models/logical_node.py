@@ -2,7 +2,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from acex_devkit.models.base import PersistedResponse
+from acex_devkit.models.base import AuthoredResponse, PersistedResponse
 from acex_devkit.models.composed_configuration import ComposedConfiguration
 
 
@@ -24,13 +24,17 @@ class LogicalNodeUpdate(BaseModel):
     sequence: int | None = None
 
 
-class LogicalNodeListResponse(PersistedResponse, LogicalNodeBase):
+class LogicalNodeRowResponse(PersistedResponse, LogicalNodeBase, AuthoredResponse):
+    """The logical node itself, as create and edit return it, without the region and zone that a read looks up."""
+
+
+class LogicalNodeListResponse(PersistedResponse, LogicalNodeBase, AuthoredResponse):
     #: The region of the node's site, directly or through its availability zone.
     region: str | None = None
     availability_zone: str | None = None
 
 
-class LogicalNodeResponse(PersistedResponse, LogicalNodeBase):
+class LogicalNodeResponse(PersistedResponse, LogicalNodeBase, AuthoredResponse):
     #: The region of the node's site, directly or through its availability zone.
     region: str | None = None
     availability_zone: str | None = None

@@ -2,7 +2,7 @@ from enum import StrEnum
 
 from pydantic import BaseModel, model_validator
 
-from acex_devkit.models.base import PersistedResponse
+from acex_devkit.models.base import AuthoredResponse, PersistedResponse
 
 
 class SnmpAuthProtocol(StrEnum):
@@ -67,7 +67,7 @@ class CredentialFieldResponse(CredentialFieldBase):
     field_value: str | None = None
 
 
-class CredentialResponse(PersistedResponse, CredentialBase):
+class CredentialResponse(PersistedResponse, CredentialBase, AuthoredResponse):
     fields: list[CredentialFieldResponse] = []
 
 

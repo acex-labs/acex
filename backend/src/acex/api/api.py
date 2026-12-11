@@ -5,6 +5,7 @@ from importlib.metadata import version
 from pathlib import Path
 
 from acex.api import auth as _auth
+from acex.api.actor import bind_actor
 from acex.audit import AuditMiddleware
 from acex.constants import BASE_URL
 from acex.jobs.dispatcher import JobDispatcher
@@ -98,7 +99,7 @@ class Api:
             docs_url=f"{BASE_URL}/docs",
             version=version("acex"),
             lifespan=lifespan,
-            dependencies=[Depends(lambda: automation_engine), Depends(_auth.get_current_user)],
+            dependencies=[Depends(lambda: automation_engine), Depends(_auth.get_current_user), Depends(bind_actor)],
         )
 
         if settings.oidc.issuer_url is not None:

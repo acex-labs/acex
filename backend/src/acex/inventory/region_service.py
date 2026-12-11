@@ -1,6 +1,7 @@
 import inspect
 
 from acex.inventory.uniqueness import REGION_NAME, as_id, require_text, unique
+from acex.models.authorship import dump_with_audit
 from acex.models.regions import AvailabilityZone, Region
 from acex.models.sites import Site
 from acex.search.match import quick_match
@@ -40,7 +41,7 @@ class RegionService:
         finally:
             session.close()
         return RegionResponse(
-            **region.model_dump(),
+            **dump_with_audit(region),
             availability_zones=[RegionZoneInfo(**zone.model_dump()) for zone in zones],
             sites=[
                 RegionSiteInfo(**site.model_dump(), availability_zone=zone_names.get(site.availability_zone_id))
@@ -90,7 +91,7 @@ class RegionService:
         if include_sites:
             items = [self._enrich_data(r) for r in result["items"]]
         else:
-            items = [RegionResponse(**r.model_dump()) for r in result["items"]]
+            items = [RegionResponse.model_validate(r) for r in result["items"]]
         return PaginatedResponse(items=items, total=result["total"], limit=limit, offset=offset)
 
     async def update(self, id: str, region: RegionUpdate) -> RegionResponse:

@@ -1,6 +1,7 @@
 from typing import Annotated
 
 from acex.inventory.uniqueness import AVAILABILITY_ZONE_NAME, as_id, require_text, unique
+from acex.models.authorship import dump_with_audit
 from acex.models.regions import AvailabilityZone, Region
 from acex.models.sites import Site
 from acex.search.match import as_list, exact_any, quick_match
@@ -39,7 +40,7 @@ class AvailabilityZoneService:
         finally:
             session.close()
         return AvailabilityZoneResponse(
-            **zone.model_dump(),
+            **dump_with_audit(zone),
             region=region.name,
             sites=[RegionSiteInfo(**site.model_dump(), availability_zone=zone.name) for site in sites],
         )

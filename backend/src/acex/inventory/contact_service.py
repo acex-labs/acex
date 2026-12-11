@@ -19,7 +19,7 @@ class ContactService:
         else:
             return method(*args, **kwargs)
 
-    async def create(self, contact: ContactBase):
+    async def create(self, contact: ContactBase) -> ContactResponse:
         result = await self._call_method(self.adapter.create, Contact(**contact.model_dump()))
         return result
 
@@ -75,7 +75,7 @@ class ContactService:
         )
         return PaginatedResponse(items=result["items"], total=result["total"], limit=limit, offset=offset)
 
-    async def update(self, id: str, contact: Contact):
+    async def update(self, id: str, contact: Contact) -> ContactResponse | None:
         result = await self._call_method(self.adapter.update, id, contact)
         return result
 

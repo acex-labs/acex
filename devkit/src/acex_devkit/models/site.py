@@ -1,6 +1,6 @@
 from pydantic import BaseModel, Field, model_validator
 
-from acex_devkit.models.base import PersistedResponse
+from acex_devkit.models.base import AuthoredResponse, PersistedResponse
 from acex_devkit.models.contact import ContactResponse
 
 
@@ -49,7 +49,7 @@ class SiteUpdate(SitePlacementFields):
     description: str | None = None
 
 
-class SiteResponse(PersistedResponse, SiteBase):
+class SiteResponse(PersistedResponse, SiteBase, AuthoredResponse):
     #: The region the site is in, directly or through its availability zone.
     region: str | None = None
     availability_zone: str | None = None

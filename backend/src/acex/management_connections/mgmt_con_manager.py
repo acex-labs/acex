@@ -27,7 +27,7 @@ class ManagementConnectionManager:
             connections = session.exec(query).all()
 
             # Konvertera till response objekt
-            return [ManagementConnectionResponse(**connection.model_dump()) for connection in connections]
+            return [ManagementConnectionResponse.model_validate(connection) for connection in connections]
 
         finally:
             session.close()
@@ -37,7 +37,7 @@ class ManagementConnectionManager:
         try:
             connection = session.get(ManagementConnection, id)
             if connection:
-                return ManagementConnectionResponse(**connection.model_dump())
+                return ManagementConnectionResponse.model_validate(connection)
             return None
         finally:
             session.close()
@@ -61,7 +61,7 @@ class ManagementConnectionManager:
             session.refresh(mgmt_connection)
 
             # Returnera som response objekt
-            return ManagementConnectionResponse(**mgmt_connection.model_dump())
+            return ManagementConnectionResponse.model_validate(mgmt_connection)
 
         except Exception as e:
             session.rollback()
@@ -97,7 +97,7 @@ class ManagementConnectionManager:
 
             session.commit()
             session.refresh(connection)
-            return ManagementConnectionResponse(**connection.model_dump())
+            return ManagementConnectionResponse.model_validate(connection)
 
         except Exception as e:
             session.rollback()
