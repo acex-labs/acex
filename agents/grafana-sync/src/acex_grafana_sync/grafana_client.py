@@ -80,6 +80,17 @@ class GrafanaClient:
         r.raise_for_status()
         return r.json()
 
+    def update_datasource(self, body: dict) -> dict:
+        """Replace the datasource of the body's uid with the body, secrets included."""
+        r = self.session.put(
+            f"{self.base}/api/datasources/uid/{body['uid']}",
+            json=body,
+            verify=self.verify,
+            timeout=self.timeout,
+        )
+        r.raise_for_status()
+        return r.json()
+
     # --- Dashboards ---
 
     def dashboard_folder(self, uid: str) -> str | None:
