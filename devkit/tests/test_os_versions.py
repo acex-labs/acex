@@ -199,3 +199,22 @@ def test_an_nxos_asset_can_run_a_train_with_a_rebuild():
         os_version="7.0(3)I7(9)",
     )
     assert (asset.os, asset.os_version) == (OS.cisco_nxos, "7.0(3)I7(9)")
+
+
+def test_mist_firmware_as_the_dashboard_reports_it_is_accepted():
+    scheme = OsVersionScheme.for_os(OS.juniper_mist)
+    for version in ["0.15.35064", "0.14.29543", "0.12.27475", "0.5.17456", "0.2.13515", "0.2.13518"]:
+        assert scheme.accepts(version), version
+    for junk in ["0.2.13515 / 0.2.13518", "22.4R1.10", "0.15", "v0.15.35064"]:
+        assert not scheme.accepts(junk), junk
+
+
+def test_mist_firmware_is_ordered_by_its_numbers_and_not_as_strings():
+    scheme = OsVersionScheme.for_os(OS.juniper_mist)
+    versions = [scheme.normalize(v) for v in ["0.15.35064", "0.2.13411", "0.12.27475", "0.14.29543"]]
+    assert [str(v) for v in sorted(versions)] == ["0.2.13411", "0.12.27475", "0.14.29543", "0.15.35064"]
+
+
+def test_a_junos_version_is_not_mist_firmware_and_the_other_way_around():
+    assert not OsVersionScheme.for_os(OS.juniper_junos).accepts("0.15.35064")
+    assert not OsVersionScheme.for_os(OS.juniper_mist).accepts("22.4R1.10")
