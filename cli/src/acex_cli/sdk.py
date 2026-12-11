@@ -1,4 +1,4 @@
-from acex_client.acex.acex import Acex
+from acex_client import Acex
 
 
 def _innermost_exception_message(exc: Exception) -> str:
@@ -16,5 +16,5 @@ def get_sdk(context):
         raise RuntimeError("Active context saknar 'url'.")
 
     verify = context.get("verify_ssl", True)
-    client = Acex(baseurl=f"{url}/", verify=verify)
+    client = Acex(base_url=f"{url}/", verify=verify)
     return client

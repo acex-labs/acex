@@ -201,6 +201,28 @@ def test_a_token_that_cannot_read_its_text_leaves_the_line_unmatched():
     assert pattern.match("queue 5") is None
 
 
+def test_why_a_token_could_not_read_a_line_is_kept_for_the_unmatched_line():
+    class Picky(Token):
+        regex = r"\S+"
+
+        def parse(self, text: str) -> str:
+            if text.startswith("bad"):
+                raise ValueError("starts with bad")
+            return text
+
+    class PickyNtp(Block):
+        path = "system.ntp.servers"
+        header = Line("ntp server {address}", address=Picky())
+        component = NtpServer
+
+    result = Mapper([PickyNtp()]).parse("ntp server 1.1.1.1\nntp server bad-one\nsomething else\n")
+
+    reasons = {u.line: u.reason for u in result.metadata.unmatched}
+    assert list(reasons) == ["ntp server bad-one", "something else"]
+    assert "{address} cannot read 'bad-one' (starts with bad)" in reasons["ntp server bad-one"]
+    assert reasons["something else"] is None
+
+
 def test_parse_lines_and_dispatch():
     config = MAPPER.parse(RUNNING).configuration
 

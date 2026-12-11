@@ -18,7 +18,13 @@ from acex_devkit.drivers.mapper import (
     Section,
 )
 from acex_devkit.drivers.mapper.tokens import Token
-from acex_devkit.models.acl_model import AclProtoclOptions, Ipv4AclAttributes, Ipv4AclEntryAttributes
+from acex_devkit.models.acl_model import (
+    AclProtoclOptions,
+    AddressWildcard,
+    Ipv4AclAttributes,
+    Ipv4AclEntryAttributes,
+    acl_address,
+)
 from acex_devkit.models.composed_configuration import (
     ClockConfig,
     DHCPSnoopingAttributes,
@@ -86,12 +92,13 @@ class AclAddress(Token):
         address, _, wildcard = text.removeprefix("host ").partition(" ")
         if not wildcard:
             return ipaddress.IPv4Network(f"{address}/32")
-        mask = ipaddress.IPv4Address(int(ipaddress.IPv4Address(wildcard)) ^ 0xFFFFFFFF)
-        return ipaddress.IPv4Network(f"{address}/{mask}", strict=False)
+        return acl_address(address, wildcard)
 
     def render(self, value: Any) -> str | None:
         if value == "any":
             return "any"
+        if isinstance(value, AddressWildcard):
+            return str(value)
         network = ipaddress.IPv4Network(value)
         if network.prefixlen == 32:
             return f"host {network.network_address}" if self.host_keyword else str(network.network_address)

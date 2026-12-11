@@ -3,6 +3,7 @@ from acex_devkit.models.ned import Platform
 from acex_devkit.models.platform import OS, Vendor
 
 from acex_driver_waystream_ibos_cli.codec import WaystreamIBOSCodec
+from acex_driver_waystream_ibos_cli.naming import PortNaming
 from acex_driver_waystream_ibos_cli.state import WaystreamIBOSState
 from acex_driver_waystream_ibos_cli.transport.transport import WaystreamIBOSTransport
 
@@ -17,6 +18,7 @@ class WaystreamIBOSCLIDriver(NetworkElementDriver):
     codec_class = WaystreamIBOSCodec
     transport_class = WaystreamIBOSTransport
     state_class = WaystreamIBOSState
+    port_naming_class = PortNaming
 
     platforms = [Platform(vendor=Vendor.waystream, os=OS.waystream_ibos)]
 

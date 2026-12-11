@@ -147,14 +147,40 @@ The grafana-sync agent:
 
 ### The dashboards
 
-A dashboard is offered only when a telemetry agent is granted the capability it shows (`icmp` for the ICMP overview, `snmp` for the SNMP overview) and there are nodes with a management address to measure. Without that every panel would say "No data", so a dashboard that nothing measures is not listed by `GET /api/v1/observability/grafana/dashboards`, is not put into Grafana and, if it was, is removed from the folder at the next sync. Both read one measurement shared by all nodes, filtered on the tags `node` and `site`, with the Site and Node variables at the top.
+ACEX generates the dashboards for any network, from a handful of nodes to many thousands, without knowing its shape
+beforehand. They are levels the network is looked at from, each a summary of the level under it, and perspectives
+across them:
 
-| Dashboard | UID | Measurement | What it shows |
-|---|---|---|---|
-| ACEX — ICMP Ping Overview | `acex-icmp-overview` | `ping` | Latency, jitter and packet loss per node and site, the worst ten, and a reachability timeline |
-| ACEX — SNMP Overview | `acex-snmp-overview` | `snmp` | Nodes reporting, uptime per node and over time (a drop is a restart), and a timeline of when a node was not polled |
+| Dashboard | UID | Answers |
+|---|---|---|
+| ACEX — Global | `acex-global` | Is anything wrong, and where? Nodes down, with drops, with errors, with hardware faults, restarted; compliance and changes; a row per region (per site without regions) |
+| ACEX — Region | `acex-region` | Is it the region or one site of it? The same per availability zone and site. Offered when some node has a region |
+| ACEX — Site | `acex-site` | Which node? A row per node, per role, reachability (the worst nodes of a large site), and changes |
+| ACEX — Node | `acex-node` | What is wrong with it? Reachability per probe, system, hardware, a row per interface, the top interfaces, compliance and changes |
+| ACEX — Interface | `acex-interface` | What happens on the link? Traffic, utilization, packets, errors, discards and state. Offered when interfaces are collected |
+| ACEX — Changes & compliance | `acex-changes-compliance` | How compliant the network is and is becoming, the versions it runs, and how much changes outside the intent flow, where |
+| ACEX — Collection | `acex-collection` | Does the telemetry arrive? The nodes each agent collects now beside the last day, and the nodes that went silent |
 
-The SNMP input writes the field `uptime` (`sysUpTime`, in hundredths of a second) and the tags `node`, `node_id`, `site`, `region` and `source` (the node's own `sysName`). An installation that polled SNMP before this dashboard existed has its samples in one measurement per node name; they stay where they are, and new samples go to `snmp`.
+Flags go up and comparisons stay down. Above a node, a dashboard counts the nodes in a bad state per place, from the
+summary each telemetry agent writes per node (`health`: interfaces down, discarding, erroring; components not ok), and
+never compares interfaces across the network; interfaces are ranked only on a node's dashboard. A table row links to
+the level under it, keeping the range and the places chosen, and every dashboard links to the others at the top.
+
+A panel appears only when what it reads is written: a metric that some telemetry agent collects (granted the
+capability, for a node with a binding of the metric), or what ACEX writes itself: the compliance of each node
+(`compliance`, the counts ACEX's compliance pages sum, so that a percentage is the same in both) and each change of
+configuration (`config_change`, with its `source`: `apply` through the intent flow, `shadow` for any other, `provision`
+by ZTP). Changes are drawn over the time series of every dashboard of a place.
+
+The dashboards read InfluxDB 3 with SQL: the generated datasource uses the InfluxDB datasource's SQL mode (Flight SQL),
+with the token of the backend's InfluxDB settings. InfluxDB 3 Core reads at most 432 Parquet files in one query, which
+is about three days of what is written every minute and a week of what is written every hour; the dashboards' default
+ranges stay within that. For longer ranges, raise the server's `--query-file-limit` or use InfluxDB 3 Enterprise, which
+compacts its files. A level the network is not modelled
+with is skipped, and a dashboard with nothing to show is not listed by `GET /api/v1/observability/grafana/dashboards`,
+not put into Grafana and, if it was, removed from the folder at the next sync.
+
+Telemetry is written in the canonical schema of the [metrics API](../design/metrics-api.md): the measurement is the metric's domain and the field the rest of its name. Ping writes `latency`, `jitter` and `packet_loss` to `reachability`; SNMP writes `uptime` (`sysUpTime`, in seconds) to `system`. Every value has the tags `node`, `node_id`, `site`, `availability_zone` and `region` where the node has them, `source` (`icmp`, `snmp`) and `telemetry_agent`, the agent that collected it. What is read from which OID on which platform is declared in devkit's metric bindings. Samples written before as `ping` and `snmp` (and, before that, in one measurement per node name) stay where they are.
 
 ### Configuration
 

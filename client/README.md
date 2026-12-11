@@ -43,8 +43,9 @@ with Acex(base_url="...", auth=auth) as client:
 | Namespace | Resources / actions |
 |---|---|
 | `client.inventory` | `sites`, `regions`, `availability_zones`, `contacts`, `contact_assignments`, `assets`, `asset_clusters`, `collection_agents`, `credentials`, `logical_nodes`, `management_connections`, `node_instances`, `node_credentials(node_id)`, `site_credentials(site_name)` |
-| `client.observability` | `agents` (with bound `outputs`, `rules`, `nodes`), `grafana` |
+| `client.observability` | `agents` (with bound `outputs`, `rules`, `nodes`), `grafana`, `metrics` (`.list()`, `.label_values()`, `.query()`) |
 | `client.operations` | `config_history.list_changes()`, `lldp` (`.upload()`, `.topology()`, `.by_site()`, `.get()`, `.reverse()`) |
+| `client.oper` | `kinds()`, `list()`, `get()`, `upload()`: the latest snapshot of what the drivers read, per node and kind |
 | `client.config_components` | `catalog()`, `generate()`, `reconcile()`, `drivers()`, `translate()` |
 | `client.neds` | `list()`, `get()`, `download()` |
 | `client.ai` | `ask()`, `analyze()` (SSE-streamed) — `None` if backend has no `ai_ops` mounted |

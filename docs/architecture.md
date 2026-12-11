@@ -115,7 +115,7 @@ flowchart LR
     TG -->|write metrics| IDB[(InfluxDB)]
     BE -->|generate dashboards + datasources| GS[Grafana Sync]
     GS -->|upsert| GF[Grafana]
-    GF -->|Flux/InfluxQL query| IDB
+    GF -->|SQL query| IDB
 ```
 
 ## Collection agent flow

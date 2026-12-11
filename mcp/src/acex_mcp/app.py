@@ -27,7 +27,10 @@ When troubleshooting, test a hypothesis systematically: where LLDP data exists,
 look at the topology around the node with get_neighbors; then live state from
 the action tools, then the latest observed configuration, compared with
 desired if it looks wrong. Read the running configuration only when the device
-may have changed since that snapshot. The glossary has the details.
+may have changed since that snapshot. For latency, loss, load, traffic and
+errors over time, use list_metrics and query_metrics: wide first, a summary
+grouped by node or site, then the series that stand out. The glossary has the
+details.
 """
 
 

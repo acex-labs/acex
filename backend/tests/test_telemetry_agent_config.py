@@ -12,6 +12,7 @@ from acex.observability.agents.models import (
     TelemetryAgentCapabilityLink,
     TelemetryAgentNodeLink,
 )
+from acex.observability.components.base import NodeTarget
 from acex.observability.components.icmp_ping import IcmpPingTelemetry
 from acex.observability.registry import TelemetryRegistry
 from acex_devkit.models.node_response import NodeAdminStatus
@@ -278,8 +279,8 @@ def test_legacy_list_provider_is_scoped_by_target_node(db):
 
     def legacy(db_manager):
         return [
-            IcmpPingTelemetry(node_id=mine, hostname="legacy-mine", target_ip="192.0.2.1"),
-            IcmpPingTelemetry(node_id=mine + 100, hostname="legacy-other", target_ip="192.0.2.2"),
+            IcmpPingTelemetry(NodeTarget(node_id=mine, hostname="legacy-mine", target_ip="192.0.2.1"), {}),
+            IcmpPingTelemetry(NodeTarget(node_id=mine + 100, hostname="legacy-other", target_ip="192.0.2.2"), {}),
         ]
 
     registry.register_provider(legacy)

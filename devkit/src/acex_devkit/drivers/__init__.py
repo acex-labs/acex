@@ -9,6 +9,7 @@ from acex_devkit.drivers.base import (
     State,
     Transport,
 )
+from acex_devkit.drivers.naming import InterfaceIdentity, InterfaceNaming, PortNaming
 
 __all__ = [
     "NED_INTERFACE",
@@ -18,4 +19,7 @@ __all__ = [
     "Transport",
     "State",
     "Actions",
+    "InterfaceIdentity",
+    "InterfaceNaming",
+    "PortNaming",
 ]

@@ -1,4 +1,5 @@
 import builtins
+import json
 import logging
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
@@ -593,6 +594,7 @@ class TelemetryAgentManager:
     ) -> str:
         from acex.observability.renderers import (
             render_inputs,
+            render_processors,
             render_snmp_trap_input,
             render_syslog_input,
         )
@@ -602,11 +604,19 @@ class TelemetryAgentManager:
         lines.append("# Telegraf configuration")
         lines.append(f"# Generated for telemetry agent: {agent.name}")
         lines.append("")
+        # Every value says which agent collected it: two agents measuring one node give two series.
+        lines.append("[global_tags]")
+        lines.append(f"  telemetry_agent = {json.dumps(agent.name)}  # a JSON string is a TOML string")
+        lines.append("")
         lines.append("[agent]")
         lines.append('  hostname = ""')
         lines.append('  interval = "60s"')
         lines.append('  flush_interval = "10s"')
         lines.append("")
+
+        processors_toml = render_processors(components)
+        if processors_toml.strip():
+            lines.append(processors_toml)
 
         has_inputs = False
         inputs_toml = render_inputs(components)

@@ -1,6 +1,47 @@
+import json
+from dataclasses import dataclass, field
 from typing import ClassVar
 
 from acex.observability.capability import TelemetryCapability
+from acex_devkit.metrics import MetricSource, NodePlatform
+
+
+@dataclass(frozen=True)
+class NodeTarget:
+    """A node as telemetry collects it: where to reach it, what it is, and where it stands."""
+
+    node_id: int
+    hostname: str
+    target_ip: str
+    site: str | None = None
+    region: str | None = None
+    availability_zone: str | None = None
+    #: What the node does in the network, `core` or `access`: a large site is summarized per role.
+    role: str | None = None
+    platform: NodePlatform = field(default_factory=NodePlatform)
+
+    def tags(self) -> dict[str, str]:
+        """The labels every metric of the node has, but the telemetry agent's, which the agent adds itself."""
+        tags = {"node": self.hostname, "node_id": str(self.node_id)}
+        for label in ("site", "region", "availability_zone", "role"):
+            if getattr(self, label):
+                tags[label] = getattr(self, label)
+        return tags
+
+
+@dataclass(frozen=True)
+class TelegrafProcessor:
+    """A `[[processors.X]]` block. Blocks alike are rendered once; `node_ids` narrows one to the nodes it is for, and
+    the nodes of blocks otherwise alike are joined."""
+
+    plugin: str
+    #: The block's keys; a dict value is a table, a list of dicts an array of tables.
+    config: dict
+    node_ids: frozenset[int] | None = None
+
+    @property
+    def key(self) -> tuple[str, str]:
+        return self.plugin, json.dumps(self.config, sort_keys=True)
 
 
 class TelemetryComponent:
@@ -17,17 +58,17 @@ class TelemetryComponent:
       - which TelemetryAgent capability gates collection (`capability`)
       - which node-instance this component belongs to (`target_node`)
 
-    Concrete subclasses set `kind`, `measurement`, and `capability` as
-    class vars and implement `target_id`, `tags`, `target_node`, and
-    `telegraf_input`.
+    A component that collects metrics of the catalog writes the canonical schema: the measurement is the metric's
+    domain, each field the rest of its name, and the tags its labels plus `source`.
 
-    Panels are not produced per component — dashboards are written explicitly
-    and pull components from the registry to know what to query.
+    Panels are not produced per component: a dashboard declares its panels by metric, and shows those that some
+    component collects (`metrics`).
     """
 
     kind: ClassVar[str] = ""
     measurement: ClassVar[str] = ""
     capability: ClassVar[TelemetryCapability | None] = None
+    source: ClassVar[MetricSource | None] = None
 
     def target_id(self) -> str:
         """Stable identifier for the target this component observes (e.g. "node:5")."""
@@ -40,6 +81,10 @@ class TelemetryComponent:
     def tags(self) -> dict[str, str]:
         """Tag set this component contributes to its measurement in InfluxDB."""
         return {}
+
+    def metrics(self) -> set[str]:
+        """The metrics of the catalog this component writes, by their full names."""
+        return set()
 
     def telegraf_input(self) -> dict | None:
         """
@@ -54,3 +99,7 @@ class TelemetryComponent:
             }
         """
         return None
+
+    def telegraf_processors(self) -> list[TelegrafProcessor]:
+        """The processors that normalize what the input reads: names, values of states."""
+        return []
