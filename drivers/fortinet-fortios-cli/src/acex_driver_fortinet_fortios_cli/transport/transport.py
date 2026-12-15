@@ -86,9 +86,11 @@ def shape(text: str) -> str:
 
 
 class FortinetFortiOSTransport(Transport[str]):
-    """SSH to FortiOS over asyncssh. A command is typed into a CLI session of its own, the pager is answered with a
-    key for every page, and the output is cut out from before the prompt the session prints when it is done. Payloads
-    are CLI text, one command per line. Nothing in the device is changed to read it.
+    """SSH to FortiOS over asyncssh. The commands of a request are typed one after the other into one CLI session,
+    as an engineer types them, so what one sets for the session (`execute ping-options df-bit yes`) is in force for
+    the next. The pager is answered with a key for every page, and the output of a command is cut out from before the
+    prompt the session prints when it is done. Payloads are CLI text, one command per line. Nothing in the device is
+    changed to read it.
 
     A read that is not complete is an error: the pager still holding the output, a session that ended early, a
     configuration without its header or its last line, or a unit with VDOMs read without its global part (an
@@ -146,17 +148,37 @@ class FortinetFortiOSTransport(Transport[str]):
         return output
 
     async def execute(self, request: list[str]) -> list[str]:
-        return [await self.run(command, self.COMMAND_TIMEOUT) for command in request]
+        return await self.run_all(request, self.COMMAND_TIMEOUT)
 
     async def run(self, command: str, timeout: float) -> str:
-        """The output of one command, with the pager answered, without the echo of the command and the prompt."""
+        """The output of one command, in a session of its own."""
+        return (await self.run_all([command], timeout))[0]
+
+    async def run_all(self, commands: list[str], timeout: float) -> list[str]:
+        """The output of each command, typed one after the other into one session. `timeout` is for opening the
+        session and for each command."""
+        if not commands:
+            return []
+        process = await self.within(
+            timeout, "Opening a session", self.conn.create_process(encoding=None, term_type=TERMINAL)
+        )
         try:
-            text = await asyncio.wait_for(self.read(command), timeout)
-        except TimeoutError as e:
-            raise ConnectionTimeout(f"{command} did not finish within {timeout:.0f} s") from e
+            await self.within(timeout, "The first prompt", self.collect(process, answering=False))
+            outputs = [await self.type_in(process, command, timeout) for command in commands]
+            process.stdin.write(b"exit\n")
+            return outputs
+        finally:
+            process.close()
+
+    async def type_in(self, process, command: str, timeout: float) -> str:
+        """The output of `command` typed into a session that is at its prompt, with the pager answered, without the
+        echo of the command and the prompt."""
+        process.stdin.write(command.encode() + b"\n")
+        text = await self.within(timeout, command, self.collect(process, answering=True))
         text = MORE_ERASED.sub("", text).replace("\r", "")
         first, _, rest = text.partition("\n")
-        if first.replace(ECHO_WRAP, "") == command:
+        # Keys left over from the pager of an earlier command can still be in front of the echo.
+        if first.replace(ECHO_WRAP, "").strip() == command.strip():
             text = rest
         if MORE in text:
             raise DriverException(f"The output of {command} was cut off by the pager ({shape(text)})")
@@ -165,18 +187,12 @@ class FortinetFortiOSTransport(Transport[str]):
             raise DriverException(f"The session did not end at a prompt after {command} ({shape(text)})")
         return "\n".join(lines[:-1]).rstrip("\n") + "\n"
 
-    async def read(self, command: str) -> str:
-        """What the session prints for `command`, up to and including the prompt that follows, with the markers of
-        the pager still in it."""
-        process = await self.conn.create_process(encoding=None, term_type=TERMINAL)
+    @staticmethod
+    async def within(timeout: float, what: str, awaitable):
         try:
-            await self.collect(process, answering=False)
-            process.stdin.write(command.encode() + b"\n")
-            text = await self.collect(process, answering=True)
-            process.stdin.write(b"exit\n")
-            return text
-        finally:
-            process.close()
+            return await asyncio.wait_for(awaitable, timeout)
+        except TimeoutError as e:
+            raise ConnectionTimeout(f"{what} did not finish within {timeout:.0f} s") from e
 
     @staticmethod
     async def collect(process, answering: bool) -> str:

@@ -529,16 +529,41 @@ def test_a_command_that_fits_on_one_page_is_not_given_a_key():
     assert unit.sessions[0].keys == 0
 
 
-def test_each_command_runs_in_its_own_session_and_answers_in_order():
+def test_the_commands_of_a_request_are_typed_into_one_session_and_answer_in_order():
     unit = FakeFortiOS({"get system status": "status\n", "get system performance status": "perf\n"})
 
     answers = asyncio.run(transport_on(unit).execute(["get system status", "get system performance status"]))
 
     assert answers == ["status\n", "perf\n"]
-    assert [s.lines for s in unit.sessions] == [
-        ["get system status", "exit"],
-        ["get system performance status", "exit"],
-    ]
+    assert [s.lines for s in unit.sessions] == [["get system status", "get system performance status", "exit"]]
+
+
+def test_the_ping_options_set_in_a_request_are_in_force_for_the_ping_after_them():
+    commands = ["execute ping-options df-bit yes", "execute ping-options data-size 5000", "execute ping 192.0.2.1"]
+    unit = FakeFortiOS({commands[0]: "", commands[1]: "", commands[2]: "PING 192.0.2.1: 5000 data bytes\n"})
+
+    answers = asyncio.run(transport_on(unit).execute(commands))
+
+    assert answers == ["\n", "\n", "PING 192.0.2.1: 5000 data bytes\n"]
+    assert len(unit.sessions) == 1
+
+
+def test_a_command_after_one_that_took_pages_is_answered_whole(monkeypatch):
+    unit = FakeFortiOS({"show system interface": LONG_CONFIGURATION, "get system status": "status\n"}, page=7)
+    transport = transport_on(unit)
+    monkeypatch.setattr(fortios, "PAGE_KEYS", b" " * 4)
+
+    answers = asyncio.run(transport.execute(["show system interface", "get system status"]))
+
+    assert answers == [LONG_CONFIGURATION, "status\n"]
+    assert len(unit.sessions) == 1
+
+
+def test_a_request_without_commands_opens_no_session():
+    unit = FakeFortiOS({})
+
+    assert asyncio.run(transport_on(unit).execute([])) == []
+    assert unit.sessions == []
 
 
 def test_a_line_in_the_output_that_looks_like_a_prompt_is_not_taken_for_the_end():
