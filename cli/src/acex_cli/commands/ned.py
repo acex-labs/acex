@@ -37,7 +37,7 @@ def show_cmd(
 ):
     """Show details for a NED."""
     sdk = get_sdk(ctx.obj.get_active_context())
-    ned = sdk.neds.get(ned_id)
+    ned = sdk.neds.get(ned_id=ned_id)
     display_object(
         ned,
         format=format,

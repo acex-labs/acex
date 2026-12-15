@@ -35,11 +35,13 @@ def list_cmd(
         serial_number=serial_number,
         assigned=assigned,
     )
-    result = sdk.assets.query(limit=limit, offset=offset, **filters)
+    result = sdk.inventory.assets.query(limit=limit, offset=offset, **filters)
     display_list(
         result,
         format=format,
-        columns=columns.split(",") if columns else None,
+        columns=columns.split(",")
+        if columns
+        else ["id", "vendor", "hardware_model", "serial_number", "os", "os_version", "ned_id"],
         no_header=no_header,
         model=AssetResponse,
         title="Assets",
@@ -55,7 +57,7 @@ def show_cmd(
 ):
     """Show details for an asset."""
     sdk = get_sdk(ctx.obj.get_active_context())
-    asset = sdk.assets.get(asset_id)
+    asset = sdk.inventory.assets.get(asset_id)
     display_object(
         asset,
         format=format,
