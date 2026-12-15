@@ -8,6 +8,7 @@ from acex_devkit.exceptions import (
     ConnectionTimeout,
     DriverException,
     HostUnreachable,
+    PrivilegeFailed,
     SshAlgorithmMismatch,
 )
 from acex_devkit.exceptions import ConnectionError as DeviceConnectionError
@@ -146,7 +147,7 @@ class WaystreamIBOSTransport(Transport[str]):
             return ""
         output, context = await self.configure("configure terminal")
         if context is None:
-            raise DriverException("The device did not enter configuration mode")
+            raise PrivilegeFailed("Login accepted, but the device did not enter configuration mode")
         try:
             for number, line in enumerate(lines, 1):
                 at = f"line {number} of {len(lines)}"
