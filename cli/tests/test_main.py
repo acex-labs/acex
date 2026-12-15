@@ -10,5 +10,5 @@ def test_help_lists_every_command_group():
     result = runner.invoke(app, ["--help"])
 
     assert result.exit_code == 0
-    for group in ("context", "node", "asset", "logical-node", "ned", "oper", "metrics"):
+    for group in ("context", "node", "asset", "logical-node", "ned", "oper", "metrics", "site"):
         assert group in result.output
