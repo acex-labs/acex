@@ -256,6 +256,38 @@ def test_a_configuration_without_secrets_is_not_changed_by_masking():
     assert FortinetFortiOSNormalizer().mask(clean).config == clean
 
 
+@pytest.mark.parametrize(
+    "name",
+    [
+        "passwd1",
+        "auth-password-l1",
+        "inter-controller-key",
+        "ppk-secret",
+        "proxy-password",
+        "sim1-pin",
+        "a-setting-the-driver-has-never-heard-of",
+    ],
+)
+def test_a_value_the_device_keeps_encrypted_is_masked_whatever_the_setting_is_called(name):
+    text = f"config system x\n    set {name} ENC SH2abcdefghijklmnopqrstuvwxyz==\nend\n"
+
+    assert FortinetFortiOSCodec().mask(text) == f"config system x\n    set {name} ENC <REDACTED>\nend\n"
+
+
+def test_two_reads_of_a_device_that_has_not_changed_mask_to_the_same_configuration():
+    first = 'config system x\n    set sim1-pin ENC SH2aaaaaaaaaaaaaaaaaaaaaaaaaa==\n    set hostname "a"\nend\n'
+    second = first.replace("aaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbb")
+
+    assert first != second
+    assert FortinetFortiOSCodec().mask(first) == FortinetFortiOSCodec().mask(second)
+
+
+def test_a_setting_that_only_mentions_enc_is_not_masked():
+    text = 'config system x\n    set description "ENC is a word here"\n    set mode ENC\nend\n'
+
+    assert FortinetFortiOSCodec().mask(text) == text
+
+
 GET_SYSTEM_STATUS = """\
 Version: FortiGate-VM64-KVM v7.4.2,build2571,230918 (GA.F)
 Virus-DB: 92.08647(2023-09-18 00:08)
