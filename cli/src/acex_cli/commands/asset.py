@@ -1,5 +1,5 @@
 import typer
-from acex_client.models.generated_models import AssetResponse
+from acex_devkit.models.asset import AssetResponse
 
 from acex_cli.output import display_list, display_object
 from acex_cli.sdk import get_sdk

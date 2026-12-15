@@ -1,5 +1,5 @@
 import typer
-from acex_client.models.generated_models import LogicalNode
+from acex_devkit.models.logical_node import LogicalNodeListResponse
 
 from acex_cli.output import display_list, display_object
 from acex_cli.sdk import get_sdk
@@ -39,7 +39,7 @@ def list_cmd(
         format=format,
         columns=columns.split(",") if columns else None,
         no_header=no_header,
-        model=LogicalNode,
+        model=LogicalNodeListResponse,
         title="Logical Nodes",
     )
 

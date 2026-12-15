@@ -1,5 +1,5 @@
 import typer
-from acex_client.models.generated_models import Ned
+from acex_devkit.models.ned import Ned
 
 from acex_cli.output import display_list, display_object
 from acex_cli.sdk import get_sdk
