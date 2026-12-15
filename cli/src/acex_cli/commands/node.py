@@ -1,11 +1,11 @@
-import base64
 import json
 import os
 
-import requests
 import typer
+from acex_client import AcexNotFoundError
+from acex_devkit.configdiffer.configdiffer import ConfigDiffer
 from acex_devkit.models import NodeListItem
-from acex_devkit.models.composed_configuration import ComposedConfiguration
+from acex_devkit.models.config_snapshot import ConfigOutput
 
 from acex_cli.diff_formatters import (
     print_diff_compact,
@@ -17,76 +17,48 @@ from acex_cli.output import display_list, display_object
 from acex_cli.print_utils import print_commands_box
 from acex_cli.sdk import get_sdk
 
-# ── Temporary REST helpers (replace with SDK methods) ───────────
 
-
-def _request_get(sdk, path: str, params: dict | None = None) -> requests.Response:
-    verify = getattr(getattr(sdk, "rest", None), "verify", True)
-    url = f"{sdk.api_url}{path}"
-    response = requests.get(url, params=params, verify=verify)
-    response.raise_for_status()
-    return response
-
-
-def _get_connection(sdk, node_id):
-    return _request_get(sdk, f"/inventory/management_connections?node_id={node_id}").json()
-
-
-def _get_rendered_config(sdk, node_id: str) -> str:
-    return _request_get(sdk, f"/inventory/node_instances/{node_id}/config").text
-
-
-def _get_latest_observed_config(sdk, node_id: str, output: str) -> dict:
-    return _request_get(sdk, f"/operations/device_configs/{node_id}/latest?output={output}").json()
-
-
-def _decode_config_content(content: str) -> str:
-    return base64.b64decode(content).decode("utf-8", errors="replace")
-
-
-def _fetch_node_instance(sdk, identifier: str):
-    """Resolve identifier to full NodeInstance. Used by show/apply that need asset info."""
+def _resolve_node_id(sdk, identifier: str) -> int:
+    """The id of the node that `identifier` names, as an id or as a hostname. A hostname is matched as a part of
+    the name, so one that is the whole name, ignoring case, is taken before the others."""
     if identifier.isdigit():
-        node = sdk.node_instances.get(identifier)
-    else:
-        result = sdk.node_instances.query(hostname=identifier)
-        if len(result) == 0:
-            typer.echo(f"Node '{identifier}' not found.")
-            raise typer.Exit(1)
-        if len(result) > 1:
-            typer.echo(f"Multiple nodes match '{identifier}':")
-            from acex_cli.output import display_list
-
-            display_list(result, columns=["id", "hostname", "site", "admin_status", "provision_status"], title="")
-            raise typer.Exit(1)
-        node = sdk.node_instances.get(result.items[0].id)
-    if not node:
+        return int(identifier)
+    matches = sdk.inventory.node_instances.query(hostname=identifier, limit=50).items
+    exact = [node for node in matches if (node.hostname or "").lower() == identifier.lower()]
+    found = exact or matches
+    if not found:
         typer.echo(f"Node '{identifier}' not found.")
         raise typer.Exit(1)
-    return node
+    if len(found) > 1:
+        typer.echo(f"Several nodes match '{identifier}':")
+        display_list(found, columns=["id", "hostname", "site", "admin_status", "provision_status"], title="")
+        typer.echo("Use the id to say which one.")
+        raise typer.Exit(1)
+    return found[0].id
 
 
-def _resolve_node_quick(sdk, identifier: str):
-    """Resolve to a lightweight NodeListItem. One API call, no full get()."""
-    if identifier.isdigit():
-        result = sdk.node_instances.query(limit=1, offset=0, asset_ref_id=None)
-        # For numeric ID, just return a minimal object
-        node = sdk.node_instances.get(identifier)
-        if not node:
-            typer.echo(f"Node '{identifier}' not found.")
-            raise typer.Exit(1)
-        return node
-    result = sdk.node_instances.query(hostname=identifier)
-    if len(result) == 0:
+def _get_node(sdk, identifier: str):
+    try:
+        return sdk.inventory.node_instances.get(_resolve_node_id(sdk, identifier))
+    except AcexNotFoundError:
         typer.echo(f"Node '{identifier}' not found.")
-        raise typer.Exit(1)
-    if len(result) > 1:
-        typer.echo(f"Multiple nodes match '{identifier}':")
-        from acex_cli.output import display_list
+        raise typer.Exit(1) from None
 
-        display_list(result, columns=["id", "hostname", "site", "admin_status", "provision_status"], title="")
+
+def _primary_connection(node):
+    connections = sorted(node.management_connections, key=lambda connection: not connection.primary)
+    return connections[0] if connections else None
+
+
+def _latest_observed(sdk, node_id: int, output: ConfigOutput):
+    try:
+        snapshot = sdk.inventory.node_instances.get_latest_observed(node_id, output)
+    except AcexNotFoundError:
+        snapshot = None
+    if snapshot is None:
+        typer.echo("No observed config found.")
         raise typer.Exit(1)
-    return result.items[0]
+    return snapshot.content
 
 
 def _compile_local(sdk, identifier: str, config_maps_dir: str):
@@ -108,11 +80,7 @@ def _compile_local(sdk, identifier: str, config_maps_dir: str):
         raise typer.Exit(1)
 
     # Fetch logical node from API (we need its attributes for filter matching)
-    quick = _resolve_node_quick(sdk, identifier)
-    logical_node = sdk.logical_nodes.get(quick.logical_node_id)
-    if not logical_node:
-        typer.echo("Logical node not found.")
-        raise typer.Exit(1)
+    logical_node = sdk.inventory.logical_nodes.get(_get_node(sdk, identifier).logical_node_id)
 
     # Discover config maps from local directory
     config_maps = []
@@ -162,24 +130,13 @@ def _compile_local(sdk, identifier: str, config_maps_dir: str):
     return configuration.as_model()
 
 
-def _fetch_desired_config(sdk, identifier: str):
-    """Resolve + fetch config. Avoids unnecessary get() when possible."""
-    quick = _resolve_node_quick(sdk, identifier)
-    logical_node_id = getattr(quick, "logical_node_id", None)
+def _desired_config(sdk, node):
+    return sdk.inventory.logical_nodes.configuration(id=node.logical_node_id).configuration
 
-    logical_node = sdk.logical_nodes.get(logical_node_id)
-    if not logical_node:
-        typer.echo("Logical node not found.")
-        raise typer.Exit(1)
 
-    config = getattr(logical_node, "configuration", None)
-    if config is None:
-        typer.echo("No desired configuration found.")
-        raise typer.Exit(1)
-
-    # Return quick node + config. Config commands that need full NodeInstance
-    # (e.g. render, apply) will call _fetch_node_instance separately.
-    return quick, config
+def _diff(sdk, node):
+    observed = _latest_observed(sdk, node.id, ConfigOutput.PARSED)
+    return ConfigDiffer().diff(desired_config=_desired_config(sdk, node), observed_config=observed)
 
 
 # ── App setup ───────────────────────────────────────────────────
@@ -228,7 +185,7 @@ def list_cmd(
         admin_status=admin_status,
         provision_status=provision_status,
     )
-    result = sdk.node_instances.query(limit=limit, offset=offset, **filters)
+    result = sdk.inventory.node_instances.query(limit=limit, offset=offset, **filters)
     display_list(
         result,
         format=format,
@@ -250,23 +207,13 @@ def show_cmd(
 ):
     """Show details for a node instance (by ID or hostname)."""
     sdk = get_sdk(ctx.obj.get_active_context())
-    node_id = _resolve_node_id(sdk, node)
-    resolved = sdk.node_instances.get(node_id)
-    if not resolved:
-        typer.echo(f"Node '{node}' not found.")
-        raise typer.Exit(1)
-    flat = _flatten_node(resolved, node_id=node_id)
+    resolved = _get_node(sdk, node)
+    flat = _flatten_node(resolved)
 
-    # Fetch management connection
-    try:
-        connections = _get_connection(sdk, node_id)
-        if connections:
-            conn = connections[0]
-            flat["mgmt_target_ip"] = conn.get("target_ip")
-            flat["mgmt_target_port"] = conn.get("target_port")
-            flat["mgmt_protocol"] = conn.get("protocol")
-    except Exception:
-        pass  # Don't fail show if connection info is unavailable
+    connection = _primary_connection(resolved)
+    if connection:
+        flat["mgmt_target_ip"] = connection.target_ip
+        flat["mgmt_connection_type"] = connection.connection_type
 
     display_object(
         flat,
@@ -283,26 +230,17 @@ def connect_cmd(
 ):
     """Connect to a node via its management connection (SSH)."""
     sdk = get_sdk(ctx.obj.get_active_context())
-    node_id = _resolve_node_id(sdk, node)
+    connection = _primary_connection(_get_node(sdk, node))
 
-    try:
-        connections = _get_connection(sdk, node_id)
-    except Exception as e:
-        typer.echo(f"Failed to fetch management connection: {e}")
-        raise typer.Exit(1) from e
-
-    if not connections:
+    if connection is None:
         typer.echo(f"No management connection found for node '{node}'.")
         raise typer.Exit(1)
 
-    conn = connections[0]
-    connection_type = (conn.get("connection_type") or "").lower()
-
-    if connection_type != "ssh":
-        typer.echo(f"Unsupported connection type '{connection_type}'. Only SSH is supported.")
+    if connection.connection_type != "ssh":
+        typer.echo(f"Unsupported connection type '{connection.connection_type}'. Only SSH is supported.")
         raise typer.Exit(1)
 
-    target_ip = conn.get("target_ip")
+    target_ip = connection.target_ip
 
     if not target_ip:
         typer.echo("Management connection has no target_ip.")
@@ -331,7 +269,7 @@ def config_show_local(
     composed = _compile_local(sdk, node, dir)
 
     if render:
-        node_instance = _fetch_node_instance(sdk, node)
+        node_instance = _get_node(sdk, node)
         ned = sdk.neds.get_driver_instance(node_instance.asset.ned_id)
         _print_rendered(ned.render(composed, node_instance.asset))
     else:
@@ -349,14 +287,11 @@ def config_show_desired(
     """Show desired config."""
     sdk = get_sdk(ctx.obj.get_active_context())
 
+    node_instance = _get_node(sdk, node)
     if render:
-        node_instance = _fetch_node_instance(sdk, node)
-        logical_node = sdk.logical_nodes.get(node_instance.logical_node_id)
-        config = getattr(logical_node, "configuration", None)
-        ned = sdk.neds.get_driver_instance(node_instance.asset.ned_id)
-        _print_rendered(ned.render(config, node_instance.asset))
+        _print_rendered(sdk.inventory.node_instances.configuration_desired(id=node_instance.id))
     else:
-        _, config = _fetch_desired_config(sdk, node)
+        config = _desired_config(sdk, node_instance)
         _print_parsed_config(config.model_dump(), path=path, format=format, title=f"Desired config — {node}")
 
 
@@ -370,23 +305,13 @@ def config_show_observed(
 ):
     """Show observed (backup) config."""
     sdk = get_sdk(ctx.obj.get_active_context())
-    node_id = _resolve_node_id(sdk, node) if not node.isdigit() else node
-    outputformat = "rendered" if render else "parsed"
-    observed = _get_latest_observed_config(sdk, node_id, outputformat)
-
-    if not observed:
-        typer.echo("No observed config found.")
-        raise typer.Exit(1)
-
-    content = observed.get("content") if isinstance(observed, dict) else None
-    if content is None:
-        typer.echo("Observed config has no content.")
-        raise typer.Exit(1)
+    node_id = _resolve_node_id(sdk, node)
+    content = _latest_observed(sdk, node_id, ConfigOutput.RENDERED if render else ConfigOutput.PARSED)
 
     if render:
-        _print_rendered(_decode_config_content(content))
+        _print_rendered(content)
     else:
-        _print_parsed_config(content, path=path, format=format, title=f"Observed config — {node}")
+        _print_parsed_config(content.model_dump(), path=path, format=format, title=f"Observed config — {node}")
 
 
 # ── Config diff commands ────────────────────────────────────────
@@ -407,13 +332,8 @@ def config_diff_plan(
 ):
     """Show planned diff between observed and desired config."""
     sdk = get_sdk(ctx.obj.get_active_context())
-    node_instance, desired_config = _fetch_desired_config(sdk, node)
-    node_id = str(node_instance.id) if hasattr(node_instance, "id") and node_instance.id else node
-
-    observed_raw = _get_latest_observed_config(sdk, node_id, "parsed").get("content")
-    observed_config = ComposedConfiguration(**observed_raw)
-
-    diff = sdk.differ.diff(observed_config=observed_config, desired_config=desired_config)
+    node_instance = _get_node(sdk, node)
+    diff = _diff(sdk, node_instance)
 
     if format == "json":
         print(json.dumps(diff.model_dump(mode="python"), indent=4, default=str))
@@ -440,23 +360,22 @@ def config_diff_apply(
 ):
     """Compute diff and apply config patch to device."""
     sdk = get_sdk(ctx.obj.get_active_context())
-    node_instance, desired_config = _fetch_desired_config(sdk, node)
-    node_id = str(node_instance.id) if hasattr(node_instance, "id") and node_instance.id else node
-
-    observed_raw = _get_latest_observed_config(sdk, node_id, "parsed").get("content")
-    observed_config = ComposedConfiguration(**observed_raw)
-
-    diff = sdk.differ.diff(observed_config=observed_config, desired_config=desired_config)
+    node_instance = _get_node(sdk, node)
+    diff = _diff(sdk, node_instance)
     ned = sdk.neds.get_driver_instance(node_instance.asset.ned_id)
 
     commands = ned.render_patch(diff, node_instance)
-    print_commands_box(commands, node_id)
+    print_commands_box(commands, node_instance.id)
+
+    connection = _primary_connection(node_instance)
+    if connection is None or not connection.target_ip:
+        typer.echo(f"No management connection with an address found for node '{node}'.")
+        raise typer.Exit(1)
 
     if not typer.confirm("Are you sure you want to apply the config above?"):
         raise typer.Exit()
 
-    connection = _get_connection(sdk, node_id)
-    ned.apply_patch(diff, node_instance, connection[0].get("target_ip"))
+    ned.apply_patch(diff, node_instance, connection.target_ip)
 
 
 # ── Config display helpers ──────────────────────────────────────
@@ -637,14 +556,14 @@ def _print_config_section(console, data: dict, path: str):
 # ── Util ────────────────────────────────────────────────────────
 
 
-def _flatten_node(node, node_id: str = None) -> dict:
+def _flatten_node(node) -> dict:
     """Flatten NodeInstance into a single-level dict for display."""
     data = node.model_dump() if hasattr(node, "model_dump") else dict(node)
     asset = data.pop("asset", {}) or {}
     logical_node = data.pop("logical_node", {}) or {}
 
     flat = {
-        "id": data.get("id") or node_id,
+        "id": data.get("id"),
         "hostname": logical_node.get("hostname"),
         "site": logical_node.get("site"),
         "role": logical_node.get("role"),
@@ -663,49 +582,6 @@ def _flatten_node(node, node_id: str = None) -> dict:
         "updated_at": data.get("updated_at"),
     }
     return flat
-
-
-def _resolve_node(sdk, identifier: str):
-    """Resolve a node by ID or hostname. Returns NodeInstance or exits."""
-    # Try as numeric ID first
-    if identifier.isdigit():
-        node = sdk.node_instances.get(identifier)
-        if node:
-            return node
-
-    # Search by hostname
-    result = sdk.node_instances.query(hostname=identifier)
-    if len(result) == 1:
-        return sdk.node_instances.get(result.items[0].id)
-    elif len(result) > 1:
-        typer.echo(f"Multiple nodes match hostname '{identifier}':")
-        from acex_cli.output import display_list
-
-        display_list(result, columns=["id", "hostname", "site", "admin_status", "provision_status"], title="")
-        typer.echo("Use the ID to specify which node.")
-        raise typer.Exit(1)
-
-    typer.echo(f"Node '{identifier}' not found.")
-    raise typer.Exit(1)
-
-
-def _resolve_node_id(sdk, identifier: str) -> str:
-    """Resolve to a node ID string. For use in config commands."""
-    if identifier.isdigit():
-        return identifier
-    # query returns NodeListItem which always has id
-    result = sdk.node_instances.query(hostname=identifier)
-    if len(result) == 1:
-        return str(result.items[0].id)
-    elif len(result) > 1:
-        typer.echo(f"Multiple nodes match hostname '{identifier}':")
-        from acex_cli.output import display_list
-
-        display_list(result, columns=["id", "hostname", "site", "admin_status", "provision_status"], title="")
-        typer.echo("Use the ID to specify which node.")
-        raise typer.Exit(1)
-    typer.echo(f"Node '{identifier}' not found.")
-    raise typer.Exit(1)
 
 
 def _compact(**kwargs):
