@@ -20,6 +20,15 @@ class JobState(StrEnum):
     paused = "paused"
 
 
+class JobFailure(StrEnum):
+    """Why a job failed, when the UI explains the reason."""
+
+    #: The device rejected the login: the credentials are not enough to get in.
+    authentication_failed = "authentication_failed"
+    #: The login works, but the account cannot reach the privilege level the work needs.
+    privilege_failed = "privilege_failed"
+
+
 class JobSubjectType(StrEnum):
     """The kind of object a job is about, for finding every job that concerns it."""
 
@@ -44,6 +53,8 @@ class JobBase(BaseModel):
     state: JobState = JobState.queued
     attempts: int = 0
     error: str | None = None
+    #: Set with `error` when it is one of JobFailure's.
+    error_category: JobFailure | None = None
     #: The user's username (`sub` when the token has none), or "system" for jobs the backend creates itself.
     created_by: str
     claimed_by: str | None = None
@@ -103,6 +114,8 @@ class JobUpdate(BaseModel):
     result: dict | None = None
     #: With failed: why.
     error: str | None = None
+    #: With failed: the kind of failure, when it is one of JobFailure's.
+    error_category: JobFailure | None = None
 
     @model_validator(mode="after")
     def _fits_state(self) -> "JobUpdate":
@@ -112,4 +125,6 @@ class JobUpdate(BaseModel):
             raise ValueError("state failed needs an error")
         if self.error is not None and self.state != JobState.failed:
             raise ValueError("an error is only reported with state failed")
+        if self.error_category is not None and self.state != JobState.failed:
+            raise ValueError("an error category is only reported with state failed")
         return self

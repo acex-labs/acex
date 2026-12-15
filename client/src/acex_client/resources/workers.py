@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from acex_devkit.models.job import JobResponse, JobState, JobSummary, JobUpdate
+from acex_devkit.models.job import JobFailure, JobResponse, JobState, JobSummary, JobUpdate
 from acex_devkit.models.worker import JobTypeInfo, WorkerConnection, WorkerConnectRequest
 from pydantic import BaseModel
 
@@ -38,8 +38,9 @@ class Jobs(Resource, ListMixin, ActionMixin):
             result = result.model_dump(mode="json")
         return self.report(job_id=job_id, payload=JobUpdate(state=JobState.succeeded, result=result))
 
-    def fail(self, job_id: int, error: str) -> JobResponse:
-        return self.report(job_id=job_id, payload=JobUpdate(state=JobState.failed, error=error))
+    def fail(self, job_id: int, error: str, error_category: JobFailure | None = None) -> JobResponse:
+        payload = JobUpdate(state=JobState.failed, error=error, error_category=error_category)
+        return self.report(job_id=job_id, payload=payload)
 
 
 class Workers(Resource, ActionMixin):
