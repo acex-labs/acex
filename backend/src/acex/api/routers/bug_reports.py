@@ -5,6 +5,7 @@ from acex.audit.requests import SESSION_HEADER, session_id_from
 from acex.bug_report import ado as _ado
 from acex.bug_report import file as _file
 from acex.bug_report import slack as _slack
+from acex.bug_report import webhook as _webhook
 from acex.constants import BASE_URL
 from acex.models.bug_report import BugReportCreate, BugReportResponse
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -12,7 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 logger = logging.getLogger("acex.api.bug_reports")
 
 # Slack cannot carry a screenshot; the others keep them.
-_KEEPS_SCREENSHOTS = {"ado", "file"}
+_KEEPS_SCREENSHOTS = {"ado", "file", "webhook"}
 
 
 def _listed(names: list[str]) -> str:
@@ -79,6 +80,13 @@ def create_router(automation_engine):
             logger.warning("File dispatch failed", exc_info=True)
             failed.append("the folder")
 
+        try:
+            if await _webhook.dispatch(payload, reporter_id, reporter_email, targets.webhook, session_id):
+                dispatched_to.append("webhook")
+        except Exception:
+            logger.warning("Webhook dispatch failed", exc_info=True)
+            failed.append("the webhook")
+
         # A report that nothing took is lost, so it is not answered as accepted.
         if not dispatched_to and failed:
             logger.error(f"Bug report {payload.title!r} was not saved: {', '.join(failed)} failed")
@@ -94,6 +102,7 @@ def create_router(automation_engine):
             )
 
         return BugReportResponse(
+            type=payload.type,
             title=payload.title,
             severity=payload.severity,
             reporter_id=reporter_id,

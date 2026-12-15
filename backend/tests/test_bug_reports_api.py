@@ -5,6 +5,7 @@ import json
 import logging
 from types import SimpleNamespace
 
+import httpx
 import pytest
 from acex.api import auth
 from acex.api.routers import bug_reports
@@ -23,7 +24,16 @@ URL = "/api/v1/bug-reports"
 
 @pytest.fixture(autouse=True)
 def no_targets_from_the_environment(monkeypatch):
-    for name in ("FILE_DIR", "SLACK_WEBHOOK_URL", "ADO_SERVICE_PAT", "ADO_ORG", "ADO_PROJECT", "ADO_FEATURE_ID"):
+    for name in (
+        "FILE_DIR",
+        "SLACK_WEBHOOK_URL",
+        "WEBHOOK_URL",
+        "WEBHOOK_TOKEN",
+        "ADO_SERVICE_PAT",
+        "ADO_ORG",
+        "ADO_PROJECT",
+        "ADO_FEATURE_ID",
+    ):
         monkeypatch.delenv(f"ACEX_BUG_REPORT_{name}", raising=False)
 
 
@@ -203,3 +213,82 @@ def should_not_say_anything_about_screenshots_when_the_report_has_none(tmp_path)
     answer = client_with(file=folder(tmp_path)).post(URL, json=REPORT)
 
     assert answer.json()["screenshots_kept"] is None
+
+
+def a_webhook(monkeypatch, status: int = 202):
+    from acex.settings import WebhookBugReportSettings
+
+    seen = []
+
+    def answer(request):
+        seen.append(request)
+        return httpx.Response(status)
+
+    client = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: client(transport=httpx.MockTransport(answer), **kw))
+    return WebhookBugReportSettings(url="https://receiver.example/hooks/abc123", token="s3cret"), seen
+
+
+def should_hand_a_report_to_the_webhook_and_to_slack_too(monkeypatch):
+    webhook_settings, seen = a_webhook(monkeypatch)
+
+    answer = client_with(slack=a_slack_that_takes_it(monkeypatch), webhook=webhook_settings).post(
+        URL, json=REPORT | {"type": "feature_request", "screenshots": [SCREENSHOT]}
+    )
+
+    assert answer.status_code == 202
+    assert answer.json()["dispatched_to"] == ["slack", "webhook"]
+    assert answer.json()["type"] == "feature_request"
+    assert answer.json()["screenshots_kept"] is True
+    [request] = seen
+    sent = json.loads(request.content)
+    assert (sent["type"], sent["reporter_email"], sent["screenshots"]) == (
+        "feature_request",
+        "anna@example.com",
+        [SCREENSHOT],
+    )
+
+
+def should_leave_the_reporter_out_of_what_the_webhook_gets_when_asked_to(monkeypatch):
+    webhook_settings, seen = a_webhook(monkeypatch)
+
+    answer = client_with(webhook=webhook_settings, include_reporter=False).post(URL, json=REPORT)
+
+    assert answer.status_code == 202
+    sent = json.loads(seen[0].content)
+    assert "reporter_id" not in sent and "reporter_email" not in sent
+    assert "user-1" not in seen[0].content.decode() and "anna@example.com" not in seen[0].content.decode()
+
+
+def should_accept_a_report_that_slack_took_although_the_webhook_refused_it(monkeypatch, caplog):
+    webhook_settings, _ = a_webhook(monkeypatch, status=403)
+
+    with caplog.at_level(logging.WARNING):
+        answer = client_with(slack=a_slack_that_takes_it(monkeypatch), webhook=webhook_settings).post(URL, json=REPORT)
+
+    assert answer.status_code == 202
+    assert answer.json()["dispatched_to"] == ["slack"]
+    assert "the webhook answered 403" in caplog.text
+    for secret in ("receiver.example", "abc123", "s3cret"):
+        assert secret not in caplog.text
+
+
+def should_refuse_a_report_when_the_only_target_is_a_webhook_that_refuses_it(monkeypatch):
+    webhook_settings, _ = a_webhook(monkeypatch, status=500)
+
+    answer = client_with(webhook=webhook_settings).post(URL, json=REPORT)
+
+    assert answer.status_code == 502
+    assert answer.json()["detail"] == "The bug report was not saved: sending it to the webhook failed."
+    assert "receiver.example" not in answer.text
+
+
+def should_take_a_report_as_a_bug_when_it_does_not_say_what_it_is(tmp_path):
+    client_with(file=folder(tmp_path)).post(URL, json=REPORT)
+
+    [written] = tmp_path.glob("*.json")
+    assert json.loads(written.read_text())["type"] == "bug"
+
+
+def should_refuse_a_report_of_a_kind_that_is_not_known():
+    assert client_with().post(URL, json=REPORT | {"type": "praise"}).status_code == 422

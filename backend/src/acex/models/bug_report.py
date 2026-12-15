@@ -4,6 +4,7 @@ from pydantic import BaseModel, Field
 
 
 class BugReportCreate(BaseModel):
+    type: Literal["bug", "feature_request"] = "bug"
     title: str = Field(min_length=5, max_length=200)
     description: str = Field(min_length=10, max_length=5000)
     severity: Literal["low", "medium", "high", "critical"]
@@ -13,6 +14,7 @@ class BugReportCreate(BaseModel):
 
 
 class BugReportResponse(BaseModel):
+    type: str = "bug"
     title: str
     severity: str
     reporter_id: str | None = None

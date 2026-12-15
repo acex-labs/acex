@@ -112,11 +112,11 @@ ACEX_AI_OPS_CHAINS__ANALYSIS="groq/deepseek-r1"
 
 See [AI Ops](../examples/ai_ops.md) for full configuration details.
 
-## Bug reporting (ADO / Slack / folder)
+## Bug reporting (ADO / Slack / folder / webhook)
 
-**Direction:** One-way outbound (ACE-X posts to ADO or Slack, or writes a file)
+**Direction:** One-way outbound (ACE-X posts to ADO, Slack or a webhook, or writes a file)
 
-When a user submits a bug report via the web UI, ACE-X can create an Azure DevOps work item, post a Slack message and write the report to a folder. Each target is off until it is configured, and a report goes to every target that is.
+When a user submits a bug report or a feature request via the web UI, ACE-X can create an Azure DevOps work item, post a Slack message, send the report to a webhook and write it to a folder. Each target is off until it is configured, and a report goes to every target that is.
 
 ```bash
 # Azure DevOps (all four are needed)
@@ -132,7 +132,31 @@ ACEX_BUG_REPORT_SLACK_WEBHOOK_URL=https://hooks.slack.com/...
 
 # A folder: each report as a JSON file, its screenshots next to it
 ACEX_BUG_REPORT_FILE_DIR=/var/lib/acex/bug-reports
+
+# A webhook: each report as JSON in a POST. The address may carry a credential, so it is kept secret
+ACEX_BUG_REPORT_WEBHOOK_URL=https://receiver.example/hooks/acex
+# Optional: sent as `Authorization: Bearer <token>`
+ACEX_BUG_REPORT_WEBHOOK_TOKEN=...
 ```
+
+The webhook is for any system that can take a POST: a planning tool, a ticket system, a small function of your own. ACE-X sends it the report and nothing more; what card or ticket it becomes is the receiver's to decide. The body is JSON:
+
+```json
+{
+  "reporter_id": "…",
+  "reporter_email": "…",
+  "session_id": "…",
+  "type": "bug",
+  "title": "…",
+  "description": "…",
+  "severity": "medium",
+  "steps": null,
+  "page_url": "https://…",
+  "screenshots": ["data:image/png;base64,…"]
+}
+```
+
+`type` is `bug` or `feature_request`; `severity` is `low`, `medium`, `high` or `critical` for both. `reporter_id` and `reporter_email` are left out when `ACEX_BUG_REPORT_INCLUDE_REPORTER` is `false`. `session_id` is `null` when the web interface did not send one. The screenshots are the images the form sent, up to three, as data URLs. Any 2xx answer means the report was taken; anything else, a redirect included, is a refusal, which the backend log records with the status and without the address or the token. Slack cannot show screenshots: the answer to the web interface says in `screenshots_kept` whether a target that keeps them took the report.
 
 A report is accepted (202) when at least one target took it, and the answer names them in `dispatched_to`. A report that no target took is not saved anywhere, so it is refused and the web UI says that it was not sent: 502 when every configured target failed, 503 when none is configured. Why a target failed is in the backend log.
 
