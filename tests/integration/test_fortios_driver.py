@@ -365,6 +365,7 @@ class FakeFortiOS:
         outputs,
         page=3,
         name="FGT-1",
+        sign="#",
         pager=True,
         cut_after=None,
         keys_taken=True,
@@ -374,6 +375,7 @@ class FakeFortiOS:
         self.outputs = outputs
         self.page = page
         self.name = name
+        self.sign = sign
         self.pager = pager
         self.cut_after = cut_after
         self.keys_taken = keys_taken
@@ -446,7 +448,7 @@ class FakeSession:
 
     async def _serve(self):
         d = self.device
-        prompt = f"{d.name} # "
+        prompt = f"{d.name} {d.sign} "
         self._say(prompt)
         while True:
             command = await self._line()
@@ -596,6 +598,28 @@ def test_a_request_without_commands_opens_no_session():
 
     assert asyncio.run(transport_on(unit).execute([])) == []
     assert unit.sessions == []
+
+
+@pytest.mark.parametrize(
+    "prompt", ["FGT-1 # ", "FGT-1 (global) # ", "FGT-1 $ ", "FGT-1 (root) $ ", "FGT-1 $ " + " " * 32]
+)
+def test_a_line_that_ends_in_hash_or_dollar_is_a_prompt(prompt):
+    assert fortios.PROMPT_LINE.match(prompt)
+
+
+@pytest.mark.parametrize("line", ["set comments $", "price in $ ", "FGT-1 $ x", "FGT-1 #x"])
+def test_a_line_that_is_not_a_prompt_is_not_taken_for_one(line):
+    assert not fortios.PROMPT_LINE.match(line)
+
+
+def test_an_administrator_whose_prompt_ends_in_dollar_reads_and_runs_commands():
+    unit = FakeFortiOS(
+        {"show full-configuration": SHOW_FULL_CONFIGURATION, "get system status": "status\n"}, page=4, sign="$"
+    )
+    transport = transport_on(unit)
+
+    assert asyncio.run(transport.get_config()) == SHOW_FULL_CONFIGURATION
+    assert asyncio.run(transport.execute(["get system status"])) == ["status\n"]
 
 
 def test_a_line_in_the_output_that_looks_like_a_prompt_is_not_taken_for_the_end():
