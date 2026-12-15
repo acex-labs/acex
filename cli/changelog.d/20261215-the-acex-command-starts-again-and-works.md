@@ -11,3 +11,6 @@ primary one too. `acex node config diff` compares the desired and the observed c
 
 `acex asset list` and `acex logical-node list` show the columns that identify the object, not every field, and
 `acex ned show` works again.
+
+When a command cannot be carried out, `acex` now says why in one line and exits with code 1, instead of showing a
+traceback: no context chosen, the server not reachable, not signed in, not allowed, not found, or a server error.
