@@ -9,3 +9,6 @@ long description is carried over several sections.
 Slack cannot show screenshots. Its message now says so, instead of pointing to a file report that may not exist, and
 the answer to the form carries `screenshots_kept`, which tells whether a target that keeps screenshots took the
 report.
+
+When Slack refuses a report, the log now says what Slack answered. It no longer prints the webhook address, which is
+the credential.

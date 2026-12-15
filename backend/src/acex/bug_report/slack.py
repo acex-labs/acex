@@ -93,6 +93,11 @@ async def dispatch(
 
     async with httpx.AsyncClient(timeout=10) as client:
         resp = await client.post(settings.webhook_url.get_secret_value(), json={"blocks": blocks})
-        resp.raise_for_status()
+
+    # Not raise_for_status: its message carries the address, which is the credential.
+    if not resp.is_success:
+        reason = resp.text[:200]
+        logger.warning(f"Slack refused the report ({resp.status_code}): {reason}")
+        raise RuntimeError(f"Slack answered {resp.status_code}: {reason}")
 
     return True

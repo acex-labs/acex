@@ -1,7 +1,9 @@
 import asyncio
 import json
+import logging
 
 import httpx
+import pytest
 from acex.bug_report import slack
 from acex.models.bug_report import BugReportCreate
 from acex.settings import SlackBugReportSettings
@@ -107,3 +109,17 @@ def should_post_the_longest_report_in_one_request(monkeypatch):
     assert sent is True
     [posted] = seen
     assert len(posted["blocks"]) <= 50
+
+
+def should_not_put_the_webhook_address_in_the_error_when_slack_refuses(monkeypatch, caplog):
+    client = httpx.AsyncClient
+    refuse = httpx.MockTransport(lambda request: httpx.Response(400, text="invalid_blocks"))
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: client(transport=refuse, **kw))
+    settings = SlackBugReportSettings(webhook_url="https://hooks.example/T000/B000/secret")
+
+    with caplog.at_level(logging.WARNING, logger="acex.bug_report.slack"), pytest.raises(RuntimeError) as refused:
+        asyncio.run(slack.dispatch(report(), None, None, settings))
+
+    assert str(refused.value) == "Slack answered 400: invalid_blocks"
+    assert "400" in caplog.text and "invalid_blocks" in caplog.text
+    assert "hooks.example" not in caplog.text and "secret" not in caplog.text
