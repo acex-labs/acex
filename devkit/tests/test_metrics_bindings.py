@@ -149,6 +149,22 @@ def test_every_interface_metric_is_one_row_per_interface_named_by_its_full_name(
     assert BINDINGS.binding("interface.in_octets", MetricSource.snmp, platform).oid == IN_OCTETS  # 64-bit
 
 
+def test_a_fortigate_names_its_interfaces_by_ifname_because_its_ifdescr_is_empty():
+    """A FortiGate 40F on 7.2.6 answers an empty ifDescr on every interface, and ifName gives the name its
+    configuration and driver use (wan, lan1, ssl.root). Otherwise all its interface series would share one tag."""
+    fortigate = NodePlatform(vendor=Vendor.fortinet, os=OS.fortinet_fortios)
+    interface = [d.name for d in BINDINGS.metrics if d.interface and d.bound]
+    rules = [BINDINGS.binding(name, MetricSource.snmp, fortigate) for name in interface]
+
+    assert all(rules), "every interface metric is bound for a FortiGate too"
+    assert {(r.table, tuple(r.joined), r.labels["interface"]) for r in rules} == {
+        (IF_TABLE, (IF_X_TABLE, DOT3_STATS_TABLE), IF_NAME)
+    }
+    assert BINDINGS.binding("interface.in_octets", MetricSource.snmp, fortigate).oid == IN_OCTETS
+    cisco = NodePlatform(vendor=Vendor.cisco, os=OS.cisco_iosxe)
+    assert BINDINGS.binding("interface.in_octets", MetricSource.snmp, cisco).labels["interface"] == IF_DESCR
+
+
 def test_cisco_cpu_memory_fans_and_power_supplies_are_read_from_its_own_mibs():
     cisco = NodePlatform(vendor=Vendor.cisco, os=OS.cisco_iosxe)
     cpu = BINDINGS.binding("system.cpu_utilization", MetricSource.snmp, cisco)
