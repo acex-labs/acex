@@ -7,6 +7,7 @@ from unittest.mock import MagicMock
 
 import pytest
 from acex_cli.commands import node
+from acex_cli.diff_formatters import print_diff_tree
 from acex_cli.errors import CliError
 from acex_client.resources.operations.runs import Patch, Runs
 from acex_devkit.configdiffer.configdiffer import ConfigDiffer
@@ -196,3 +197,14 @@ def test_a_driver_that_is_not_installed_is_named(sdk, monkeypatch):
 
     assert isinstance(result.exception, CliError)
     assert "cisco-iosxe-cli is not installed" in str(result.exception)
+
+
+def test_the_diff_tree_names_the_type_of_a_component(capsys):
+    observed = ComposedConfiguration.model_validate({"system": {"config": {"hostname": {"value": "old"}}}})
+    desired = ComposedConfiguration.model_validate({"system": {"config": {"hostname": {"value": "new"}}}})
+
+    print_diff_tree(ConfigDiffer().diff(desired_config=desired, observed_config=observed))
+
+    printed = capsys.readouterr().out
+    assert "SystemConfig: config" in printed
+    assert "<class" not in printed

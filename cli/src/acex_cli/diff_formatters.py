@@ -137,7 +137,7 @@ def print_diff_tree(diff, max_depth: int = None, show_values: bool = True):
                     # Component label
                     comp_label = Text()
                     comp_label.append(prefix, style=f"bold {style}")
-                    comp_label.append(f"{change.component_type}: ", style=f"dim {style}")
+                    comp_label.append(f"{change.component_type_name}: ", style=f"dim {style}")
                     comp_label.append(change.component_name, style=style)
 
                     comp_node = parent_node.add(comp_label)
