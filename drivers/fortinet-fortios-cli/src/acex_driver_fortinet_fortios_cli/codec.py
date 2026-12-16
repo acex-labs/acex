@@ -1,12 +1,13 @@
 from acex_devkit.configdiffer import Diff
 from acex_devkit.drivers import Codec
 from acex_devkit.drivers.mapper import Context, Mapper
-from acex_devkit.models.codec_result import ParseResult, RenderMetadata, RenderResult, UnmatchedLine
+from acex_devkit.models.codec_result import ParseResult, RenderResult, UnmatchedLine
 from acex_devkit.models.composed_configuration import ComposedConfiguration
 from acex_devkit.models.node_response import NodeInstance
 
 from acex_driver_fortinet_fortios_cli import framing
 from acex_driver_fortinet_fortios_cli.normalizer import FortinetFortiOSNormalizer
+from acex_driver_fortinet_fortios_cli.patch import FortinetFortiOSPatch
 from acex_driver_fortinet_fortios_cli.syntax import BLOCKS
 
 
@@ -18,8 +19,7 @@ class FortinetFortiOSCodec(Codec[str]):
     nothing of. `render` reframes what the mapper wrote and `parse` what it is about to read (see `framing`),
     moving the spans of both so they still point at the right lines.
 
-    A patch is not rendered yet. The mapper removes a component by negating its line with `no`, where FortiOS
-    uses `delete` and `unset`, so every change is reported as unrendered."""
+    A patch is the mapper's with FortiOS removals (see `patch`), framed like a render."""
 
     mapper = Mapper(BLOCKS, indent=" ")
     normalizer = FortinetFortiOSNormalizer()
@@ -42,10 +42,8 @@ class FortinetFortiOSCodec(Codec[str]):
         return parsed.model_copy(update={"metadata": metadata})
 
     def render_patch(self, diff: Diff, node: NodeInstance) -> RenderResult[str]:
-        return RenderResult(
-            payload="",
-            metadata=RenderMetadata(unrendered=[change.path for change in diff.get_all_changes()]),
-        )
+        patch = FortinetFortiOSPatch(self.mapper, diff, Context(node)).render()
+        return RenderResult(payload=framing.insert(patch.payload).text, metadata=patch.metadata)
 
     def normalize(self, raw: str) -> str:
         return self.normalizer.normalize(raw).config

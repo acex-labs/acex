@@ -179,15 +179,55 @@ def test_lines_the_syntax_has_no_field_for_are_unmatched_with_the_indent_the_dev
     assert not any(line.strip() in framing.CLOSERS for line, _ in unmatched)
 
 
-def test_a_patch_leaves_every_change_unrendered_until_fortios_removals_are_written():
-    desired = ComposedConfiguration(system=System(config=SystemConfig(hostname="FGT-2")))
-    observed = FortinetFortiOSCodec().parse(SHOW_FULL_CONFIGURATION, None).configuration
-    diff = ConfigDiffer().diff(desired_config=desired, observed_config=observed)
+def _patch(desired: ComposedConfiguration, observed: str = SHOW_FULL_CONFIGURATION, prune: bool = False):
+    """The patch from a configuration read from a device to `desired`, as a patch job makes it."""
+    codec = FortinetFortiOSCodec()
+    read = codec.parse(observed, None).configuration if observed else ComposedConfiguration()
+    diff = ConfigDiffer().diff(desired_config=desired, observed_config=read)
+    return codec.render_patch(diff.scoped([], prune), None)
 
-    result = FortinetFortiOSCodec().render_patch(diff, None)
+
+def _system(**settings) -> ComposedConfiguration:
+    return ComposedConfiguration(system=System(config=SystemConfig(**settings)))
+
+
+def test_a_changed_hostname_is_patched_as_fortios_writes_it():
+    result = _patch(_system(hostname="FGT-2"))
+
+    assert result.payload == 'config system global\n    set hostname "FGT-2"\nend'
+    assert result.metadata.unrendered == []
+    assert FortinetFortiOSCodec().parse(result.payload, None).configuration.system.config.hostname.value == "FGT-2"
+
+
+def test_a_device_that_already_matches_gets_an_empty_patch():
+    result = _patch(_system(hostname="FGT-1"))
+
+    assert (result.payload, result.metadata.unrendered) == ("", [])
+
+
+def test_a_hostname_that_is_not_declared_is_unset_with_prune_and_left_alone_without():
+    pruned = _patch(ComposedConfiguration(), prune=True)
+
+    assert pruned.payload == "config system global\n    unset hostname\nend"
+    assert pruned.metadata.unrendered == []
+    assert _patch(ComposedConfiguration()).payload == ""
+
+
+@pytest.mark.parametrize("observed", [SHOW_FULL_CONFIGURATION, ""], ids=["changed", "added"])
+def test_a_setting_fortios_has_no_line_for_is_unrendered_and_nothing_is_sent_for_it(observed):
+    hostname = {"hostname": "FGT-1"} if observed else {}
+
+    result = _patch(_system(contact="noc", **hostname), observed)
 
     assert result.payload == ""
     assert result.metadata.unrendered == [["system", "config"]]
+
+
+def test_the_hostname_is_patched_beside_a_setting_fortios_has_no_line_for():
+    result = _patch(_system(hostname="FGT-2", contact="noc"))
+
+    assert result.payload == 'config system global\n    set hostname "FGT-2"\nend'
+    assert result.metadata.unrendered == []
 
 
 def test_the_header_the_device_writes_ahead_of_the_configuration_is_dropped():
