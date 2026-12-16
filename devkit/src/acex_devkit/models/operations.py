@@ -115,6 +115,9 @@ class PatchRenderResult(BaseModel):
     changes: list[PatchChange] = []
     #: What differs that the node's NED can't write, so the patch leaves it out.
     unrendered: list[PatchChange] = []
+    #: What the patch changes that a rollback could not undo, because it involves a secret. An apply asked to roll
+    #: back a failure does not send such a patch.
+    irreversible: list[PatchChange] = []
 
     @computed_field
     @property
@@ -127,6 +130,8 @@ class PatchApplyRequest(NodeSelection):
     it still renders the one the plan holds."""
 
     plan_id: int
+    #: When a push fails partway, put the node back as it was before it.
+    rollback_on_failure: bool = False
 
 
 class PatchApplyData(PatchScope):
@@ -135,6 +140,7 @@ class PatchApplyData(PatchScope):
     node_id: int
     plan_id: int
     patch_hash: str
+    rollback_on_failure: bool = False
 
 
 class PatchOutcome(StrEnum):
@@ -144,6 +150,13 @@ class PatchOutcome(StrEnum):
     residual = "residual"
     #: Not sent: the node renders another patch than the plan's, so it changed since.
     changed = "changed"
+    #: Not sent: a rollback was asked for, but the push changes something it could not undo, such as a secret.
+    irreversible = "irreversible"
+    #: The push failed partway and the node reads exactly as it did before it again.
+    rolled_back = "rolled_back"
+    #: The push failed partway and the node may still differ from before it: something could not be put back or
+    #: checked, such as a secret, or the rollback itself failed.
+    rollback_incomplete = "rollback_incomplete"
 
 
 class PatchApplyResult(BaseModel):
@@ -155,9 +168,11 @@ class PatchApplyResult(BaseModel):
     #: What the device answered, masked.
     output: str = ""
     #: What differs in the scope now that the NED can write: after the patch, or instead of the plan when it no
-    #: longer holds.
+    #: longer holds. After a rollback: what still differs from before the push. When not sent because it is
+    #: irreversible: the changes a rollback could not undo.
     changes: list[PatchChange] = []
-    #: What differs that the node's NED can't write, left out of the patch and of the verification.
+    #: What differs that the node's NED can't write, left out of the patch and of the verification. After a
+    #: rollback: what could not be written back.
     unrendered: list[PatchChange] = []
 
 

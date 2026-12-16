@@ -134,7 +134,13 @@ class PatchApply(Patching):
     def items_from(self, request: PatchApplyRequest, plan: JobResponse, hashes: dict[int, str]) -> list[BaseModel]:
         scope = PatchScope.model_validate(plan.data or {})
         return [
-            PatchApplyData(node_id=node_id, plan_id=plan.id, patch_hash=hashes[node_id], **scope.model_dump())
+            PatchApplyData(
+                node_id=node_id,
+                plan_id=plan.id,
+                patch_hash=hashes[node_id],
+                rollback_on_failure=request.rollback_on_failure,
+                **scope.model_dump(),
+            )
             for node_id in request.node_ids
         ]
 

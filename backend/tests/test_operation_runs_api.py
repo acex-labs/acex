@@ -269,10 +269,39 @@ def test_patch_apply_sends_the_plans_scope_and_hash(api):
 
     run = api.client.post(f"{OPS}/patch/apply", json={"plan_id": plan_id, "node_ids": [1]}).json()
 
-    assert (run["type"], run["request"]) == ("acex.operations.patch.apply", {"plan_id": plan_id})
+    assert (run["type"], run["request"]) == (
+        "acex.operations.patch.apply",
+        {"plan_id": plan_id, "rollback_on_failure": False},
+    )
     assert [job.data for job in api.jobs.children(run["id"])] == [
-        {"node_id": 1, "plan_id": plan_id, "patch_hash": "h1", **SCOPE}
+        {"node_id": 1, "plan_id": plan_id, "patch_hash": "h1", "rollback_on_failure": False, **SCOPE}
     ]
+
+
+def test_patch_apply_can_ask_for_a_failed_push_to_be_rolled_back(api):
+    plan_id = plan(api)
+
+    run = api.client.post(
+        f"{OPS}/patch/apply", json={"plan_id": plan_id, "node_ids": [1], "rollback_on_failure": True}
+    ).json()
+
+    assert run["request"]["rollback_on_failure"] is True
+    assert [job.data["rollback_on_failure"] for job in api.jobs.children(run["id"])] == [True]
+
+
+def test_a_failed_push_reports_how_its_rollback_ended(api):
+    plan_id = plan(api)
+    run = api.client.post(
+        f"{OPS}/patch/apply", json={"plan_id": plan_id, "node_ids": [1], "rollback_on_failure": True}
+    ).json()
+    job = api.jobs.children(run["id"])[0]
+    api.jobs.update(job.id, JobUpdate(state=JobState.running), worker="w")
+    rolled_back = {"outcome": "rolled_back", "patch": "no ntp server 10.0.0.2\n"}
+
+    api.jobs.update(job.id, JobUpdate(state=JobState.failed, error="refused", result=rolled_back), worker="w")
+
+    response = api.client.get(f"{OPS}/runs/{run['id']}").json()["responses"][0]
+    assert (response["state"], response["error"], response["result"]["outcome"]) == ("failed", "refused", "rolled_back")
 
 
 def test_patch_apply_refuses_nodes_the_plan_has_no_patch_for(api):

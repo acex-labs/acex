@@ -82,8 +82,9 @@ class Patch(Resource, ActionMixin):
     def render(self, node_ids: list[int], paths: list[str] = (), prune: bool = False) -> Run:
         return self.run_render(payload=PatchRenderRequest(node_ids=node_ids, paths=list(paths), prune=prune))
 
-    def apply(self, plan_id: int, node_ids: list[int]) -> Run:
-        return self.run_apply(payload=PatchApplyRequest(plan_id=plan_id, node_ids=node_ids))
+    def apply(self, plan_id: int, node_ids: list[int], rollback_on_failure: bool = False) -> Run:
+        request = PatchApplyRequest(plan_id=plan_id, node_ids=node_ids, rollback_on_failure=rollback_on_failure)
+        return self.run_apply(payload=request)
 
 
 class Runs(Resource, ListMixin, ActionMixin):
