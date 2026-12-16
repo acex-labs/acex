@@ -312,6 +312,18 @@ def test_a_fortigate_reads_its_cpus_by_index_and_has_no_hardware_bound():
     assert BINDINGS.binding("interface.in_octets", MetricSource.snmp, fortigate) is not None
 
 
+def test_a_fortigate_gives_its_memory_as_a_share_and_a_cisco_in_bytes():
+    fortigate = NodePlatform(vendor=Vendor.fortinet, os=OS.fortinet_fortios)
+    share = BINDINGS.binding("system.memory_utilization", MetricSource.snmp, fortigate)
+
+    assert share.oid == "1.3.6.1.4.1.12356.101.4.1.4.0" and share.table is None and share.labels == {}
+    assert BINDINGS.binding("system.memory_used", MetricSource.snmp, fortigate) is None
+    assert BINDINGS.binding("system.memory_free", MetricSource.snmp, fortigate) is None
+    cisco = NodePlatform(vendor=Vendor.cisco, os=OS.cisco_iosxe)
+    assert BINDINGS.binding("system.memory_utilization", MetricSource.snmp, cisco) is None
+    assert BINDINGS.binding("system.memory_used", MetricSource.snmp, cisco) is not None
+
+
 def test_the_coverage_by_os_tells_the_oses_of_a_vendor_apart():
     rules = [SnmpBinding(match=PlatformMatch(os=OS.cisco_nxos, version=">=10.2.1"), oid="1.1.0")]
     coverage = BindingCatalog({"system.uptime": MetricBindings(snmp=rules)}).coverage(OS)["system.uptime"]

@@ -60,4 +60,10 @@ system.memory_free:
       labels:
         pool: 1.3.6.1.4.1.9.9.109.1.1.1.1.2  # cpmCPUTotalPhysicalIndex
 
-# FortiOS gives its memory only as a share (fgSysMemUsage, percent) and a capacity, neither of which is a metric here.
+# FortiOS gives its memory as a share, rounded to a whole percent (fgSysMemUsage), and a capacity (fgSysMemCapacity,
+# kilobytes), with no used or free in bytes: a figure in bytes made from them would be more exact than the share it
+# comes from. So a FortiGate has memory_utilization and no memory_used or memory_free.
+system.memory_utilization:
+  snmp:
+    - match: {vendor: fortinet}
+      oid: 1.3.6.1.4.1.12356.101.4.1.4.0  # FORTINET-FORTIGATE-MIB::fgSysMemUsage, percent

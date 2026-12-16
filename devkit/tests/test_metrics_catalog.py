@@ -47,6 +47,8 @@ def test_an_interface_metric_has_the_interface_by_name_and_by_identity():
 def test_cpu_and_memory_are_listed_per_cpu_and_pool():
     assert CATALOG.get("system.cpu_utilization").labels == ["cpu"]
     assert CATALOG.get("system.memory_used").labels == ["pool"]
+    assert CATALOG.get("system.memory_utilization").unit == "percent"
+    assert CATALOG.get("system.memory_utilization").labels == []
 
 
 def test_errors_are_counted_in_errors_and_traffic_in_bytes_or_packets():

@@ -89,6 +89,12 @@ DEFINITIONS = [
         name="system.memory_free", unit="bytes", kind=GAUGE, labels=["pool"], description="Memory free, per pool."
     ),
     MetricDefinition(
+        name="system.memory_utilization",
+        unit="percent",
+        kind=GAUGE,
+        description="Share of the node's memory in use, for a node that gives its memory as a share, not in bytes.",
+    ),
+    MetricDefinition(
         name="hardware.fan_status",
         kind=STATE,
         labels=["component"],

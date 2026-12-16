@@ -13,6 +13,7 @@ from acex.observability.renderers.grafana.dashboards import CATALOG, DASHBOARDS,
 from acex.observability.renderers.grafana.renderer import GrafanaRenderer
 from acex.settings.influxdb import InfluxDBSettings
 from acex_devkit.metrics import BindingCatalog, MetricSource, NodePlatform
+from acex_devkit.models.platform import OS, Vendor
 
 BINDINGS = BindingCatalog()
 PING = {
@@ -180,6 +181,16 @@ def should_select_by_the_places_the_nodes_have():
 def should_choose_one_region_on_a_regions_dashboard():
     variables = render("acex-region", *fleet())["templating"]["list"]
     assert variables[0]["name"] == "region" and variables[0]["multi"] is False
+
+
+def should_show_the_memory_of_a_node_as_a_share_when_the_node_gives_no_bytes():
+    fortigate = NodePlatform(vendor=Vendor.fortinet, os=OS.fortinet_fortios)
+    share = {"system.memory_utilization": BINDINGS.binding("system.memory_utilization", MetricSource.snmp, fortigate)}
+    panels = by_title(render("acex-node", SnmpTelemetry(target(), "system", share)))
+
+    assert "Memory utilization" in panels and "Memory used" not in panels
+    assert panels["Memory utilization"]["fieldConfig"]["defaults"]["unit"] == "percent"
+    assert {"Memory used", "Memory utilization"} <= titles(render("acex-node", *fleet()))
 
 
 def should_show_counters_as_rates_and_states_by_their_names():
