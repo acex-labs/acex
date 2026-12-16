@@ -24,7 +24,7 @@ class WS_C3750G_24TS_1U(CiscoIOSDevice):
 
 
 class WS_C3750G_48TS(CiscoIOSDevice):
-    models: list[str] = ["WS-C3750G-48TS"]
+    models: list[str] = ["WS-C3750G-48TS", "WS-C3750G-48TS-S"]
     ports: list[PortGroup] = [PortGroup(count=52, speeds=[Speed.gigabit])]
 
 
