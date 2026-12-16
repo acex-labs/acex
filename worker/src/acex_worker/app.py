@@ -92,7 +92,7 @@ def execute(client: Acex, job_type: str, handler: type[Handler], job_id: int) ->
     response = handler().handle_hook(client, job)
     if not response.success:
         log.error(f"Job {job_id} ({job_type}) failed: {response.error}")
-        client.workers.jobs.fail(job_id, response.error)
+        client.workers.jobs.fail(job_id, response.error, response.error_category)
         return
     try:
         client.workers.jobs.succeed(job_id, response.result)

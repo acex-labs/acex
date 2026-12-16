@@ -7,7 +7,7 @@ import pytest
 from acex.api import auth
 from acex.api.routers import operation_runs
 from acex.jobs import JobManager, JobTypeRegistry, registry
-from acex_devkit.models.job import JobState, JobUpdate
+from acex_devkit.models.job import JobFailure, JobState, JobUpdate
 from acex_devkit.models.ned import Capabilities
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
@@ -74,7 +74,9 @@ class _Api:
         app.dependency_overrides[auth.get_current_user] = lambda: {"sub": "alice"}
         self.client = TestClient(app)
 
-    def finish(self, run_id: int, results: dict[int, dict | str]) -> None:
+    def finish(
+        self, run_id: int, results: dict[int, dict | str], categories: dict[int, JobFailure] | None = None
+    ) -> None:
         """Report each node's job: a dict succeeds with it as result, a string fails with it as error."""
         for job in self.jobs.children(run_id):
             self.jobs.update(job.id, JobUpdate(state=JobState.running), worker="w")
@@ -82,7 +84,9 @@ class _Api:
             report = (
                 JobUpdate(state=JobState.succeeded, result=outcome)
                 if isinstance(outcome, dict)
-                else JobUpdate(state=JobState.failed, error=outcome)
+                else JobUpdate(
+                    state=JobState.failed, error=outcome, error_category=(categories or {}).get(job.subject_id)
+                )
             )
             self.jobs.update(job.id, report, worker="w")
 
@@ -175,6 +179,19 @@ def test_report_holds_each_nodes_response_by_hostname(api):
     assert [(r["hostname"], r["state"]) for r in report["responses"]] == [("sw-a", "failed"), ("sw-b", "succeeded")]
     assert report["responses"][0]["error"] == "ping 10.0.0.1: % Unrecognized host"
     assert report["responses"][1]["result"]["success"] is True
+
+
+def test_report_says_when_a_node_failed_for_its_credentials(api):
+    run = api.client.post(f"{OPS}/execute", json={"node_ids": [1, 2], "commands": ["show clock"]}).json()
+    api.finish(
+        run["id"],
+        {1: "Connection timed out", 2: "PrivilegeFailed: no configuration mode"},
+        categories={2: JobFailure.privilege_failed},
+    )
+
+    responses = api.client.get(f"{OPS}/runs/{run['id']}").json()["responses"]
+
+    assert [(r["hostname"], r["error_category"]) for r in responses] == [("sw-a", "privilege_failed"), ("sw-b", None)]
 
 
 def test_report_downloads_as_csv_and_json(api):

@@ -3,7 +3,8 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 
 from acex_client import Acex
-from acex_devkit.models.job import JobResponse
+from acex_devkit.exceptions import AuthenticationFailed, PrivilegeFailed
+from acex_devkit.models.job import JobFailure, JobResponse
 from pydantic import BaseModel
 
 log = logging.getLogger("acex_worker")
@@ -17,6 +18,18 @@ class HandlerResponse:
     success: bool
     result: dict | None = None
     error: str | None = None
+    error_category: JobFailure | None = None
+
+
+#: What a driver's error says about the node's credentials.
+FAILURE_CATEGORIES = (
+    (AuthenticationFailed, JobFailure.authentication_failed),
+    (PrivilegeFailed, JobFailure.privilege_failed),
+)
+
+
+def failure_category(error: Exception) -> JobFailure | None:
+    return next((category for kind, category in FAILURE_CATEGORIES if isinstance(error, kind)), None)
 
 
 class Handler(ABC):
@@ -39,7 +52,7 @@ class Handler(ABC):
             log.exception(f"Handler {self.__class__.__name__} for job {job.id} ({job.type}) raised '{exc}'")
             explained = isinstance(exc, self.EXPLAINED) and str(exc)
             error = str(exc) if explained else f"{type(exc).__name__}: {exc}"
-            return HandlerResponse(job_id=job.id, success=False, error=error)
+            return HandlerResponse(job_id=job.id, success=False, error=error, error_category=failure_category(exc))
 
         # The backend checks the result against the job type, and refuses one
         # that is missing for a job type that needs it.

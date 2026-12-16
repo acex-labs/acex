@@ -601,7 +601,13 @@ class JobManager:
         finished = session.execute(
             update(Job)
             .where(Job.id == job.id, Job.state == JobState.running, Job.claimed_by == worker)
-            .values(state=report.state, result=result, error=report.error, finished_at=datetime.now(UTC))
+            .values(
+                state=report.state,
+                result=result,
+                error=report.error,
+                error_category=report.error_category,
+                finished_at=datetime.now(UTC),
+            )
         )
         try:
             if finished.rowcount == 1 and report.state == JobState.succeeded and spec.on_succeeded is not None:

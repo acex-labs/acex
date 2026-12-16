@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 
 from acex_devkit.models.job import JobBase as JobSchema
-from acex_devkit.models.job import JobResponse, JobState, JobSubjectType
+from acex_devkit.models.job import JobFailure, JobResponse, JobState, JobSubjectType
 from sqlalchemy import JSON, Column, ForeignKey, Index, Integer, String
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlmodel import Field, SQLModel
@@ -21,6 +21,8 @@ class Job(JobSchema, SQLModel, table=True):
     # A plain string rather than a database enum, so a new subject type needs no migration.
     subject_type: JobSubjectType | None = Field(default=None, sa_column=Column(String, nullable=True))
     subject_id: int | None = None
+    # A plain string too, so a new kind of failure needs no migration.
+    error_category: JobFailure | None = Field(default=None, sa_column=Column(String, nullable=True))
     data: dict | None = Field(default=None, sa_column=Column(_JSON, nullable=True))
     result: dict | None = Field(default=None, sa_column=Column(_JSON, nullable=True))
     state: JobState = Field(default=JobState.queued, index=True)

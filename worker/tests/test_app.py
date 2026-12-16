@@ -8,6 +8,7 @@ import ssl
 import pytest
 import respx
 from acex_client import Acex
+from acex_devkit.exceptions import AuthenticationFailed, ConnectionTimeout, PrivilegeFailed
 from acex_devkit.models.job import JobResponse
 from acex_devkit.models.worker import WorkerConnection
 from acex_worker.app import create_app, execute
@@ -34,6 +35,13 @@ class EchoResult(BaseModel):
     echoed: str
 
 
+FAILURES = {
+    "no-login": AuthenticationFailed("Authentication to 10.0.0.1 failed"),
+    "no-config-mode": PrivilegeFailed("Login accepted, but configuration mode cannot be reached"),
+    "no-route": ConnectionTimeout("Connection to 10.0.0.1 timed out"),
+}
+
+
 class Echo(Handler):
     def handle(self, client: Acex, job: JobResponse) -> EchoResult | None:
         data = EchoData.model_validate(job.data)
@@ -41,6 +49,8 @@ class Echo(Handler):
             raise RuntimeError("it went boom")
         if data.text == "quiet":
             return None
+        if data.text in FAILURES:
+            raise FAILURES[data.text]
         return EchoResult(echoed=data.text)
 
 
@@ -219,3 +229,22 @@ def test_a_job_that_cannot_be_claimed_is_skipped(client):
     execute(client, "acex.test.echo", Echo, 7)
 
     assert len(route.calls) == 1
+
+
+@pytest.mark.parametrize(
+    ("text", "category"),
+    [("no-login", "authentication_failed"), ("no-config-mode", "privilege_failed"), ("no-route", None), ("boom", None)],
+)
+def test_a_failure_of_the_credentials_is_reported_as_one(client, text, category):
+    route = respx.patch(f"{API}/workers/jobs/7").mock(
+        side_effect=[
+            Response(200, json=job(7, "running", {"text": text})),
+            Response(200, json=job(7, "failed", {"text": text})),
+        ]
+    )
+
+    execute(client, "acex.test.echo", Echo, 7)
+
+    last = reports(route)[1]
+    assert last["state"] == "failed"
+    assert last.get("error_category") == category

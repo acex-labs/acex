@@ -109,6 +109,7 @@ class OperationRuns:
                 state=job.state,
                 result=job.result,
                 error=job.error,
+                error_category=job.error_category,
                 finished_at=job.finished_at,
             )
             for job in jobs
