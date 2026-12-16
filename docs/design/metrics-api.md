@@ -155,7 +155,8 @@ and the keys that give labels). The shipped bindings read reachability (ping), `
 metric (IF-MIB and EtherLike-MIB, any vendor); CPU, memory, fans and power supplies for Cisco (NX-OS from
 CISCO-PROCESS-MIB and CISCO-ENTITY-FRU-CONTROL-MIB, as it has neither CISCO-MEMORY-POOL-MIB nor CISCO-ENVMON-MIB);
 and CPU per processor for FortiGate. The interface columns of ifTable, ifXTable and dot3StatsTable, all indexed by
-ifIndex, are one table (`joined`), each row named by `ifDescr`, the full name the drivers read back to a port.
+ifIndex, are one table (`joined`), each row named by `ifDescr`, the full name the drivers read back to a port;
+a FortiGate leaves `ifDescr` empty, so its rows are named by `ifName` (`wan`, `lan1`).
 
 - `match` takes `vendor`, `os`, `version` and `model`; the most specific rule wins (model, OS version, OS, vendor,
   none). Values are checked against devkit's `Vendor` and `OS` and the `DeviceType` registry. `version` is a range in
