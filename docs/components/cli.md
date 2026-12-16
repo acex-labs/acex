@@ -91,9 +91,18 @@ acex node config diff plan rtr-01 --format commands
 
 # Review and apply the patch
 acex node config diff apply rtr-01
+
+# Only a part of the config, and also remove what the node holds there beyond its desired config
+acex node config diff apply rtr-01 --path system.ntp --prune
 ```
 
-`diff apply` shows the generated patch commands and asks for confirmation before opening an SSH session.
+`diff apply` has ACEX render the patch from a live read of the node, shows it and asks for confirmation. A worker then
+sends it with the node's stored login and reads the node again to verify. It therefore needs a running worker, and, where
+permissions are enforced, `operations.inspect`, `operations.apply` and `operations.runs.read`.
+
+Without `--prune`, what the node holds beyond its desired config is left in place. With it, and without `--path`, the
+removals reach the whole config, also the lines that keep you in, so read the patch before you confirm it. `diff plan`
+compares with the last collected config and lists removals too.
 
 ### `acex site`
 

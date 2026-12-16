@@ -1,11 +1,15 @@
 import json
 import os
+import time
+from typing import Annotated
 
 import typer
 from acex_client import AcexNotFoundError
 from acex_devkit.configdiffer.configdiffer import ConfigDiffer
 from acex_devkit.models import NodeListItem
 from acex_devkit.models.config_snapshot import ConfigOutput
+from acex_devkit.models.job import JobState
+from acex_devkit.models.operations import PatchApplyResult, PatchChange, PatchOutcome, PatchRenderResult
 
 from acex_cli.diff_formatters import (
     print_diff_compact,
@@ -13,6 +17,7 @@ from acex_cli.diff_formatters import (
     print_diff_summary,
     print_diff_tree,
 )
+from acex_cli.errors import CliError
 from acex_cli.output import display_list, display_object
 from acex_cli.print_utils import print_commands_box
 from acex_cli.sdk import get_sdk
@@ -137,6 +142,45 @@ def _desired_config(sdk, node):
 def _diff(sdk, node):
     observed = _latest_observed(sdk, node.id, ConfigOutput.PARSED)
     return ConfigDiffer().diff(desired_config=_desired_config(sdk, node), observed_config=observed)
+
+
+def _driver(sdk, node):
+    """The node's driver as installed on this machine, which is what renders its commands here."""
+    driver = sdk.neds.get_driver_instance(node.asset.ned_id)
+    if driver is None:
+        raise CliError(
+            f"The driver {node.asset.ned_id} is not installed on this machine, so its commands cannot be rendered here."
+        )
+    return driver
+
+
+#: How long `diff apply` waits for a worker to finish a run, in seconds.
+RUN_TIMEOUT = 300
+UNFINISHED = {JobState.scheduled, JobState.queued, JobState.running}
+
+
+def _run_result(sdk, run) -> dict:
+    """What the node answered in a run of one node, once a worker has finished it."""
+    deadline = time.monotonic() + RUN_TIMEOUT
+    while (report := sdk.operations.runs.get(run_id=run.id)).state in UNFINISHED:
+        if time.monotonic() > deadline:
+            typer.echo(
+                f"Run {run.id} has not finished after {RUN_TIMEOUT} seconds. Check that a worker is running: "
+                "the run stays in ACEX and is still carried out when one takes it."
+            )
+            raise typer.Exit(1)
+        time.sleep(1)
+    response = report.responses[0]
+    if response.state != JobState.succeeded:
+        typer.echo(f"Run {run.id} did not succeed: {response.error or response.state}")
+        raise typer.Exit(1)
+    return response.result
+
+
+def _print_changes(changes: list[PatchChange]) -> None:
+    for change in changes:
+        attributes = f" ({', '.join(change.attributes)})" if change.attributes else ""
+        typer.echo(f"  {change.op} {change.path}{attributes}")
 
 
 # ── App setup ───────────────────────────────────────────────────
@@ -270,8 +314,7 @@ def config_show_local(
 
     if render:
         node_instance = _get_node(sdk, node)
-        ned = sdk.neds.get_driver_instance(node_instance.asset.ned_id)
-        _print_rendered(ned.render(composed, node_instance.asset))
+        _print_rendered(_driver(sdk, node_instance).render(composed, node_instance).payload)
     else:
         _print_parsed_config(composed.model_dump(), path=path, format=format, title=f"Local config — {node}")
 
@@ -346,8 +389,7 @@ def config_diff_plan(
     elif format == "flat":
         print_diff_flat(diff)
     elif format == "commands":
-        ned = sdk.neds.get_driver_instance(node_instance.asset.ned_id)
-        print(ned.render_patch(diff, node_instance))
+        print(_driver(sdk, node_instance).render_patch(diff, node_instance).payload)
     else:
         typer.echo(f"Unknown format: {format}")
         typer.echo("Available formats: tree, compact, flat, summary, json, commands")
@@ -357,25 +399,50 @@ def config_diff_plan(
 def config_diff_apply(
     ctx: typer.Context,
     node: str = typer.Argument(help="Node ID or hostname"),
+    path: Annotated[
+        list[str] | None,
+        typer.Option("--path", "-p", help="Only this part of the config, e.g. system.ntp. Repeat for more"),
+    ] = None,
+    prune: bool = typer.Option(
+        False, "--prune", help="Also remove what the node holds that its desired config does not declare"
+    ),
 ):
-    """Compute diff and apply config patch to device."""
+    """Send a node the patch that brings it to its desired config.
+
+    ACEX renders the patch from a live read of the node, and a worker sends it with the node's stored login.
+    """
     sdk = get_sdk(ctx.obj.get_active_context())
-    node_instance = _get_node(sdk, node)
-    diff = _diff(sdk, node_instance)
-    ned = sdk.neds.get_driver_instance(node_instance.asset.ned_id)
+    node_id = _resolve_node_id(sdk, node)
 
-    commands = ned.render_patch(diff, node_instance)
-    print_commands_box(commands, node_instance.id)
-
-    connection = _primary_connection(node_instance)
-    if connection is None or not connection.target_ip:
-        typer.echo(f"No management connection with an address found for node '{node}'.")
-        raise typer.Exit(1)
+    plan = sdk.operations.patch.render([node_id], paths=path or [], prune=prune)
+    rendered = PatchRenderResult.model_validate(_run_result(sdk, plan))
+    if rendered.unrendered:
+        typer.echo("The node's driver cannot write these, so the patch leaves them out:")
+        _print_changes(rendered.unrendered)
+    if not rendered.patch:
+        if rendered.unrendered:
+            typer.echo("Nothing to send.")
+            raise typer.Exit(1)
+        typer.echo("Nothing to send: the node already holds what its desired config declares.")
+        if not prune:
+            typer.echo("What it holds besides that is left in place; --prune removes it.")
+        return
+    print_commands_box(rendered.patch, node_id)
 
     if not typer.confirm("Are you sure you want to apply the config above?"):
         raise typer.Exit()
 
-    ned.apply_patch(diff, node_instance, connection.target_ip)
+    applied = PatchApplyResult.model_validate(_run_result(sdk, sdk.operations.patch.apply(plan.id, [node_id])))
+    if applied.outcome == PatchOutcome.changed:
+        typer.echo("Nothing was sent: the node has changed since the patch was rendered. Run the command again.")
+        raise typer.Exit(1)
+    if applied.output.strip():
+        typer.echo(applied.output.strip())
+    if applied.outcome == PatchOutcome.residual:
+        typer.echo("The patch was sent, but the node still differs:")
+        _print_changes(applied.changes)
+        raise typer.Exit(1)
+    typer.echo("Applied. The node was read again and matches.")
 
 
 # ── Config display helpers ──────────────────────────────────────

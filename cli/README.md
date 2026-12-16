@@ -38,7 +38,7 @@ When the backend has sign-in turned on, the first command opens a browser to sig
 - `acex context add | list | show | use | verify-ssl` - Which backend the commands talk to
 - `acex node list | show | connect` - Nodes, and an SSH session to one
 - `acex node config show desired | observed | local <node>` - A node's desired, observed or locally compiled configuration
-- `acex node config diff plan | apply <node>` - What differs between observed and desired, and sending the patch
+- `acex node config diff plan | apply <node>` - What differs between observed and desired, and sending the patch. `apply` has ACEX render the patch from a live read and a worker send it; `--path system.ntp` limits it to a part of the config, and `--prune` also removes what the node holds beyond its desired config
 - `acex site list | show | overview` - Sites, one site with its nodes, and how every site is doing
 - `acex asset list | show`, `acex logical-node list | show`, `acex ned list | show` - The inventory and the installed drivers
 - `acex oper kinds` / `acex oper show <kind> [--node-id N] [--site S]` - Operational state the drivers last collected
