@@ -620,3 +620,35 @@ def test_set_nodes_detects_concurrent_revision_change(db):
         agent_node_links.select = real_select
     assert exc.value.status_code == 409
     assert tam.get(agent_id).nodes == []
+
+
+class _SecretCommunity(_CredentialManager):
+    def __init__(self, community: str = "s3cret-community"):
+        super().__init__()
+        self.community = community
+
+    def get_node_community(self, node_id: int):
+        return self.community
+
+
+def test_a_person_viewing_the_config_does_not_see_the_communities(db):
+    nid = _add_node(db, hostname="r1")
+    agent_id = _add_agent(db, node_ids=[nid], capabilities=["snmp"])
+    tam = _manager(db, _SecretCommunity())
+
+    viewed = tam.get_config(agent_id)
+    assert "s3cret-community" not in viewed
+    assert 'community = "«redacted»"' in viewed
+    assert 'community = "s3cret-community"' in tam.get_config(agent_id, reveal_secrets=True)
+
+
+def test_a_changed_community_reaches_the_agent_after_a_restart(db):
+    """Nothing bumps the revision when a community changes, so what the backend compares by has to tell them apart."""
+    nid = _add_node(db, hostname="r1")
+    agent_id = _add_agent(db, node_ids=[nid], capabilities=["snmp"])
+    _manager(db, _SecretCommunity("old")).get_config(agent_id, reveal_secrets=True)
+    _acked(db, agent_id)
+    before = _revision(db, agent_id)
+
+    assert _manager(db, _SecretCommunity("old")).get(agent_id).config_revision == before
+    assert _manager(db, _SecretCommunity("new")).get(agent_id).config_revision == before + 1
