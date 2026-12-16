@@ -20,6 +20,7 @@ ENDPOINTS = {
 
 MAX_WINDOW = timedelta(days=119)  # NVD rejects date ranges longer than 120 days
 OVERLAP = timedelta(hours=1)  # fetched again on each sync, for changes NVD indexes late
+MAX_MATCHES = 2000  # CPE matches per bulk_create: each is a row the API writes and evaluates in one request
 RETRY_STATUS = (429, 500, 502, 503, 504)  # HTTP status codes that trigger a retry
 log = logging.getLogger("acex_worker")
 
@@ -70,6 +71,11 @@ class NvdCve:
             kev_action=cve.get("cisaRequiredAction"),
             configurations=cve.get("configurations", []),
         )
+
+    @property
+    def matches(self) -> int:
+        """How many CPE matches the CVE's configurations hold."""
+        return sum(len(n.get("cpeMatch", [])) for c in self.cve.get("configurations", []) for n in c.get("nodes", []))
 
     def metric(self) -> dict:
         for key in self.METRICS:
@@ -166,9 +172,22 @@ class CveSyncHandler(Handler):
         fetched = 0
         for window in windows:
             for page in self._pages("cve", {"virtualMatchString": cpe, **window}, api_key):
-                client.cves.bulk_create(payload=[NvdCve(item).to_create() for item in page])
+                for batch in self.batches([NvdCve(item) for item in page]):
+                    client.cves.bulk_create(payload=[cve.to_create() for cve in batch])
                 fetched += len(page)
         return fetched
+
+    @staticmethod
+    def batches(cves: list[NvdCve]) -> list[list[NvdCve]]:
+        """Split a page so no bulk_create carries more than MAX_MATCHES CPE matches; a CVE with more goes alone."""
+        batches, size = [[]], 0
+        for cve in cves:
+            if batches[-1] and size + cve.matches > MAX_MATCHES:
+                batches.append([])
+                size = 0
+            batches[-1].append(cve)
+            size += cve.matches
+        return batches
 
     @staticmethod
     def windows(start: datetime, end: datetime) -> list[dict]:
