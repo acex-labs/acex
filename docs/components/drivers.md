@@ -30,9 +30,13 @@ One driver per package. `tests/integration/test_driver_naming.py` fails for an i
 
 ### What is written to a FortiGate
 
-A patch writes the hostname, the one setting the driver reads so far: `set hostname`, or `unset hostname` when a patch with
-removals goes to a node whose desired configuration declares none. Every other change is listed as not rendered and
-nothing is sent for it. An account that applies a patch needs write access to `system global`.
+A patch writes the hostname, the one setting the driver reads so far, with `set hostname`. Nothing is removed: `unset
+hostname` would give the unit its model name back, which reads as a hostname again. A removal, like every other change,
+is listed as not rendered and nothing is sent for it. An account that applies a patch needs write access to
+`system global`.
+
+FortiOS 7.2.6 takes letters, digits, `-` and `_` in a hostname, at most 35 characters. The apply of any other name fails
+with the unit's refusal.
 
 ### The account a FortiGate is read with
 

@@ -19,7 +19,7 @@ class FortinetFortiOSCodec(Codec[str]):
     nothing of. `render` reframes what the mapper wrote and `parse` what it is about to read (see `framing`),
     moving the spans of both so they still point at the right lines.
 
-    A patch is the mapper's with FortiOS removals (see `patch`), framed like a render."""
+    A patch is the mapper's without removals (see `patch`), framed like a render."""
 
     mapper = Mapper(BLOCKS, indent=" ")
     normalizer = FortinetFortiOSNormalizer()

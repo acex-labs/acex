@@ -205,12 +205,18 @@ def test_a_device_that_already_matches_gets_an_empty_patch():
     assert (result.payload, result.metadata.unrendered) == ("", [])
 
 
-def test_a_hostname_that_is_not_declared_is_unset_with_prune_and_left_alone_without():
+def test_a_hostname_that_is_not_declared_is_never_removed():
     pruned = _patch(ComposedConfiguration(), prune=True)
 
-    assert pruned.payload == "config system global\n    unset hostname\nend"
-    assert pruned.metadata.unrendered == []
+    # `unset hostname` would give the unit its model name back, which reads as a hostname again.
+    assert (pruned.payload, pruned.metadata.unrendered) == ("", [["system", "config"]])
     assert _patch(ComposedConfiguration()).payload == ""
+
+
+def test_with_prune_the_hostname_is_kept_when_only_another_setting_is_declared():
+    result = _patch(_system(contact="noc"), prune=True)
+
+    assert (result.payload, result.metadata.unrendered) == ("", [["system", "config"]])
 
 
 @pytest.mark.parametrize("observed", [SHOW_FULL_CONFIGURATION, ""], ids=["changed", "added"])
