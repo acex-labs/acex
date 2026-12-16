@@ -66,6 +66,7 @@ A derived metric is computed by the server from others; clients cannot send expr
 | system | `uptime` | s | gauge | |
 | | `cpu_utilization` | percent | gauge | `cpu` |
 | | `memory_used`, `memory_free` | bytes | gauge | `pool` |
+| | `memory_utilization` | percent | gauge | |
 | hardware | `fan_status`, `psu_status` | | state | `component` |
 | interface | `in_octets`, `out_octets` | bytes | counter | interface |
 | | `in_` / `out_unicast_packets`, `_multicast_packets`, `_broadcast_packets` | packets | counter | |
