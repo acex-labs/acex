@@ -17,7 +17,7 @@ from acex_devkit.models.codec_result import RenderMetadata, RenderResult
 from acex_devkit.models.composed_configuration import ComposedConfiguration, Ntp, NtpServer, System, SystemConfig
 from acex_devkit.models.job import JobResponse
 from acex_worker.handlers import execute
-from acex_worker.handlers.patch import HandlePatchApply, HandlePatchRender
+from acex_worker.handlers.patch import DIFF_LINES, HandlePatchApply, HandlePatchRender, text_diff
 
 PATCH = "hostname new\n"
 
@@ -258,6 +258,7 @@ def test_apply_sends_the_planned_patch_and_verifies_it(device):
         "output": "ok, secret <REDACTED>\n",
         "changes": [],
         "unrendered": [],
+        "diff": "",
     }
     assert client.uploads[-1] == "hostname new\nenable secret abc\n"
 
@@ -301,6 +302,7 @@ def test_a_failed_push_is_put_back_when_the_job_asks_for_it(device):
         "output": "ok, secret <REDACTED>\n",
         "changes": [],
         "unrendered": [],
+        "diff": "",
     }
     assert client.uploads[-1] == "hostname old\nenable secret abc\n"
 
@@ -400,6 +402,7 @@ def test_a_rollback_removes_what_the_push_added(monkeypatch):
     assert device.applied == ["ntp server 10.0.0.1", "no ntp server 10.0.0.1"]
     assert device.running == "hostname old\n"
     assert (response.result["outcome"], response.result["patch"]) == ("rolled_back", "no ntp server 10.0.0.1\n")
+    assert response.result["diff"] == ""
 
 
 def test_a_rollback_stays_within_what_the_push_touched_and_does_not_claim_more(monkeypatch):
@@ -415,6 +418,7 @@ def test_a_rollback_stays_within_what_the_push_touched_and_does_not_claim_more(m
     assert response.result["outcome"] == "rollback_incomplete"
     assert response.result["changes"] == []
     assert response.error.endswith("The node does not read as before the push.")
+    assert response.result["diff"].splitlines()[-1] == "+ntp server 10.0.0.9"
 
 
 def test_something_the_push_set_that_the_differ_cannot_see_is_not_rolled_back_or_claimed(monkeypatch):
@@ -429,6 +433,7 @@ def test_something_the_push_set_that_the_differ_cannot_see_is_not_rolled_back_or
     assert device.running == "hostname old\nlocation lab\n"
     assert response.result["outcome"] == "rollback_incomplete"
     assert response.result["changes"] == []
+    assert response.result["diff"] == "@@ -1 +1,2 @@\n hostname old\n+location lab"
 
 
 def test_a_change_whose_line_carries_a_masked_secret_is_held_back_whole(monkeypatch):
@@ -585,3 +590,14 @@ def test_a_plan_is_made_even_when_whether_it_can_be_rolled_back_cannot_be_checke
     plan = render(FakeClient(desired("old")), prune=True)
 
     assert plan["patch"] == "no ntp server <REDACTED>\n" and plan["irreversible"] == []
+
+
+def test_a_text_diff_has_no_file_header_and_is_cut_off_after_a_few_lines():
+    assert text_diff("a\nb\n", "a\nb\n") == ""
+    assert text_diff("a\nb\n", "a\nc\n").splitlines() == ["@@ -1,2 +1,2 @@", " a", "-b", "+c"]
+
+    long = text_diff("", "".join(f"line {n}\n" for n in range(100))).splitlines()
+
+    assert len(long) == DIFF_LINES + 1
+    assert long[0] == "@@ -0,0 +1,100 @@"
+    assert long[-1] == f"... {101 - DIFF_LINES} more lines"

@@ -3,6 +3,7 @@ acex.operations.patch.apply sends it. Both read the node live and diff that agai
 and upload each read as the node's observed configuration."""
 
 import asyncio
+import difflib
 import hashlib
 import logging
 from typing import Any
@@ -30,6 +31,15 @@ from .base_handler import FailedWithResult
 from .execute import NodeOperation
 
 log = logging.getLogger("acex_worker")
+
+DIFF_LINES = 40
+
+
+def text_diff(before: str, after: str) -> str:
+    """How `after` reads against `before`, as diff lines without the file header, cut off after DIFF_LINES."""
+    lines = list(difflib.unified_diff(before.splitlines(), after.splitlines(), lineterm="", n=1))[2:]
+    cut = len(lines) - DIFF_LINES
+    return "\n".join(lines[:DIFF_LINES] + ([f"... {cut} more lines"] if cut > 0 else []))
 
 
 class PatchOperation(NodeOperation):
@@ -273,6 +283,7 @@ class HandlePatchApply(PatchOperation):
             output=driver.mask(str(output or "")),
             changes=self.describe(residual),
             unrendered=self.describe([*held, *left_out]),
+            diff="" if complete else text_diff(before_text, self.seen),
         )
         notes = ["The push was rolled back." if complete else problem or "The node does not read as before the push."]
         if problem:

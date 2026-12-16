@@ -174,6 +174,9 @@ class PatchApplyResult(BaseModel):
     #: What differs that the node's NED can't write, left out of the patch and of the verification. After a
     #: rollback: what could not be written back.
     unrendered: list[PatchChange] = []
+    #: After a rollback that is not complete: the node as last read against before the push, as diff lines of the
+    #: masked text, cut off after a few. It shows what the differ cannot, such as an attribute the push set.
+    diff: str = ""
 
 
 class Run(BaseModel):
