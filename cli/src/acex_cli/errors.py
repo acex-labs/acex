@@ -31,6 +31,12 @@ def explain(error: Exception, url: str | None = None) -> str:
     if isinstance(error, CliError):
         return str(error)
     if isinstance(error, AcexConnectionError):
+        # A certificate from an authority of one's own reads as a server that is down unless it is named.
+        if "CERTIFICATE_VERIFY_FAILED" in str(error):
+            return (
+                f"The certificate of {url or 'the server'} is not trusted here. "
+                "Set SSL_CERT_FILE to the certificate of the authority that signed it."
+            )
         return (
             f"Could not reach {url or 'the server'}. Check the address (acex context show) and that the server is up."
         )

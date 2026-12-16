@@ -22,6 +22,10 @@ from acex_client.exceptions import AcexConflictError
     ("error", "said"),
     [
         (AcexConnectionError("refused"), "Could not reach https://acex.example. Check the address"),
+        (
+            AcexConnectionError("[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed"),
+            "The certificate of https://acex.example is not trusted here. Set SSL_CERT_FILE",
+        ),
         (AcexTimeoutError("slow"), "The server did not answer in time."),
         (AcexAuthError(401, ""), "You are not signed in, or the login has run out (HTTP 401)."),
         (AcexPermissionError(403, '{"detail": "Requires acex:node:read"}'), "(HTTP 403): Requires acex:node:read"),

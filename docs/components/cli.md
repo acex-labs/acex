@@ -19,7 +19,7 @@ acex context list
 acex context show
 ```
 
-`context add` saves the address and makes it the active context. If the deployment uses a certificate your machine does not trust, `acex context verify-ssl false` turns the check off for the active context. The contexts are kept in `~/.acex/.acex_cli_context.json`.
+`context add` saves the address and makes it the active context. If the deployment's certificate comes from an authority of its own, set `SSL_CERT_FILE` to that authority's certificate; the keychain of the machine is not read. `acex context verify-ssl false` turns the check off for the active context instead. The contexts are kept in `~/.acex/.acex_cli_context.json`.
 
 ## Signing in
 
