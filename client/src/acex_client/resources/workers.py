@@ -38,8 +38,10 @@ class Jobs(Resource, ListMixin, ActionMixin):
             result = result.model_dump(mode="json")
         return self.report(job_id=job_id, payload=JobUpdate(state=JobState.succeeded, result=result))
 
-    def fail(self, job_id: int, error: str, error_category: JobFailure | None = None) -> JobResponse:
-        payload = JobUpdate(state=JobState.failed, error=error, error_category=error_category)
+    def fail(
+        self, job_id: int, error: str, error_category: JobFailure | None = None, result: dict | None = None
+    ) -> JobResponse:
+        payload = JobUpdate(state=JobState.failed, error=error, error_category=error_category, result=result)
         return self.report(job_id=job_id, payload=payload)
 
 

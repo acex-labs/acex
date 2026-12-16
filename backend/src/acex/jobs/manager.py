@@ -597,7 +597,8 @@ class JobManager:
         if job.state == report.state and job.claimed_by == worker:
             return
         spec = self.job_types.get(job.type)
-        result = self._valid_result(spec, report.result) if report.state == JobState.succeeded else None
+        keeps_result = report.state == JobState.succeeded or report.result is not None
+        result = self._valid_result(spec, report.result) if keeps_result else None
         finished = session.execute(
             update(Job)
             .where(Job.id == job.id, Job.state == JobState.running, Job.claimed_by == worker)

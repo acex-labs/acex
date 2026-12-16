@@ -110,7 +110,7 @@ class JobUpdate(BaseModel):
 
     #: running claims the job; succeeded and failed finish it.
     state: Literal[JobState.running, JobState.succeeded, JobState.failed]
-    #: With succeeded, for job types that give a result.
+    #: With succeeded, for job types that give a result. With failed, for one that reports what it did before it failed.
     result: dict | None = None
     #: With failed: why.
     error: str | None = None
@@ -119,8 +119,8 @@ class JobUpdate(BaseModel):
 
     @model_validator(mode="after")
     def _fits_state(self) -> "JobUpdate":
-        if self.result is not None and self.state != JobState.succeeded:
-            raise ValueError("a result is only reported with state succeeded")
+        if self.result is not None and self.state not in (JobState.succeeded, JobState.failed):
+            raise ValueError("a result is only reported with state succeeded or failed")
         if self.state == JobState.failed and not self.error:
             raise ValueError("state failed needs an error")
         if self.error is not None and self.state != JobState.failed:

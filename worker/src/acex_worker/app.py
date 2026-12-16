@@ -7,7 +7,7 @@ import os
 from urllib.parse import quote
 
 from acex_client import Acex
-from acex_client.exceptions import AcexConflictError, AcexError
+from acex_client.exceptions import AcexConflictError, AcexError, AcexValidationError
 from acex_devkit.messaging import amqp_ssl_options
 from acex_devkit.models.worker import BrokerConnection, WorkerConnection
 from celery import Celery
@@ -92,7 +92,14 @@ def execute(client: Acex, job_type: str, handler: type[Handler], job_id: int) ->
     response = handler().handle_hook(client, job)
     if not response.success:
         log.error(f"Job {job_id} ({job_type}) failed: {response.error}")
-        client.workers.jobs.fail(job_id, response.error, response.error_category)
+        try:
+            client.workers.jobs.fail(job_id, response.error, response.error_category, response.result)
+        except AcexValidationError:
+            if response.result is None:
+                raise
+            # A backend that refuses the result must still be told that the job failed.
+            log.exception(f"Job {job_id} ({job_type}) result rejected with its failure")
+            client.workers.jobs.fail(job_id, response.error, response.error_category)
         return
     try:
         client.workers.jobs.succeed(job_id, response.result)

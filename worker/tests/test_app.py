@@ -12,7 +12,7 @@ from acex_devkit.exceptions import AuthenticationFailed, ConnectionTimeout, Priv
 from acex_devkit.models.job import JobResponse
 from acex_devkit.models.worker import WorkerConnection
 from acex_worker.app import create_app, execute
-from acex_worker.handlers.base_handler import Handler
+from acex_worker.handlers.base_handler import FailedWithResult, Handler
 from httpx import Response
 from pydantic import BaseModel
 
@@ -51,6 +51,8 @@ class Echo(Handler):
             return None
         if data.text in FAILURES:
             raise FAILURES[data.text]
+        if data.text == "partial":
+            raise FailedWithResult(RuntimeError("it went boom"), EchoResult(echoed="half"), "Half of it was undone.")
         return EchoResult(echoed=data.text)
 
 
@@ -248,3 +250,39 @@ def test_a_failure_of_the_credentials_is_reported_as_one(client, text, category)
     last = reports(route)[1]
     assert last["state"] == "failed"
     assert last.get("error_category") == category
+
+
+def test_a_failure_with_a_result_reports_both(client):
+    route = respx.patch(f"{API}/workers/jobs/7").mock(
+        side_effect=[
+            Response(200, json=job(7, "running", {"text": "partial"})),
+            Response(200, json=job(7, "failed", {"text": "partial"})),
+        ]
+    )
+
+    execute(client, "acex.test.echo", Echo, 7)
+
+    last = reports(route)[1]
+    assert last["state"] == "failed"
+    assert last["error"] == "it went boom\nHalf of it was undone."
+    assert last["result"] == {"echoed": "half"}
+
+
+def test_a_failure_whose_result_the_backend_refuses_is_reported_without_it(client):
+    route = respx.patch(f"{API}/workers/jobs/7").mock(
+        side_effect=[
+            Response(200, json=job(7, "running", {"text": "partial"})),
+            Response(422, json={"detail": "a result is only reported with state succeeded"}),
+            Response(200, json=job(7, "failed", {"text": "partial"})),
+        ]
+    )
+
+    execute(client, "acex.test.echo", Echo, 7)
+
+    refused, retried = reports(route)[1:]
+    assert refused["result"] == {"echoed": "half"}
+    assert (retried["state"], retried["error"], retried.get("result")) == (
+        "failed",
+        "it went boom\nHalf of it was undone.",
+        None,
+    )
