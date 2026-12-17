@@ -118,6 +118,7 @@ def test_the_driver_lists_what_it_does_for_a_fortigate():
     assert capabilities.configuration == [
         "interfaces",
         "system.config",
+        "system.logging.config.augments",
         "system.logging.remote_servers.servers",
         "system.ntp",
         "system.snmp",
