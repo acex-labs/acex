@@ -39,6 +39,15 @@ The method is stored on the job and on the `ztp_discovery` row. It tells the wor
 | Method | Platform | Init | Discovery |
 |---|---|---|---|
 | `cisco-iosxe-python` | Cisco IOS-XE (e.g. Catalyst 9300) | DHCP option 67 points to a `ztp.py` script that the switch downloads over HTTP and runs | SSH with the temporary credentials from the init config |
+| `waystream-ibos-bootp` | Waystream iBOS (e.g. ASR7348) | The switch boots from the network and downloads a plain iBOS configuration over HTTP from the file name in the DHCP reply | SSH with the temporary credentials from the init config |
+
+#### Waystream iBOS
+
+iBOS has its own network boot, controlled by `config-register net-boot`, which is on by default. At boot the switch asks for an address with BOOTP and DHCP on its uplink interfaces (`ethernet0/1` to `0/4` on an ASR7348), and takes the system image and configuration the reply points to; `show ip bootp` shows the state. Waystream's own system for this is BECS, which speaks the CSAR protocol. ACE-X does not, so this method uses the plain file download instead.
+
+The init config is four lines of iBOS CLI: a hostname, the temporary login with `privilege admin`, so the worker lands in admin mode without `enable`, and the SSH daemon. Provisioning then pushes the full configuration over SSH with the iBOS driver.
+
+Not verified on a switch: that the boot file name in the reply may be an HTTP URL, and the vendor class (option 60) the switch sends. Until it is, map the vendor class by hand on the ZTP page.
 
 ### 1. Init
 

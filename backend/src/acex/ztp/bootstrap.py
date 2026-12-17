@@ -8,6 +8,10 @@ from acex.constants import BASE_URL
 from acex_devkit.models.ztp import ZtpMethod
 
 
+class BootstrapLoginRefused(ValueError):
+    """The bootstrap login can't be written into this bootstrap."""
+
+
 class ZtpBootstrap:
     method: ZtpMethod
     #: The file the device fetches.
@@ -72,9 +76,44 @@ print("*** ZTP: done ***")
         return [{"name": "boot-file-name", "data": url}]
 
 
+class WaystreamIbosBootpBootstrap(ZtpBootstrap):
+    """iBOS boots from the network when `config-register net-boot` is on, as it is by default: it asks for
+    an address on its uplinks with BOOTP or DHCP, and downloads the configuration the reply points to.
+
+    The configuration is plain iBOS CLI. It only has to make the device reachable over SSH, the way the Cisco
+    script does: one login with admin privilege, so the worker needs no `enable`, and the SSH daemon.
+    """
+
+    method = ZtpMethod.waystream_ibos_bootp
+    filename = "config.txt"
+
+    def render(self, username: str, password: str) -> str:
+        # A login is written as words on one line, so one with a space or a line break would add commands.
+        for what, value in (("username", username), ("password", password)):
+            if not value or any(char.isspace() or not char.isprintable() for char in value):
+                raise BootstrapLoginRefused(f"The {what} can't be written into an iBOS configuration")
+        commands = [
+            "hostname acex-ztp-init-device",
+            f"username {username} password {password}",
+            f"username {username} privilege admin",
+            "sshd",
+            "sshd version 2",
+        ]
+        return "\n".join(commands) + "\n"
+
+    def dhcp_options(self, url: str) -> list[dict]:
+        return [{"name": "boot-file-name", "data": url}]
+
+
 #: One per ZtpMethod; add one with every new method.
 BOOTSTRAPS: dict[ZtpMethod, ZtpBootstrap] = {
-    bootstrap.method: bootstrap for bootstrap in (CiscoIosxePythonBootstrap(),)
+    bootstrap.method: bootstrap for bootstrap in (CiscoIosxePythonBootstrap(), WaystreamIbosBootpBootstrap())
 }
 
-__all__ = ["BOOTSTRAPS", "CiscoIosxePythonBootstrap", "ZtpBootstrap"]
+__all__ = [
+    "BOOTSTRAPS",
+    "BootstrapLoginRefused",
+    "CiscoIosxePythonBootstrap",
+    "WaystreamIbosBootpBootstrap",
+    "ZtpBootstrap",
+]

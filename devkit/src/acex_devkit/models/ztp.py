@@ -13,6 +13,8 @@ class ZtpMethod(StrEnum):
 
     #: The device downloads and runs a Python script (Cisco IOS XE guestshell).
     cisco_iosxe_python = "cisco_iosxe_python"
+    #: The device boots from the network and downloads a plain iBOS configuration (Waystream iBOS).
+    waystream_ibos_bootp = "waystream_ibos_bootp"
 
 
 class ZtpMethodInfo(BaseModel):
@@ -27,6 +29,13 @@ ZTP_METHOD_INFO: dict[ZtpMethod, ZtpMethodInfo] = {
     ZtpMethod.cisco_iosxe_python: ZtpMethodInfo(
         label="Cisco IOS XE — Python",
         description="The device downloads ztp.py over HTTP and runs it in guestshell.",
+    ),
+    ZtpMethod.waystream_ibos_bootp: ZtpMethodInfo(
+        label="Waystream iBOS — network boot",
+        description=(
+            "The device asks for its configuration with BOOTP or DHCP when it boots from the network"
+            " and downloads a plain iBOS configuration over HTTP."
+        ),
     ),
 }
 
