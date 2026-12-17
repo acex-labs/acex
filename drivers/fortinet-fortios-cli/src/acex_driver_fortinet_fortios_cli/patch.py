@@ -5,14 +5,20 @@ from acex_devkit.drivers.mapper.patch import Patch, Rendered
 from acex_devkit.drivers.mapper.syntax import Tree
 from acex_devkit.models.codec_result import RenderMetadata, RenderResult
 
-from acex_driver_fortinet_fortios_cli.syntax import SYSLOG_SLOTS
+from acex_driver_fortinet_fortios_cli.syntax import SYSLOG_SLOTS, Quoted
 
 NTP_SERVERS = ["system", "ntp", "servers"]
 SYSLOG_SERVERS = ["system", "logging", "remote_servers", "servers"]
 COMMUNITIES = ["system", "snmp", "communities"]
+SNMP_USERS = ["system", "snmp", "users"]
+INTERFACES = ["interfaces"]
+AUGMENTS = "augments"
 
 # The port FortiOS sends syslog to unless told otherwise.
 SYSLOG_PORT = 514
+
+# The VDOM FortiOS puts a new interface in, and requires one for.
+VDOM = "root"
 
 # A table entry FortiOS numbers itself.
 NEW_ENTRY = "edit 0"
@@ -35,9 +41,11 @@ class FortinetFortiOSPatch(Patch):
     def render(self) -> RenderResult[str]:
         # Additions first: FortiOS refuses to delete the last custom NTP server, so a new one has to be there already.
         if self.desired is not None:
-            written = self.expressed(self.diff.added + self.diff.changed, self.desired)
+            changes = self.diff.added + self.diff.changed
+            written = self.expressed(changes, self.desired)
             for change in sorted(written, key=lambda c: self.desired.span(c.path)):
                 self.write(change)
+            self.write_augments(changes, {tuple(change.path) for change in written})
         if self.observed is not None:
             for change in sorted(
                 self.expressed(self.diff.removed, self.observed), key=lambda c: self.observed.span(c.path)
@@ -45,21 +53,42 @@ class FortinetFortiOSPatch(Patch):
                 self.remove(change)
         return RenderResult(payload="\n".join(self.joined()), metadata=RenderMetadata(unrendered=self.unrendered))
 
+    def expressed(self, changes: list[ComponentChange], rendered: Rendered) -> list[ComponentChange]:
+        """An augment added or changed is not a component with lines of its own: its lines are those of what it is
+        on."""
+        return super().expressed([c for c in changes if rendered is self.observed or not self.augmented(c)], rendered)
+
+    @staticmethod
+    def augmented(change: ComponentChange) -> bool:
+        return len(change.path) > 2 and change.path[-2] == AUGMENTS
+
+    def write_augments(self, changes: list[ComponentChange], written: set[tuple[str, ...]]) -> None:
+        """What an augment holds, for what it is on, unless what it is on is written whole or by its changes."""
+        done: set[tuple[str, ...]] = set()
+        for change in changes:
+            target = tuple(change.path[:-2])
+            if not self.augmented(change) or target in written | done:
+                continue
+            done.add(target)
+            fields = {
+                path[-1]: start
+                for path, (start, _) in self.desired.spans.items()
+                if path[:-2] == target and path[-2] == AUGMENTS
+            }
+            self.blocks += self.field_blocks(fields)
+
     def write(self, change: ComponentChange) -> None:
         parent = change.path[:-1]
         fields = self.field_lines(change)
         if parent == SYSLOG_SERVERS:
             self.write_syslog(change, fields)
             return
-        if not fields:
+        if not fields or (parent == SNMP_USERS and self.unwritable(change, fields)):
             self.unrendered.append(change.path)
             return
-        blocks: list[tuple[list[str], list[str]]] = []
-        for index in sorted(fields.values()):
-            headers = self.headers(self.desired, index)
-            if not blocks or blocks[-1][0] != headers:
-                blocks.append((headers, []))
-            blocks[-1][1].append(self.desired.lines[index])
+        blocks = self.field_blocks(fields)
+        if parent == INTERFACES and change.op == ComponentDiffOp.ADD:
+            blocks[0][1].insert(0, f'{self.indent}set vdom "{VDOM}"')
         if parent in (NTP_SERVERS, COMMUNITIES):
             self.number_entry(change, blocks[0][0])
         if parent == NTP_SERVERS and change.op == ComponentDiffOp.ADD:
@@ -68,14 +97,37 @@ class FortinetFortiOSPatch(Patch):
             self.new_ntp_servers += 1
         self.blocks += blocks
 
+    def field_blocks(self, fields: dict[str, int]) -> list[tuple[list[str], list[str]]]:
+        """The lines of `fields` in the order the syntax has them, each under the headers they sit in."""
+        blocks: list[tuple[list[str], list[str]]] = []
+        for index in sorted(set(fields.values())):
+            headers = self.headers(self.desired, index)
+            if not blocks or blocks[-1][0] != headers:
+                blocks.append((headers, []))
+            blocks[-1][1].append(self.desired.lines[index])
+        return blocks
+
     def field_lines(self, change: ComponentChange) -> dict[str, int]:
-        """The line of each field to send: those the change names, or all the component has."""
+        """The line of each field to send: those the change names, or all the component has. A change to the
+        augments is sent whole, since they are compared whole."""
         names = {attribute.attribute_name for attribute in change.changed_attributes}
-        return {
-            path[-1]: start
-            for path, (start, _) in self.desired.spans.items()
-            if list(path[:-1]) == change.path and (not names or path[-1] in names)
-        }
+        fields: dict[str, int] = {}
+        for path, (start, _) in self.desired.spans.items():
+            if list(path[:-1]) == change.path and (not names or path[-1] in names):
+                fields[path[-1]] = start
+            elif list(path[:-2]) == change.path and path[-2] == AUGMENTS and (not names or AUGMENTS in names):
+                fields[f"{AUGMENTS}.{path[-1]}"] = start
+        return fields
+
+    @staticmethod
+    def unwritable(change: ComponentChange, fields: dict[str, int]) -> bool:
+        """Whether a declared value has no line to be written in. A user sent without its privacy protocol would be
+        left with the one FortiOS defaults to."""
+        names = {attribute.attribute_name for attribute in change.changed_attributes}
+        if not names:
+            names = {name for name in type(change.after).model_fields if Tree.value(change.after, name) is not None}
+        own = {*change.after.identity_fields, *getattr(change.after, "derived_fields", ())}
+        return bool(names - set(fields) - own)
 
     def number_entry(self, change: ComponentChange, headers: list[str]) -> None:
         """Make the last header the `edit` of the entry the device has, or of a new one."""
@@ -124,6 +176,13 @@ class FortinetFortiOSPatch(Patch):
             start, _ = self.observed.span(change.path)
             entry = self.observed.lines[start]
             self.blocks.append((self.headers(self.observed, start), [entry.replace(entry.strip(), f"delete {key}")]))
+        elif parent == SNMP_USERS:
+            start, _ = self.observed.span(change.path)
+            entry = self.observed.lines[start]
+            quoted = Quoted().render(key)
+            self.blocks.append(
+                (self.headers(self.observed, start), [entry.replace(entry.strip(), f'delete "{quoted}"')])
+            )
         else:
             # An SNMP community is among these: the stored configuration masks it, so which entry is which is unknown.
             self.unrendered.append(change.path)

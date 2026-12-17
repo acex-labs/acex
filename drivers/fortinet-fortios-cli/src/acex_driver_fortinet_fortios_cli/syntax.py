@@ -1,14 +1,20 @@
 import re
 from typing import Any
 
-from acex_devkit.drivers.mapper import Block, Choice, Context, Item, Line, Section, Token
+from acex_devkit.drivers.mapper import Augment, Block, Choice, Context, Item, Line, Section, Token
 from acex_devkit.drivers.mapper.syntax import Tree
 from acex_devkit.models.composed_configuration import (
     ComposedConfiguration,
     Ntp,
     NtpServer,
     Snmp,
+    SnmpAuthProtocol,
     SnmpCommunity,
+    SnmpPrivProtocol,
+    SnmpSecurityLevel,
+    SnmpUser,
+    SoftwareLoopbackInterface,
+    SubInterface,
     SystemConfig,
 )
 from acex_devkit.models.logging import RemoteServer
@@ -48,6 +54,30 @@ class Quoted(Token):
         if not text or any(character < " " and character != "\t" for character in text):
             return None
         return re.sub(r"""([\\"'])""", r"\\\1", text)
+
+
+class Secret(Token):
+    """A password. FortiOS takes it in clear, quoted, and prints what it keeps as `ENC <blob>`, which is read as the
+    blob. A value that would break the line is not written."""
+
+    regex = r'(?:ENC )?(?:"(?:[^"\\]|\\.)*"|\S+)'
+
+    def parse(self, text: str) -> str:
+        text = text.removeprefix("ENC ")
+        return re.sub(r"\\(.)", r"\1", text[1:-1]) if text.startswith('"') else text
+
+    def render(self, value: Any) -> str | None:
+        text = str(value)
+        if not text or any(character < " " for character in text):
+            return None
+        return '"' + re.sub(r"""(["\\])""", r"\\\1", text) + '"'
+
+
+class LoopbackName(Token):
+    """What FortiOS has a loopback called when ACEX names it by its index. A loopback with any other name is not
+    one ACEX has an index for, and is left alone."""
+
+    regex = r"loopback\d+"
 
 
 class SyslogMode(Token):
@@ -180,10 +210,126 @@ class SnmpCommunitiesSyntax(Block):
         return values if values.get("communities") else None
 
 
+SECURITY_LEVELS = Choice(
+    {
+        SnmpSecurityLevel.NO_AUTH_NO_PRIV: "no-auth-no-priv",
+        SnmpSecurityLevel.AUTH_NO_PRIV: "auth-no-priv",
+        SnmpSecurityLevel.AUTH_PRIV: "auth-priv",
+    }
+)
+AUTH_PROTOCOLS = Choice(
+    {
+        SnmpAuthProtocol.MD5: "md5",
+        SnmpAuthProtocol.SHA1: "sha",
+        SnmpAuthProtocol.SHA224: "sha224",
+        SnmpAuthProtocol.SHA256: "sha256",
+        SnmpAuthProtocol.SHA384: "sha384",
+        SnmpAuthProtocol.SHA512: "sha512",
+    }
+)
+# FortiOS has no 3DES or AES-192.
+PRIV_PROTOCOLS = Choice(
+    {SnmpPrivProtocol.DES: "des", SnmpPrivProtocol.AES128: "aes", SnmpPrivProtocol.AES256: "aes256"}
+)
+
+
+class SnmpUserSyntax(Block):
+    path = "users"
+    component = SnmpUser
+    header = Line('edit "{username}"', username=Quoted())
+    body = (
+        Line("set security-level {security_level}", security_level=SECURITY_LEVELS),
+        Line("set auth-proto {auth_protocol}", auth_protocol=AUTH_PROTOCOLS),
+        Line("set auth-pwd {auth_password}", auth_password=Secret()),
+        Line("set priv-proto {priv_protocol}", priv_protocol=PRIV_PROTOCOLS),
+        Line("set priv-pwd {priv_password}", priv_password=Secret()),
+    )
+
+
+class SnmpUsersSyntax(Block):
+    path = "system.snmp"
+    component = Snmp
+    header = Line("config system snmp user")
+    single = True
+    body = (SnmpUserSyntax(),)
+
+    def derive(self, values: dict[str, Any], context: Any) -> dict[str, Any] | None:
+        return values if values.get("users") else None
+
+
+class Services(Item):
+    """What answers on an interface, kept as the services in alphabetical order. FortiOS shows an interface that
+    has none as `unset allowaccess`, which is also how none is written."""
+
+    fields = ("allowaccess",)
+
+    def render(self, values: dict[str, Any]) -> list[str]:
+        services = values.get("allowaccess")
+        if services is None:
+            return []
+        return [f"set allowaccess {' '.join(sorted(services))}" if services else "unset allowaccess"]
+
+    def match(self, text: str) -> dict[str, Any] | None:
+        if text == "unset allowaccess":
+            return {"allowaccess": []}
+        return {"allowaccess": sorted(text.split()[2:])} if text.startswith("set allowaccess ") else None
+
+
+class FortiOSInterfaceSyntax(Augment):
+    path = "augments"
+    augment = "fortinet_fortios_interface"
+    body = (
+        Line("set role {role}", role=Choice("lan", "wan", "dmz", "undefined")),
+        Line('set interface "{parent}"', parent=Quoted()),
+        Services(),
+    )
+
+
+def interface_lines(*own: Any) -> tuple:
+    """What an interface holds, with the lines only its kind has after the settings only FortiOS has, since a VLAN
+    needs its interface before its number."""
+    return (
+        FortiOSInterfaceSyntax(),
+        *own,
+        Line('set description "{description}"', description=Quoted()),
+        Line("set ip {ipv4:ipv4_mask}"),
+        Line("set status {enabled}", enabled=Choice({True: "up", False: "down"})),
+    )
+
+
+class VlanSyntax(Block):
+    """What FortiOS keeps a VLAN interface as: an entry of `type vlan` that has the number of the VLAN and the
+    interface it is on."""
+
+    path = "interfaces"
+    component = SubInterface
+    header = Line('config system interface edit "{name}" vlan', name=Quoted())
+    body = interface_lines(Line("set vlanid {vlan_id:int}"))
+
+    def complete(self, fields: dict[str, Any], position: int, context: Any) -> dict[str, Any]:
+        return {"index": position, **fields}
+
+
+class LoopbackSyntax(Block):
+    path = "interfaces"
+    component = SoftwareLoopbackInterface
+    header = Line('config system interface edit "{name}" loopback', name=LoopbackName())
+    body = interface_lines()
+
+    def derive(self, values: dict[str, Any], context: Any) -> dict[str, Any] | None:
+        return {**values, "name": f"loopback{values['index']}"}
+
+    def complete(self, fields: dict[str, Any], position: int, context: Any) -> dict[str, Any]:
+        return {"index": int(fields["name"].removeprefix("loopback")), **fields}
+
+
 BLOCKS = [
     SystemGlobalSyntax(),
     SnmpSysinfoSyntax(),
     NtpSyntax(),
     SyslogSyntax(),
     SnmpCommunitiesSyntax(),
+    SnmpUsersSyntax(),
+    VlanSyntax(),
+    LoopbackSyntax(),
 ]

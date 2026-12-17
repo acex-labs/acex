@@ -2,7 +2,7 @@ from acex_devkit.configdiffer import Diff
 from acex_devkit.drivers import Codec
 from acex_devkit.drivers.mapper import Mapper
 from acex_devkit.drivers.mapper.syntax import Tree
-from acex_devkit.models.codec_result import ParseResult, RenderResult, UnmatchedLine
+from acex_devkit.models.codec_result import ParseResult, RenderResult
 from acex_devkit.models.composed_configuration import ComposedConfiguration
 from acex_devkit.models.node_response import NodeInstance
 
@@ -38,10 +38,7 @@ class FortinetFortiOSCodec(Codec[str]):
         spans = [
             layout.span(span) for span in parsed.metadata.spans if span.path[: len(SYSLOG_SERVERS) + 1] not in unused
         ]
-        unmatched = [
-            UnmatchedLine(line=framing.widen(entry.line), parents=[framing.widen(parent) for parent in entry.parents])
-            for entry in parsed.metadata.unmatched
-        ]
+        unmatched = [framing.reframe(entry) for entry in parsed.metadata.unmatched]
         metadata = parsed.metadata.model_copy(update={"spans": spans, "unmatched": unmatched})
         return parsed.model_copy(update={"metadata": metadata})
 
