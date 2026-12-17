@@ -15,6 +15,10 @@ from acex_devkit.models.management_connection import ConnectionType
 # What FortiOS prints when it refuses a line of a configuration it was given.
 REJECTED = re.compile(r"parse error|Command fail|Unknown action|Return code -\d+|node_check_object fail", re.IGNORECASE)
 
+# A setting FortiOS wants confirmed. Without a terminal the question cannot be answered; FortiOS then goes on as if the
+# answer were no, and reports no error.
+CONFIRMATION = re.compile(r"Do you want to continue\? \(y/n\)")
+
 # FortiOS pages long output with `--More--` and waits for a key. The marker, with or without a space after it, is
 # the last thing printed while it waits.
 # When the key arrives, the device echoes it and erases the marker (a carriage return, spaces, a carriage return), and
@@ -148,6 +152,8 @@ class FortinetFortiOSTransport(Transport[str]):
         if REJECTED.search(output):
             said = "; ".join(dict.fromkeys(match.group(0) for match in REJECTIONS.finditer(output)))
             raise DriverException(f"The device rejected the configuration: {said}")
+        if CONFIRMATION.search(output):
+            raise DriverException("The device asked to confirm a setting and did not get an answer, so it was not set")
         return output
 
     async def execute(self, request: list[str]) -> list[str]:

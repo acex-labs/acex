@@ -1,34 +1,174 @@
-from acex_devkit.configdiffer import ComponentChange
-from acex_devkit.drivers.mapper.patch import Patch
+from typing import Any
+
+from acex_devkit.configdiffer import ComponentChange, ComponentDiffOp, Diff
+from acex_devkit.drivers.mapper.patch import Patch, Rendered
+from acex_devkit.drivers.mapper.syntax import Tree
+from acex_devkit.models.codec_result import RenderMetadata, RenderResult
+
+from acex_driver_fortinet_fortios_cli.syntax import SYSLOG_SLOTS
+
+NTP_SERVERS = ["system", "ntp", "servers"]
+SYSLOG_SERVERS = ["system", "logging", "remote_servers", "servers"]
+COMMUNITIES = ["system", "snmp", "communities"]
+
+# The port FortiOS sends syslog to unless told otherwise.
+SYSLOG_PORT = 514
+
+# A table entry FortiOS numbers itself.
+NEW_ENTRY = "edit 0"
 
 
 class FortinetFortiOSPatch(Patch):
-    """The mapper's patch as FortiOS takes it. Only what is added or changed is written. The mapper removes a component
-    by negating its header with `no`, which FortiOS does not have, so every removal is listed as unrendered.
+    """The mapper's patch as FortiOS takes it.
 
-    A component that FortiOS has no `set` line for is listed as unrendered too, not sent as an empty section."""
+    What is added or changed is sent as its `set` lines, under the `config` and `edit` lines they stand in. FortiOS
+    has no `no`, and `unset` restores a factory default, which a read then shows as a value of its own, so a setting is
+    never removed. Only what is a thing of its own is: an NTP server with `delete`, a syslog server by disabling its
+    setting. Whatever there is no line for is listed as unrendered."""
+
+    def __init__(self, mapper: Any, diff: Diff, context: Any):
+        super().__init__(mapper, diff, context)
+        self.indent = mapper.indent
+        self.syslog_in_use = set(self.observed_entries(SYSLOG_SERVERS))
+        self.new_ntp_servers = 0
+
+    def render(self) -> RenderResult[str]:
+        # Additions first: FortiOS refuses to delete the last custom NTP server, so a new one has to be there already.
+        if self.desired is not None:
+            written = self.expressed(self.diff.added + self.diff.changed, self.desired)
+            for change in sorted(written, key=lambda c: self.desired.span(c.path)):
+                self.write(change)
+        if self.observed is not None:
+            for change in sorted(
+                self.expressed(self.diff.removed, self.observed), key=lambda c: self.observed.span(c.path)
+            ):
+                self.remove(change)
+        return RenderResult(payload="\n".join(self.joined()), metadata=RenderMetadata(unrendered=self.unrendered))
 
     def write(self, change: ComponentChange) -> None:
-        # The mapper writes all of a component's lines when none of the changed attributes has one, which here would
-        # send `set hostname` for a changed contact and never settle it.
-        names = [attribute.attribute_name for attribute in change.changed_attributes]
-        unwritable = names and not any(self.desired.has([*change.path, name]) for name in names)
-        start, end = self.desired.span(change.path)
-        if unwritable or not self.settings(self.desired, change.path, start, end):
+        parent = change.path[:-1]
+        fields = self.field_lines(change)
+        if parent == SYSLOG_SERVERS:
+            self.write_syslog(change, fields)
+            return
+        if not fields:
             self.unrendered.append(change.path)
             return
-        super().write(change)
+        blocks: list[tuple[list[str], list[str]]] = []
+        for index in sorted(fields.values()):
+            headers = self.headers(self.desired, index)
+            if not blocks or blocks[-1][0] != headers:
+                blocks.append((headers, []))
+            blocks[-1][1].append(self.desired.lines[index])
+        if parent in (NTP_SERVERS, COMMUNITIES):
+            self.number_entry(change, blocks[0][0])
+        if parent == NTP_SERVERS and change.op == ComponentDiffOp.ADD:
+            if not self.new_ntp_servers:
+                self.blocks.append((blocks[0][0][:1], [f"{self.indent}set type custom"]))
+            self.new_ntp_servers += 1
+        self.blocks += blocks
 
-    def inside_removed(self, change: ComponentChange, removed: list[ComponentChange]) -> bool:
-        # Nothing is removed, so nothing takes what is nested along: each component is listed for itself.
-        return False
+    def field_lines(self, change: ComponentChange) -> dict[str, int]:
+        """The line of each field to send: those the change names, or all the component has."""
+        names = {attribute.attribute_name for attribute in change.changed_attributes}
+        return {
+            path[-1]: start
+            for path, (start, _) in self.desired.spans.items()
+            if list(path[:-1]) == change.path and (not names or path[-1] in names)
+        }
+
+    def number_entry(self, change: ComponentChange, headers: list[str]) -> None:
+        """Make the last header the `edit` of the entry the device has, or of a new one."""
+        entry = headers[-1]
+        number = NEW_ENTRY if change.op == ComponentDiffOp.ADD else f"edit {self.observed_key(change)}"
+        headers[-1] = entry.replace(entry.strip(), number)
+
+    def write_syslog(self, change: ComponentChange, fields: dict[str, int]) -> None:
+        new = change.op == ComponentDiffOp.ADD
+        port = Tree.value(change.after, "port")
+        if port is None and not new:
+            port = Tree.value(change.before, "port")
+        # FortiOS asks to confirm any change to a setting with another port, and without an answer puts the port back.
+        if port not in (None, SYSLOG_PORT) or not fields:
+            self.unrendered.append(change.path)
+            return
+        slot = (
+            next((slot for slot in SYSLOG_SLOTS if slot not in self.syslog_in_use), None)
+            if new
+            else self.observed_key(change)
+        )
+        if slot is None:
+            self.unrendered.append(change.path)
+            return
+        self.syslog_in_use.add(slot)
+        lines = {name: self.desired.lines[index] for name, index in fields.items()}
+        if new:
+            # A disabled setting keeps what it held before, so what is left out is put back to its default.
+            defaults = {
+                "host": "",
+                "port": f"{self.indent}set port {SYSLOG_PORT}",
+                "transport": f"{self.indent}set mode udp",
+                "source_address": f"{self.indent}unset source-ip",
+            }
+            body = [f"{self.indent}set status enable", *(lines.get(name, line) for name, line in defaults.items())]
+        else:
+            body = [lines[name] for name in sorted(lines, key=fields.get)]
+        self.blocks.append(([f"config log {slot} setting"], body))
 
     def remove(self, change: ComponentChange) -> None:
-        # `unset` puts a setting back to its factory default, which a read then shows: an unset hostname reads back
-        # as the model name, so the node would never match.
-        self.unrendered.append(change.path)
+        parent, key = change.path[:-1], change.path[-1]
+        if parent == SYSLOG_SERVERS:
+            # Unless a new server has taken the setting over.
+            self.blocks.append(([f"config log {key} setting"], [f"{self.indent}set status disable"]))
+        elif parent == NTP_SERVERS and self.ntp_servers_left():
+            start, _ = self.observed.span(change.path)
+            entry = self.observed.lines[start]
+            self.blocks.append((self.headers(self.observed, start), [entry.replace(entry.strip(), f"delete {key}")]))
+        else:
+            # An SNMP community is among these: the stored configuration masks it, so which entry is which is unknown.
+            self.unrendered.append(change.path)
+
+    def ntp_servers_left(self) -> int:
+        removed = [change for change in self.diff.removed if change.path[:-1] == NTP_SERVERS]
+        return len(self.observed_entries(NTP_SERVERS)) - len(removed) + self.new_ntp_servers
+
+    def observed_entries(self, path: list[str]) -> dict[str, Any]:
+        return Tree.walk(self.diff.observed, tuple(path)) or {}
+
+    def observed_key(self, change: ComponentChange) -> str:
+        """The key on the device of the entry a change is for; the change's own path holds the declared key."""
+
+        def identity(entry):
+            return [Tree.value(entry, field) for field in entry.identity_fields]
+
+        entries = self.observed_entries(change.path[:-1])
+        return next(key for key, entry in entries.items() if identity(entry) == identity(change.before))
 
     @staticmethod
-    def settings(rendered, path: list[str], start: int, end: int) -> list[str]:
-        """The `set` lines that are the component's own."""
-        return [rendered.lines[i] for i in rendered.own(path, start, end) if rendered.lines[i].lstrip()[:4] == "set "]
+    def headers(rendered: Rendered, index: int) -> list[str]:
+        """The lines that line `index` is nested under, outermost first. A table such as `config ntpserver` opens one
+        that no component spans."""
+        depth = rendered.mapper.depth(rendered.lines[index])
+        headers: list[str] = []
+        for line in reversed(rendered.lines[:index]):
+            if rendered.mapper.depth(line) < depth:
+                headers.insert(0, line)
+                depth = rendered.mapper.depth(line)
+        return headers
+
+    def joined(self) -> list[str]:
+        """Each header written once for the lines that follow each other under it, except `edit 0`, which is a new
+        entry each time it is written."""
+        lines: list[str] = []
+        current: list[str] = []
+        for headers, body in self.blocks:
+            common = 0
+            while (
+                common < min(len(headers), len(current))
+                and headers[common] == current[common]
+                and headers[common].strip() != NEW_ENTRY
+            ):
+                common += 1
+            lines += headers[common:] + body
+            current = headers
+        return lines

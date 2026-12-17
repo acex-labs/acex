@@ -14,8 +14,18 @@ from acex_devkit.exceptions import (
 )
 from acex_devkit.models.asset import Asset
 from acex_devkit.models.codec_result import Span
-from acex_devkit.models.composed_configuration import ComposedConfiguration, System, SystemConfig
+from acex_devkit.models.composed_configuration import (
+    ComposedConfiguration,
+    LoggingComponents,
+    Ntp,
+    NtpServer,
+    Snmp,
+    SnmpCommunity,
+    System,
+    SystemConfig,
+)
 from acex_devkit.models.credential import CredentialSecret
+from acex_devkit.models.logging import RemoteServer, RemoteServers
 from acex_devkit.models.platform import OS, Vendor
 from acex_driver_fortinet_fortios_cli import framing
 from acex_driver_fortinet_fortios_cli.codec import FortinetFortiOSCodec
@@ -100,7 +110,12 @@ def test_the_driver_lists_what_it_does_for_a_fortigate():
 
     assert {(p.vendor, p.os) for p in capabilities.platforms} == {(Vendor.fortinet, OS.fortinet_fortios)}
     assert set(capabilities.operations) == {"get_config", "apply", "execute"}
-    assert capabilities.configuration == ["system.config"]
+    assert capabilities.configuration == [
+        "system.config",
+        "system.logging.remote_servers.servers",
+        "system.ntp",
+        "system.snmp",
+    ]
 
 
 def test_closing_lines_and_four_space_indents_are_added_to_the_mappers_text():
@@ -214,7 +229,7 @@ def test_a_hostname_that_is_not_declared_is_never_removed():
 
 
 def test_with_prune_the_hostname_is_kept_when_only_another_setting_is_declared():
-    result = _patch(_system(contact="noc"), prune=True)
+    result = _patch(_system(domain_name="example.com"), prune=True)
 
     assert (result.payload, result.metadata.unrendered) == ("", [["system", "config"]])
 
@@ -223,17 +238,302 @@ def test_with_prune_the_hostname_is_kept_when_only_another_setting_is_declared()
 def test_a_setting_fortios_has_no_line_for_is_unrendered_and_nothing_is_sent_for_it(observed):
     hostname = {"hostname": "FGT-1"} if observed else {}
 
-    result = _patch(_system(contact="noc", **hostname), observed)
+    result = _patch(_system(domain_name="example.com", **hostname), observed)
 
     assert result.payload == ""
     assert result.metadata.unrendered == [["system", "config"]]
 
 
 def test_the_hostname_is_patched_beside_a_setting_fortios_has_no_line_for():
-    result = _patch(_system(hostname="FGT-2", contact="noc"))
+    result = _patch(_system(hostname="FGT-2", domain_name="example.com"))
 
     assert result.payload == 'config system global\n    set hostname "FGT-2"\nend'
     assert result.metadata.unrendered == []
+
+
+# The settings of an NTP client, syslog, SNMP and the system's contact and location, as `show full-configuration`
+# prints them and after masking.
+SERVICES = """\
+config system global
+    set hostname "FGT-1"
+end
+config system snmp sysinfo
+    set status enable
+    set description ''
+    set contact-info "noc@example.com"
+    set location "Rack \\"A\\", O\\'Brien \\\\ 2"
+end
+config system snmp community
+    edit 1
+        set name "<REDACTED>"
+        set status enable
+        config hosts
+            edit 1
+                set ip 10.1.1.9 255.255.255.255
+            next
+        end
+    next
+end
+config system ntp
+    set ntpsync enable
+    set type custom
+    set syncinterval 60
+    config ntpserver
+        edit 1
+            set server "10.1.1.1"
+            set ntpv3 disable
+        next
+        edit 4
+            set server "ntp.example.com"
+            set ntpv3 enable
+        next
+    end
+    set source-ip 0.0.0.0
+end
+config log syslogd setting
+    set status disable
+end
+config log syslogd2 setting
+    set status enable
+    set server "10.1.1.2"
+    set mode reliable
+    set port 514
+    set facility local7
+    set source-ip ''
+end
+config log syslogd3 setting
+    set status enable
+    set server "10.1.1.3"
+    set mode udp
+    set port 1514
+    set source-ip "10.1.1.254"
+end
+config log syslogd4 setting
+    set status disable
+end
+"""
+
+# A FortiGate that takes its time from FortiGuard and has nothing else set.
+UNCONFIGURED = """\
+config system global
+    set hostname "FGT-1"
+end
+config system snmp sysinfo
+    set status disable
+    set contact-info ''
+    set location ''
+end
+config system ntp
+    set ntpsync enable
+    set type fortiguard
+end
+config log syslogd setting
+    set status disable
+end
+"""
+
+
+def declared(**parts) -> ComposedConfiguration:
+    """A desired configuration from plain values, its entries keyed by made-up component names."""
+    system: dict = {}
+    if "settings" in parts:
+        system["config"] = SystemConfig(**parts["settings"])
+    if "ntp" in parts:
+        servers = {f"ntp-{n}": NtpServer(**server) for n, server in enumerate(parts["ntp"])}
+        system["ntp"] = Ntp(servers=servers)
+    if "syslog" in parts:
+        servers = {f"log-{n}": RemoteServer(name=f"log-{n}", **server) for n, server in enumerate(parts["syslog"])}
+        system["logging"] = LoggingComponents(remote_servers=RemoteServers(servers=servers))
+    if "communities" in parts:
+        communities = {name: SnmpCommunity(name=name, community=name) for name in parts["communities"]}
+        system["snmp"] = Snmp(communities=communities)
+    return ComposedConfiguration(system=System(**system))
+
+
+def test_the_settings_of_a_fortigates_services_are_read():
+    result = FortinetFortiOSCodec().parse(SERVICES, None)
+    system = result.configuration.system
+
+    assert system.config.contact.value == "noc@example.com"
+    assert system.config.location.value == 'Rack "A", O\'Brien \\ 2'
+    assert {key: (s.address.value, s.version.value) for key, s in system.ntp.servers.items()} == {
+        "1": ("10.1.1.1", 4),
+        "4": ("ntp.example.com", 3),
+    }
+    # A disabled syslog setting holds no server.
+    servers = system.logging.remote_servers.servers
+    assert {key: (s.host.value, s.transport.value, s.port.value) for key, s in servers.items()} == {
+        "syslogd2": ("10.1.1.2", "tcp", 514),
+        "syslogd3": ("10.1.1.3", "udp", 1514),
+    }
+    assert (servers["syslogd2"].source_address, servers["syslogd3"].source_address.value) == (None, "10.1.1.254")
+    assert {key: c.community.value for key, c in system.snmp.communities.items()} == {"1": "<REDACTED>"}
+    paths = [span.path for span in result.metadata.spans]
+    assert ["system", "logging", "remote_servers", "servers", "syslogd"] not in paths
+
+
+def test_empty_strings_and_disabled_settings_read_as_nothing():
+    system = FortinetFortiOSCodec().parse(UNCONFIGURED, None).configuration.system
+
+    assert (system.config.contact, system.config.location) == (None, None)
+    assert system.logging.remote_servers.servers == {}
+    assert system.ntp.servers == {}
+
+
+def test_the_services_render_and_read_back_the_same():
+    config = declared(
+        settings={"hostname": "FGT-1", "contact": "noc", "location": 'Rack "A", O\'Brien \\ 2'},
+        ntp=[{"address": "10.1.1.1", "version": 4}, {"address": "ntp.example.com"}],
+        syslog=[{"host": "10.1.1.2", "transport": "tcp"}, {"host": "10.1.1.3", "port": 514}],
+        communities=["public"],
+    )
+    codec = FortinetFortiOSCodec()
+
+    rendered = codec.render(config, None).payload
+    read = codec.parse(rendered, None).configuration
+
+    assert "config log syslogd setting\n" in rendered and "config log syslogd2 setting\n" in rendered
+    assert ConfigDiffer().diff(desired_config=config, observed_config=read).added == []
+    assert ConfigDiffer().diff(desired_config=config, observed_config=read).changed == []
+
+
+def test_a_value_that_would_break_the_line_is_not_sent():
+    result = _patch(declared(settings={"contact": "one\ntwo"}), UNCONFIGURED)
+
+    assert (result.payload, result.metadata.unrendered) == ("", [["system", "config"]])
+
+
+def test_contact_and_location_are_written_with_quotes_escaped():
+    result = _patch(declared(settings={"contact": "noc", "location": 'Rack "A"'}), UNCONFIGURED)
+
+    assert result.payload == (
+        'config system snmp sysinfo\n    set contact-info "noc"\n    set location "Rack \\"A\\""\nend'
+    )
+    assert result.metadata.unrendered == []
+
+
+def test_a_hostname_and_a_contact_are_each_written_where_fortios_keeps_them():
+    result = _patch(declared(settings={"hostname": "FGT-2", "contact": "noc"}), UNCONFIGURED)
+
+    assert result.payload == (
+        'config system global\n    set hostname "FGT-2"\nend\n'
+        'config system snmp sysinfo\n    set contact-info "noc"\nend'
+    )
+
+
+def test_new_ntp_servers_are_numbered_by_the_fortigate_and_switch_it_to_custom_servers():
+    result = _patch(declared(ntp=[{"address": "10.1.1.1"}, {"address": "10.1.1.2", "version": 3}]), UNCONFIGURED)
+
+    assert result.payload.splitlines() == [
+        "config system ntp",
+        "    set type custom",
+        "    config ntpserver",
+        "        edit 0",
+        '            set server "10.1.1.1"',
+        "        next",
+        "        edit 0",
+        '            set server "10.1.1.2"',
+        "            set ntpv3 enable",
+        "        next",
+        "    end",
+        "end",
+    ]
+
+
+def test_a_changed_ntp_server_is_written_under_the_number_it_has_on_the_fortigate():
+    result = _patch(declared(ntp=[{"address": "ntp.example.com", "version": 4}]), SERVICES)
+
+    assert result.payload == (
+        "config system ntp\n    config ntpserver\n        edit 4\n            set ntpv3 disable\n"
+        "        next\n    end\nend"
+    )
+
+
+def test_with_prune_an_ntp_server_that_is_not_declared_is_deleted_after_the_new_one_is_there():
+    result = _patch(declared(ntp=[{"address": "10.9.9.9"}]), SERVICES, prune=True)
+
+    ntp = result.payload.split("config system ntp\n")[1].split("\nconfig log")[0]
+    assert ntp.index('set server "10.9.9.9"') < ntp.index("delete 1") < ntp.index("delete 4")
+
+
+def test_the_last_custom_ntp_server_is_not_deleted():
+    # FortiOS refuses it while custom servers are what it uses.
+    result = _patch(declared(), SERVICES, prune=True)
+
+    assert "delete" not in result.payload
+    assert ["system", "ntp", "servers", "1"] in result.metadata.unrendered
+
+
+def test_a_new_syslog_server_takes_a_free_setting_and_the_defaults_it_does_not_declare():
+    result = _patch(declared(syslog=[{"host": "10.1.1.4"}, {"host": "10.1.1.5", "transport": "tcp"}]), SERVICES)
+
+    # syslogd2 and syslogd3 are taken.
+    assert result.payload.splitlines() == [
+        "config log syslogd setting",
+        "    set status enable",
+        '    set server "10.1.1.4"',
+        "    set port 514",
+        "    set mode udp",
+        "    unset source-ip",
+        "end",
+        "config log syslogd4 setting",
+        "    set status enable",
+        '    set server "10.1.1.5"',
+        "    set port 514",
+        "    set mode reliable",
+        "    unset source-ip",
+        "end",
+    ]
+
+
+def test_a_changed_syslog_server_is_written_to_the_setting_that_holds_it():
+    result = _patch(declared(syslog=[{"host": "10.1.1.2", "transport": "udp"}]), SERVICES)
+
+    assert result.payload == "config log syslogd2 setting\n    set mode udp\nend"
+
+
+@pytest.mark.parametrize(
+    "server",
+    [
+        {"host": "10.1.1.4", "port": 1514},
+        # The setting has port 1514: FortiOS would ask to confirm any change to it, and put 514 back.
+        {"host": "10.1.1.3", "transport": "tcp"},
+    ],
+    ids=["new", "changed"],
+)
+def test_a_syslog_server_on_another_port_than_514_is_not_written(server):
+    result = _patch(declared(syslog=[server]), SERVICES)
+
+    assert result.payload == ""
+    assert len(result.metadata.unrendered) == 1
+
+
+def test_a_syslog_server_can_be_moved_to_port_514():
+    result = _patch(declared(syslog=[{"host": "10.1.1.3", "port": 514}]), SERVICES)
+
+    assert result.payload == "config log syslogd3 setting\n    set port 514\nend"
+
+
+def test_with_prune_a_syslog_server_that_is_not_declared_is_disabled():
+    result = _patch(declared(syslog=[{"host": "10.1.1.2"}]), SERVICES, prune=True)
+
+    assert "config log syslogd3 setting\n    set status disable\nend" in result.payload
+    assert "syslogd2" not in result.payload
+
+
+def test_an_snmp_community_is_added_when_the_fortigate_has_none():
+    result = _patch(declared(communities=["s3cret"]), UNCONFIGURED)
+
+    assert result.payload == ('config system snmp community\n    edit 0\n        set name "s3cret"\n    next\nend')
+
+
+def test_a_masked_community_stands_for_the_declared_one_and_is_never_deleted():
+    assert _patch(declared(communities=["s3cret"]), SERVICES).payload == ""
+
+    pruned = _patch(declared(), SERVICES, prune=True)
+
+    assert "snmp" not in pruned.payload
+    assert ["system", "snmp", "communities", "1"] in pruned.metadata.unrendered
 
 
 def test_the_header_the_device_writes_ahead_of_the_configuration_is_dropped():
@@ -876,6 +1176,17 @@ def test_a_rejection_that_quotes_a_value_is_not_repeated():
     assert (
         str(caught.value) == "The device rejected the configuration: value parse error; Command fail; Return code -651"
     )
+
+
+def test_a_setting_the_device_asks_to_confirm_is_an_error():
+    # Without a terminal the question stays unanswered, and FortiOS keeps the old value without reporting an error.
+    answer = (
+        "FGT-1 (setting) # Port 1514 is different from default port 514.\nDo you want to continue? (y/n)Port set to 514"
+    )
+    connection = FakeConnection({None: answer})
+
+    with pytest.raises(DriverException, match="asked to confirm"):
+        asyncio.run(transport_on(connection).apply("config log syslogd setting\n    set port 1514\nend"))
 
 
 def test_a_configuration_that_does_not_finish_is_a_connection_timeout(monkeypatch):
