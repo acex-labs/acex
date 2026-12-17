@@ -179,15 +179,61 @@ def test_lines_the_syntax_has_no_field_for_are_unmatched_with_the_indent_the_dev
     assert not any(line.strip() in framing.CLOSERS for line, _ in unmatched)
 
 
-def test_a_patch_leaves_every_change_unrendered_until_fortios_removals_are_written():
-    desired = ComposedConfiguration(system=System(config=SystemConfig(hostname="FGT-2")))
-    observed = FortinetFortiOSCodec().parse(SHOW_FULL_CONFIGURATION, None).configuration
-    diff = ConfigDiffer().diff(desired_config=desired, observed_config=observed)
+def _patch(desired: ComposedConfiguration, observed: str = SHOW_FULL_CONFIGURATION, prune: bool = False):
+    """The patch from a configuration read from a device to `desired`, as a patch job makes it."""
+    codec = FortinetFortiOSCodec()
+    read = codec.parse(observed, None).configuration if observed else ComposedConfiguration()
+    diff = ConfigDiffer().diff(desired_config=desired, observed_config=read)
+    return codec.render_patch(diff.scoped([], prune), None)
 
-    result = FortinetFortiOSCodec().render_patch(diff, None)
+
+def _system(**settings) -> ComposedConfiguration:
+    return ComposedConfiguration(system=System(config=SystemConfig(**settings)))
+
+
+def test_a_changed_hostname_is_patched_as_fortios_writes_it():
+    result = _patch(_system(hostname="FGT-2"))
+
+    assert result.payload == 'config system global\n    set hostname "FGT-2"\nend'
+    assert result.metadata.unrendered == []
+    assert FortinetFortiOSCodec().parse(result.payload, None).configuration.system.config.hostname.value == "FGT-2"
+
+
+def test_a_device_that_already_matches_gets_an_empty_patch():
+    result = _patch(_system(hostname="FGT-1"))
+
+    assert (result.payload, result.metadata.unrendered) == ("", [])
+
+
+def test_a_hostname_that_is_not_declared_is_never_removed():
+    pruned = _patch(ComposedConfiguration(), prune=True)
+
+    # `unset hostname` would give the unit its model name back, which reads as a hostname again.
+    assert (pruned.payload, pruned.metadata.unrendered) == ("", [["system", "config"]])
+    assert _patch(ComposedConfiguration()).payload == ""
+
+
+def test_with_prune_the_hostname_is_kept_when_only_another_setting_is_declared():
+    result = _patch(_system(contact="noc"), prune=True)
+
+    assert (result.payload, result.metadata.unrendered) == ("", [["system", "config"]])
+
+
+@pytest.mark.parametrize("observed", [SHOW_FULL_CONFIGURATION, ""], ids=["changed", "added"])
+def test_a_setting_fortios_has_no_line_for_is_unrendered_and_nothing_is_sent_for_it(observed):
+    hostname = {"hostname": "FGT-1"} if observed else {}
+
+    result = _patch(_system(contact="noc", **hostname), observed)
 
     assert result.payload == ""
     assert result.metadata.unrendered == [["system", "config"]]
+
+
+def test_the_hostname_is_patched_beside_a_setting_fortios_has_no_line_for():
+    result = _patch(_system(hostname="FGT-2", contact="noc"))
+
+    assert result.payload == 'config system global\n    set hostname "FGT-2"\nend'
+    assert result.metadata.unrendered == []
 
 
 def test_the_header_the_device_writes_ahead_of_the_configuration_is_dropped():
@@ -244,6 +290,58 @@ def test_secrets_are_masked_and_the_rest_of_the_line_and_the_configuration_are_k
     assert FortinetFortiOSCodec().mask(UNMASKED) == MASKED
 
 
+# `set name` is a secret only where it names an SNMP community, so every other name has to survive.
+COMMUNITIES = """\
+config system snmp community
+    edit 1
+        set name "{secret}"
+        config hosts
+            edit 1
+                set ip 10.1.1.9 255.255.255.255
+            next
+        end
+    next
+    edit 2
+        set name "{secret}"
+    next
+end
+config switch-controller snmp-community
+    edit 1
+        set name "{secret}"
+    next
+end
+config wireless-controller snmp
+    config community
+        edit 1
+            set name "{secret}"
+        next
+    end
+end
+config switch-controller managed-switch
+    edit "S124EN0000000001"
+        config snmp-community
+            edit 1
+                set name "{secret}"
+            next
+        end
+        set name "access-switch"
+    next
+end
+config system replacemsg-group
+    edit 1
+        set name "kept"
+    next
+end
+"""
+
+
+def test_snmp_community_strings_are_masked_and_no_other_name():
+    masked = FortinetFortiOSCodec().mask(COMMUNITIES.format(secret="s3cret community"))
+
+    assert masked == COMMUNITIES.format(secret="<REDACTED>")
+    assert FortinetFortiOSCodec().mask(masked) == masked
+
+
 def test_masking_twice_changes_nothing():
     once = FortinetFortiOSCodec().mask(UNMASKED)
 
@@ -254,6 +352,38 @@ def test_a_configuration_without_secrets_is_not_changed_by_masking():
     clean = framing.insert(MAPPER_TEXT).text
 
     assert FortinetFortiOSNormalizer().mask(clean).config == clean
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "passwd1",
+        "auth-password-l1",
+        "inter-controller-key",
+        "ppk-secret",
+        "proxy-password",
+        "sim1-pin",
+        "a-setting-the-driver-has-never-heard-of",
+    ],
+)
+def test_a_value_the_device_keeps_encrypted_is_masked_whatever_the_setting_is_called(name):
+    text = f"config system x\n    set {name} ENC SH2abcdefghijklmnopqrstuvwxyz==\nend\n"
+
+    assert FortinetFortiOSCodec().mask(text) == f"config system x\n    set {name} ENC <REDACTED>\nend\n"
+
+
+def test_two_reads_of_a_device_that_has_not_changed_mask_to_the_same_configuration():
+    first = 'config system x\n    set sim1-pin ENC SH2aaaaaaaaaaaaaaaaaaaaaaaaaa==\n    set hostname "a"\nend\n'
+    second = first.replace("aaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbb")
+
+    assert first != second
+    assert FortinetFortiOSCodec().mask(first) == FortinetFortiOSCodec().mask(second)
+
+
+def test_a_setting_that_only_mentions_enc_is_not_masked():
+    text = 'config system x\n    set description "ENC is a word here"\n    set mode ENC\nend\n'
+
+    assert FortinetFortiOSCodec().mask(text) == text
 
 
 GET_SYSTEM_STATUS = """\
@@ -333,6 +463,7 @@ class FakeFortiOS:
         outputs,
         page=3,
         name="FGT-1",
+        sign="#",
         pager=True,
         cut_after=None,
         keys_taken=True,
@@ -342,6 +473,7 @@ class FakeFortiOS:
         self.outputs = outputs
         self.page = page
         self.name = name
+        self.sign = sign
         self.pager = pager
         self.cut_after = cut_after
         self.keys_taken = keys_taken
@@ -414,7 +546,7 @@ class FakeSession:
 
     async def _serve(self):
         d = self.device
-        prompt = f"{d.name} # "
+        prompt = f"{d.name} {d.sign} "
         self._say(prompt)
         while True:
             command = await self._line()
@@ -529,16 +661,63 @@ def test_a_command_that_fits_on_one_page_is_not_given_a_key():
     assert unit.sessions[0].keys == 0
 
 
-def test_each_command_runs_in_its_own_session_and_answers_in_order():
+def test_the_commands_of_a_request_are_typed_into_one_session_and_answer_in_order():
     unit = FakeFortiOS({"get system status": "status\n", "get system performance status": "perf\n"})
 
     answers = asyncio.run(transport_on(unit).execute(["get system status", "get system performance status"]))
 
     assert answers == ["status\n", "perf\n"]
-    assert [s.lines for s in unit.sessions] == [
-        ["get system status", "exit"],
-        ["get system performance status", "exit"],
-    ]
+    assert [s.lines for s in unit.sessions] == [["get system status", "get system performance status", "exit"]]
+
+
+def test_the_ping_options_set_in_a_request_are_in_force_for_the_ping_after_them():
+    commands = ["execute ping-options df-bit yes", "execute ping-options data-size 5000", "execute ping 192.0.2.1"]
+    unit = FakeFortiOS({commands[0]: "", commands[1]: "", commands[2]: "PING 192.0.2.1: 5000 data bytes\n"})
+
+    answers = asyncio.run(transport_on(unit).execute(commands))
+
+    assert answers == ["\n", "\n", "PING 192.0.2.1: 5000 data bytes\n"]
+    assert len(unit.sessions) == 1
+
+
+def test_a_command_after_one_that_took_pages_is_answered_whole(monkeypatch):
+    unit = FakeFortiOS({"show system interface": LONG_CONFIGURATION, "get system status": "status\n"}, page=7)
+    transport = transport_on(unit)
+    monkeypatch.setattr(fortios, "PAGE_KEYS", b" " * 4)
+
+    answers = asyncio.run(transport.execute(["show system interface", "get system status"]))
+
+    assert answers == [LONG_CONFIGURATION, "status\n"]
+    assert len(unit.sessions) == 1
+
+
+def test_a_request_without_commands_opens_no_session():
+    unit = FakeFortiOS({})
+
+    assert asyncio.run(transport_on(unit).execute([])) == []
+    assert unit.sessions == []
+
+
+@pytest.mark.parametrize(
+    "prompt", ["FGT-1 # ", "FGT-1 (global) # ", "FGT-1 $ ", "FGT-1 (root) $ ", "FGT-1 $ " + " " * 32]
+)
+def test_a_line_that_ends_in_hash_or_dollar_is_a_prompt(prompt):
+    assert fortios.PROMPT_LINE.match(prompt)
+
+
+@pytest.mark.parametrize("line", ["set comments $", "price in $ ", "FGT-1 $ x", "FGT-1 #x"])
+def test_a_line_that_is_not_a_prompt_is_not_taken_for_one(line):
+    assert not fortios.PROMPT_LINE.match(line)
+
+
+def test_an_administrator_whose_prompt_ends_in_dollar_reads_and_runs_commands():
+    unit = FakeFortiOS(
+        {"show full-configuration": SHOW_FULL_CONFIGURATION, "get system status": "status\n"}, page=4, sign="$"
+    )
+    transport = transport_on(unit)
+
+    assert asyncio.run(transport.get_config()) == SHOW_FULL_CONFIGURATION
+    assert asyncio.run(transport.execute(["get system status"])) == ["status\n"]
 
 
 def test_a_line_in_the_output_that_looks_like_a_prompt_is_not_taken_for_the_end():

@@ -49,6 +49,7 @@ class Signals:
     CPU = Signal.metric("system.cpu_utilization")
     MEMORY_USED = Signal.metric("system.memory_used")
     MEMORY_FREE = Signal.metric("system.memory_free")
+    MEMORY_UTILIZATION = Signal.metric("system.memory_utilization")
     FANS = Signal.metric("hardware.fan_status")
     PSUS = Signal.metric("hardware.psu_status")
     IN_OCTETS = Signal.metric("interface.in_octets")

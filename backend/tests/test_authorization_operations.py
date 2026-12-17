@@ -57,12 +57,20 @@ PERSON_HOLDS = frozenset(
         "audit.sessions.read",
         "vulnerabilities.accept_risk",
         "observability.metrics.read",
+        "observability.secrets.reveal",
         "oper.read",
         "oper.write",
     }
 )
 SERVICE_HOLDS = frozenset(
-    {"credentials.reveal", "workflows.runs.read", "workers.connect", "workers.report", "oper.write"}
+    {
+        "credentials.reveal",
+        "observability.secrets.reveal",
+        "workflows.runs.read",
+        "workers.connect",
+        "workers.report",
+        "oper.write",
+    }
 )
 
 
@@ -387,7 +395,8 @@ class TestLog:
         ) in named
         assert (
             "'acex-worker' does not hold the permission operations.execute; its roles are acex-service, "
-            "credentials.reveal, offline_access, oper.write, workers.connect, workers.report, workflows.runs.read. Set"
+            "credentials.reveal, observability.secrets.reveal, offline_access, oper.write, workers.connect, "
+            "workers.report, workflows.runs.read. Set"
         ) in worker
 
     def should_say_it_once_per_caller_and_route(self, stub_app, caplog):

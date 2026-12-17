@@ -19,6 +19,12 @@ class FG_40F(FortiGateDevice):
     notes: str | None = "1 x WAN plus 4 x internal, all RJ-45."
 
 
+class FG_40F_3G4G(FortiGateDevice):
+    models: list[str] = ["FortiGate-40F-3G4G", "FG-40F-3G4G"]
+    ports: list[PortGroup] = [PortGroup(count=5, speeds=GE, media=PortMedia.rj45)]
+    notes: str | None = "A 40F with an LTE modem: 1 x WAN plus 4 x internal, all RJ-45."
+
+
 class FG_60F(FortiGateDevice):
     models: list[str] = ["FortiGate-60F", "FG-60F"]
     ports: list[PortGroup] = [PortGroup(count=10, speeds=GE, media=PortMedia.rj45)]

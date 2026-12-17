@@ -28,6 +28,7 @@
               "audit.sessions.read",
               "vulnerabilities.accept_risk",
               "observability.metrics.read",
+              "observability.secrets.reveal",
               "oper.read",
               "oper.write"
             ]
@@ -42,6 +43,7 @@
           "client": {
             "acex": [
               "credentials.reveal",
+              "observability.secrets.reveal",
               "workflows.runs.read",
               "workers.connect",
               "workers.report",
@@ -120,6 +122,10 @@
         {
           "name": "observability.metrics.read",
           "description": "Allows to read metrics, the time series that telemetry collects."
+        },
+        {
+          "name": "observability.secrets.reveal",
+          "description": "Allows to read what telemetry logs in with in the clear: SNMP communities and passwords, and the login to InfluxDB."
         },
         {
           "name": "oper.read",

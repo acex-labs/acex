@@ -1,4 +1,7 @@
-from acex_client import Acex
+import httpx
+from acex_client import Acex, AcexConnectionError, AcexTimeoutError
+
+from acex_cli.errors import CliError
 
 
 def _innermost_exception_message(exc: Exception) -> str:
@@ -10,11 +13,16 @@ def _innermost_exception_message(exc: Exception) -> str:
 
 def get_sdk(context):
     if not context:
-        raise RuntimeError("No active context. Use 'acex context use' to select one.")
+        raise CliError("No active context. Add one with 'acex context add' or choose one with 'acex context use'.")
     url = context.get("url")
     if not url:
-        raise RuntimeError("Active context saknar 'url'.")
+        raise CliError("The active context has no url. Set it with 'acex context add'.")
 
     verify = context.get("verify_ssl", True)
-    client = Acex(base_url=f"{url}/", verify=verify)
-    return client
+    # The client reads the login settings from the server before it has a way to wrap what goes wrong.
+    try:
+        return Acex(base_url=f"{url}/", verify=verify)
+    except httpx.TimeoutException as error:
+        raise AcexTimeoutError(str(error)) from error
+    except httpx.TransportError as error:
+        raise AcexConnectionError(str(error)) from error

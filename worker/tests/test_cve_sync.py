@@ -137,6 +137,50 @@ def test_a_product_never_synced_is_fetched_whole_and_reported_synced(monkeypatch
     assert (result.targets, result.fetched) == (["cpe:2.3:o:cisco:ios_xe"], 1)
 
 
+def matched_item(cve_id: str, matches: int) -> dict:
+    item = nvd_item(cve_id)
+    criteria = [{"vulnerable": True, "criteria": "cpe:2.3:o:juniper:junos:*"}] * matches
+    item["cve"]["configurations"] = [{"nodes": [{"operator": "OR", "cpeMatch": criteria}]}]
+    return item
+
+
+def test_matches_counts_cpe_matches_across_configurations_and_nodes():
+    item = matched_item("CVE-2026-1", 3)
+    item["cve"]["configurations"].append({"nodes": [{"cpeMatch": [{}, {}]}, {"cpeMatch": [{}]}]})
+
+    assert NvdCve(item).matches == 6
+    assert NvdCve(nvd_item()).matches == 0
+
+
+def test_a_page_is_split_so_no_batch_carries_more_than_max_matches(monkeypatch):
+    monkeypatch.setattr("acex_worker.handlers.cve_sync.MAX_MATCHES", 10)
+    cves = [NvdCve(matched_item(f"CVE-2026-{n}", size)) for n, size in enumerate([4, 6, 1, 12, 0, 9])]
+
+    batches = CveSyncHandler.batches(cves)
+
+    assert [[cve.matches for cve in batch] for batch in batches] == [[4, 6], [1], [12], [0, 9]]
+
+
+def test_cves_without_matches_stay_in_one_batch():
+    cves = [NvdCve(nvd_item(f"CVE-2026-{n}")) for n in range(500)]
+
+    assert [len(batch) for batch in CveSyncHandler.batches(cves)] == [500]
+
+
+def test_a_page_is_stored_in_batches(monkeypatch):
+    monkeypatch.setattr("acex_worker.handlers.cve_sync.MAX_MATCHES", 10)
+    handler = CveSyncHandler()
+    page = [matched_item("CVE-2026-1", 8), matched_item("CVE-2026-2", 8), matched_item("CVE-2026-3", 2)]
+    monkeypatch.setattr(handler, "_pages", lambda _product, _params, _key: iter([page]))
+    client = sync_client(JUNOS)
+
+    result = handler.handle(client, JOB.model_copy(update={"data": {"targets": [JUNOS.cpe]}}))
+
+    stored = [[cve.cve_id for cve in call.kwargs["payload"]] for call in client.cves.bulk_create.call_args_list]
+    assert stored == [["CVE-2026-1"], ["CVE-2026-2", "CVE-2026-3"]]
+    assert result.fetched == 3
+
+
 def test_a_synced_product_fetches_what_nvd_changed_since_in_accepted_windows(monkeypatch):
     handler = CveSyncHandler()
     last_synced = datetime.now(UTC) - timedelta(days=200)

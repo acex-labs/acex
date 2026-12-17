@@ -33,9 +33,11 @@ PAGE_KEYS = b" " * 32
 TERMINAL = "vt100"
 ECHO_WRAP = " \x08"
 
-# A prompt is `FGT-1 # ` or `FGT-1 (global) # `: the name follows the hostname, which a configuration can change.
+# A prompt is `FGT-1 # ` or `FGT-1 (global) # `: the name follows the hostname, which a configuration can change. It
+# ends in `$` instead of `#` for an administrator whose profile is not the super administrator's (seen with a profile
+# that has read access only), and a session that never sees its prompt waits until it times out.
 # The keys left over from the pager are echoed after the last one.
-PROMPT_LINE = re.compile(r"^\S+(?: \([^)]*\))? #[ \x08]*$")
+PROMPT_LINE = re.compile(r"^\S+(?: \([^)]*\))? [#$][ \x08]*$")
 
 # How long nothing may arrive after what looks like a prompt for it to be the prompt: a line of a configuration can
 # look like one.
@@ -86,17 +88,20 @@ def shape(text: str) -> str:
 
 
 class FortinetFortiOSTransport(Transport[str]):
-    """SSH to FortiOS over asyncssh. A command is typed into a CLI session of its own, the pager is answered with a
-    key for every page, and the output is cut out from before the prompt the session prints when it is done. Payloads
-    are CLI text, one command per line. Nothing in the device is changed to read it.
+    """SSH to FortiOS over asyncssh. The commands of a request are typed one after the other into one CLI session,
+    as an engineer types them, so what one sets for the session (`execute ping-options df-bit yes`) is in force for
+    the next. The pager is answered with a key for every page, and the output of a command is cut out from before the
+    prompt the session prints when it is done. Payloads are CLI text, one command per line. Nothing in the device is
+    changed to read it.
 
     A read that is not complete is an error: the pager still holding the output, a session that ended early, a
     configuration without its header or its last line, or a unit with VDOMs read without its global part (an
     administrator limited to one VDOM sees only that VDOM).
 
     Checked on a FortiGate-VM 7.6.8 (ARM64 KVM, unlicensed), with one VDOM and with VDOMs enabled, as the global
-    administrator. Not checked: an administrator limited to one VDOM, an administrator profile with read access only,
-    and other FortiOS versions."""
+    administrator. Checked on a FortiGate 40F 7.2.6 with one VDOM, as the super administrator and as an administrator
+    whose profile has read access only: that one reads the whole configuration but for the other administrators, runs
+    commands, and is refused a write. Not checked: an administrator limited to one VDOM, and other FortiOS versions."""
 
     connection_types = {ConnectionType.ssh}
 
@@ -146,17 +151,37 @@ class FortinetFortiOSTransport(Transport[str]):
         return output
 
     async def execute(self, request: list[str]) -> list[str]:
-        return [await self.run(command, self.COMMAND_TIMEOUT) for command in request]
+        return await self.run_all(request, self.COMMAND_TIMEOUT)
 
     async def run(self, command: str, timeout: float) -> str:
-        """The output of one command, with the pager answered, without the echo of the command and the prompt."""
+        """The output of one command, in a session of its own."""
+        return (await self.run_all([command], timeout))[0]
+
+    async def run_all(self, commands: list[str], timeout: float) -> list[str]:
+        """The output of each command, typed one after the other into one session. `timeout` is for opening the
+        session and for each command."""
+        if not commands:
+            return []
+        process = await self.within(
+            timeout, "Opening a session", self.conn.create_process(encoding=None, term_type=TERMINAL)
+        )
         try:
-            text = await asyncio.wait_for(self.read(command), timeout)
-        except TimeoutError as e:
-            raise ConnectionTimeout(f"{command} did not finish within {timeout:.0f} s") from e
+            await self.within(timeout, "The first prompt", self.collect(process, answering=False))
+            outputs = [await self.type_in(process, command, timeout) for command in commands]
+            process.stdin.write(b"exit\n")
+            return outputs
+        finally:
+            process.close()
+
+    async def type_in(self, process, command: str, timeout: float) -> str:
+        """The output of `command` typed into a session that is at its prompt, with the pager answered, without the
+        echo of the command and the prompt."""
+        process.stdin.write(command.encode() + b"\n")
+        text = await self.within(timeout, command, self.collect(process, answering=True))
         text = MORE_ERASED.sub("", text).replace("\r", "")
         first, _, rest = text.partition("\n")
-        if first.replace(ECHO_WRAP, "") == command:
+        # Keys left over from the pager of an earlier command can still be in front of the echo.
+        if first.replace(ECHO_WRAP, "").strip() == command.strip():
             text = rest
         if MORE in text:
             raise DriverException(f"The output of {command} was cut off by the pager ({shape(text)})")
@@ -165,18 +190,12 @@ class FortinetFortiOSTransport(Transport[str]):
             raise DriverException(f"The session did not end at a prompt after {command} ({shape(text)})")
         return "\n".join(lines[:-1]).rstrip("\n") + "\n"
 
-    async def read(self, command: str) -> str:
-        """What the session prints for `command`, up to and including the prompt that follows, with the markers of
-        the pager still in it."""
-        process = await self.conn.create_process(encoding=None, term_type=TERMINAL)
+    @staticmethod
+    async def within(timeout: float, what: str, awaitable):
         try:
-            await self.collect(process, answering=False)
-            process.stdin.write(command.encode() + b"\n")
-            text = await self.collect(process, answering=True)
-            process.stdin.write(b"exit\n")
-            return text
-        finally:
-            process.close()
+            return await asyncio.wait_for(awaitable, timeout)
+        except TimeoutError as e:
+            raise ConnectionTimeout(f"{what} did not finish within {timeout:.0f} s") from e
 
     @staticmethod
     async def collect(process, answering: bool) -> str:

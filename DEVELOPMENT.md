@@ -124,11 +124,11 @@ poetry install
 
 ## Package Dependencies
 
-- `acex` (backend) - No internal dependencies
-- `acex-cli` - Depends on `acex` (via `path = "../backend"`)
-- `acex-worker` - Depends on `acex` (via `path = "../backend"`)
+- `acex` (backend) - Depends on `acex-devkit`
+- `acex-cli` - Depends on `acex-client`, `acex-devkit` and the Cisco driver
+- `acex-worker` - Depends on `acex-client` and `acex-devkit`
 
-The dependencies use local paths during development, so changes in backend are immediately available in CLI and Worker.
+The dependencies use local paths during development (`path = "../devkit"`, editable), so a change in devkit or client is live in every package that uses it.
 
 ## Adding Dependencies
 

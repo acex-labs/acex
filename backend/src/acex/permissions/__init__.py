@@ -87,6 +87,12 @@ _ALL = (
         VULNERABILITIES,
     ),
     Permission("observability.metrics.read", "read metrics, the time series that telemetry collects", OBSERVABILITY),
+    Permission(
+        "observability.secrets.reveal",
+        "read what telemetry logs in with in the clear: SNMP communities and passwords, and the login to InfluxDB",
+        OBSERVABILITY,
+        sensitive=True,
+    ),
     Permission("oper.read", "read the operational state that drivers last collected from the nodes", OPER),
     Permission("oper.write", "send the operational state a collector read from a node", OPER),
 )
