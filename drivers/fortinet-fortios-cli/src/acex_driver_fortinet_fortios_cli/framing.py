@@ -23,6 +23,13 @@ ENTRY = re.compile(
 )
 
 
+def untyped(header: str) -> str:
+    """An interface line without its type, which is how an entry the device already has is entered. Its type is set
+    when it is added: set again with another setting, FortiOS takes the role back."""
+    entry = ENTRY.match(header)
+    return f"{entry['table']} {entry['edit']}" if entry else header
+
+
 @dataclass
 class Layout:
     """The text in the other framing, and where the lines went. Line numbers are 1-based. `numbers` maps a line

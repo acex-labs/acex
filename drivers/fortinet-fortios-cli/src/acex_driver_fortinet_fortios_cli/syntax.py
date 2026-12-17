@@ -1,10 +1,11 @@
 import re
 from typing import Any
 
-from acex_devkit.drivers.mapper import Augment, Block, Choice, Context, Item, Line, Section, Token
+from acex_devkit.drivers.mapper import Augment, Block, Choice, Context, Item, Line, Mount, Section, Token
 from acex_devkit.drivers.mapper.syntax import Tree
 from acex_devkit.models.composed_configuration import (
     ComposedConfiguration,
+    NetworkInstance,
     Ntp,
     NtpServer,
     Snmp,
@@ -78,6 +79,21 @@ class LoopbackName(Token):
     one ACEX has an index for, and is left alone."""
 
     regex = r"loopback\d+"
+
+
+class VrfId(Token):
+    """What FortiOS calls a network instance: a number, where ACEX names the default one `global`. VRF 0 is the
+    default one. An instance that has a name and no number is not written."""
+
+    regex = r"\d+"
+
+    def parse(self, text: str) -> str:
+        return NetworkInstance.DEFAULT if int(text) == 0 else str(int(text))
+
+    def render(self, value: Any) -> str | None:
+        if value == NetworkInstance.DEFAULT:
+            return "0"
+        return str(value) if str(value).isdigit() else None
 
 
 class SyslogMode(Token):
@@ -290,6 +306,12 @@ def interface_lines(*own: Any) -> tuple:
     needs its interface before its number."""
     return (
         FortiOSInterfaceSyntax(),
+        Mount(
+            "set vrf {vrf}",
+            at="network_instances.{vrf}.interfaces",
+            default={"vrf": NetworkInstance.DEFAULT},
+            vrf=VrfId(),
+        ),
         *own,
         Line('set description "{description}"', description=Quoted()),
         Line("set ip {ipv4:ipv4_mask}"),

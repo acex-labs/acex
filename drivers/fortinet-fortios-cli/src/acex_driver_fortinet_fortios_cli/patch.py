@@ -4,7 +4,9 @@ from acex_devkit.configdiffer import ComponentChange, ComponentDiffOp, Diff
 from acex_devkit.drivers.mapper.patch import Patch, Rendered
 from acex_devkit.drivers.mapper.syntax import Tree
 from acex_devkit.models.codec_result import RenderMetadata, RenderResult
+from acex_devkit.models.composed_configuration import NetworkInstance
 
+from acex_driver_fortinet_fortios_cli.framing import untyped
 from acex_driver_fortinet_fortios_cli.syntax import SYSLOG_SLOTS, Quoted
 
 NTP_SERVERS = ["system", "ntp", "servers"]
@@ -13,6 +15,7 @@ COMMUNITIES = ["system", "snmp", "communities"]
 SNMP_USERS = ["system", "snmp", "users"]
 INTERFACES = ["interfaces"]
 AUGMENTS = "augments"
+DEFAULT_INSTANCE = ["network_instances", NetworkInstance.DEFAULT]
 
 # The port FortiOS sends syslog to unless told otherwise.
 SYSLOG_PORT = 514
@@ -54,13 +57,33 @@ class FortinetFortiOSPatch(Patch):
         return RenderResult(payload="\n".join(self.joined()), metadata=RenderMetadata(unrendered=self.unrendered))
 
     def expressed(self, changes: list[ComponentChange], rendered: Rendered) -> list[ComponentChange]:
-        """An augment added or changed is not a component with lines of its own: its lines are those of what it is
-        on."""
-        return super().expressed([c for c in changes if rendered is self.observed or not self.augmented(c)], rendered)
+        """What is added or changed has lines of its own, unless its lines are those of what it is on: an augment
+        is, and so is the place of an interface or a VLAN in the default network instance."""
+        if rendered is self.desired:
+            written = self.written_interfaces(changes)
+            changes = [c for c in changes if not self.augmented(c) and not self.implied(c, written)]
+        return super().expressed(changes, rendered)
 
     @staticmethod
     def augmented(change: ComponentChange) -> bool:
         return len(change.path) > 2 and change.path[-2] == AUGMENTS
+
+    def written_interfaces(self, changes: list[ComponentChange]) -> list[ComponentChange]:
+        return [c for c in changes if c.path[:1] == INTERFACES and len(c.path) == 2 and self.desired.has(c.path)]
+
+    @staticmethod
+    def implied(change: ComponentChange, interfaces: list[ComponentChange]) -> bool:
+        """Whether the change is the interface being in the default network instance, which a FortiGate always has,
+        or the VLAN it is on, which FortiOS holds as the number the interface carries and has no line for."""
+        path = change.path
+        if path == DEFAULT_INSTANCE:
+            return change.op == ComponentDiffOp.ADD and bool(interfaces)
+        if path[:3] == [*DEFAULT_INSTANCE, "interfaces"] and len(path) in (4, 5):
+            return any(path[3] == interface.path[1] for interface in interfaces)
+        if path[:3] == [*DEFAULT_INSTANCE, "vlans"] and len(path) == 4:
+            number = Tree.value(change.after, "vlan_id")
+            return number is not None and any(Tree.value(i.after, "vlan_id") == number for i in interfaces)
+        return False
 
     def write_augments(self, changes: list[ComponentChange], written: set[tuple[str, ...]]) -> None:
         """What an augment holds, for what it is on, unless what it is on is written whole or by its changes."""
@@ -75,7 +98,7 @@ class FortinetFortiOSPatch(Patch):
                 for path, (start, _) in self.desired.spans.items()
                 if path[:-2] == target and path[-2] == AUGMENTS
             }
-            self.blocks += self.field_blocks(fields)
+            self.blocks += self.entered(self.field_blocks(fields))
 
     def write(self, change: ComponentChange) -> None:
         parent = change.path[:-1]
@@ -87,8 +110,11 @@ class FortinetFortiOSPatch(Patch):
             self.unrendered.append(change.path)
             return
         blocks = self.field_blocks(fields)
-        if parent == INTERFACES and change.op == ComponentDiffOp.ADD:
-            blocks[0][1].insert(0, f'{self.indent}set vdom "{VDOM}"')
+        if parent == INTERFACES:
+            if change.op == ComponentDiffOp.ADD:
+                blocks[0][1].insert(0, f'{self.indent}set vdom "{VDOM}"')
+            else:
+                blocks = self.entered(blocks)
         if parent in (NTP_SERVERS, COMMUNITIES):
             self.number_entry(change, blocks[0][0])
         if parent == NTP_SERVERS and change.op == ComponentDiffOp.ADD:
@@ -96,6 +122,11 @@ class FortinetFortiOSPatch(Patch):
                 self.blocks.append((blocks[0][0][:1], [f"{self.indent}set type custom"]))
             self.new_ntp_servers += 1
         self.blocks += blocks
+
+    @staticmethod
+    def entered(blocks: list[tuple[list[str], list[str]]]) -> list[tuple[list[str], list[str]]]:
+        """The blocks for interfaces the device has, which are entered by name."""
+        return [([untyped(header) for header in headers], lines) for headers, lines in blocks]
 
     def field_blocks(self, fields: dict[str, int]) -> list[tuple[list[str], list[str]]]:
         """The lines of `fields` in the order the syntax has them, each under the headers they sit in."""

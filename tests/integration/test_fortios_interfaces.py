@@ -11,11 +11,13 @@ from acex_devkit.drivers.mapper.syntax import Tree
 from acex_devkit.models.composed_configuration import ComposedConfiguration
 from acex_driver_fortinet_fortios_cli import framing
 from acex_driver_fortinet_fortios_cli.codec import FortinetFortiOSCodec
+from acex_driver_fortinet_fortios_cli.syntax import VrfId
 
 DEVICE = """\
 config system interface
     edit "wan"
         set vdom "root"
+        set vrf 0
         set mode dhcp
         set allowaccess ping
         set type physical
@@ -26,6 +28,7 @@ config system interface
     next
     edit "lan"
         set vdom "root"
+        set vrf 0
         set ip 198.18.9.1 255.255.255.0
         set type hard-switch
         set role lan
@@ -45,6 +48,7 @@ config system interface
     next
     edit "loopback0"
         set vdom "root"
+        set vrf 0
         set ip 198.18.255.1 255.255.255.255
         set allowaccess ping https ssh snmp
         set type loopback
@@ -52,6 +56,7 @@ config system interface
     next
     edit "mgmt-loopback"
         set vdom "root"
+        set vrf 0
         set ip 198.18.255.2 255.255.255.255
         set type loopback
     next
@@ -65,6 +70,7 @@ end
 MAPPER_TEXT = """\
 config system interface edit "wan"
  set vdom "root"
+ set vrf 0
  set mode dhcp
  set allowaccess ping
  set type physical
@@ -73,6 +79,7 @@ config system interface edit "wan"
   set ip6-mode static
 config system interface edit "lan"
  set vdom "root"
+ set vrf 0
  set ip 198.18.9.1 255.255.255.0
  set type hard-switch
  set role lan
@@ -89,11 +96,13 @@ config system interface edit "MGMT-to-Core" vlan
  set vlanid 101
 config system interface edit "loopback0" loopback
  set vdom "root"
+ set vrf 0
  set ip 198.18.255.1 255.255.255.255
  set allowaccess ping https ssh snmp
  set role lan
 config system interface edit "mgmt-loopback" loopback
  set vdom "root"
+ set vrf 0
  set ip 198.18.255.2 255.255.255.255
 config system global
  set hostname "FGT-1"
@@ -238,8 +247,8 @@ def test_an_interface_span_covers_its_lines_and_its_closing_line():
     lines = DEVICE.splitlines()
 
     vlan, loopback = spans[("interfaces", "MGMT-to-Core")], spans[("interfaces", "loopback0")]
-    assert (vlan.start, vlan.end) == (18, 30)
-    assert (loopback.start, loopback.end) == (31, 37)
+    assert (vlan.start, vlan.end) == (20, 32)
+    assert (loopback.start, loopback.end) == (33, 40)
     assert lines[vlan.start - 1].strip() == 'edit "MGMT-to-Core"'
     assert lines[vlan.end - 1].strip() == "next"
 
@@ -289,21 +298,32 @@ def test_a_device_that_already_matches_gets_an_empty_patch():
     assert (result.payload, result.metadata.unrendered) == ("", [])
 
 
-def test_a_changed_setting_is_patched_alone_with_the_type_of_its_interface():
+def test_a_changed_setting_is_patched_alone_and_without_the_type_of_its_interface():
     result = patch(declared(description="changed"))
 
     assert result.payload == (
-        'config system interface\n    edit "MGMT-to-Core"\n        set type vlan\n'
-        '        set description "changed"\n    next\nend'
+        'config system interface\n    edit "MGMT-to-Core"\n        set description "changed"\n    next\nend'
     )
     assert result.metadata.unrendered == []
+
+
+def test_a_new_address_for_a_loopback_is_sent_without_setting_its_type_again():
+    # Set again together with another setting, the type makes FortiOS take the role of the interface back.
+    loopback = Loopback(name="loopback0", index=0, ipv4="198.18.255.9/32")
+    services = FortinetFortiOSInterface(target=loopback, role="lan", allowaccess=["ping", "https", "ssh", "snmp"])
+
+    result = patch(composed(loopback, services))
+
+    assert result.payload == (
+        'config system interface\n    edit "loopback0"\n        set ip 198.18.255.9 255.255.255.255\n    next\nend'
+    )
 
 
 def test_a_changed_augment_is_patched_whole():
     result = patch(declared(allowaccess=("ping", "https")))
 
     assert result.payload == (
-        'config system interface\n    edit "MGMT-to-Core"\n        set type vlan\n        set role lan\n'
+        'config system interface\n    edit "MGMT-to-Core"\n        set role lan\n'
         '        set interface "lan"\n        set allowaccess https ping\n    next\nend'
     )
     assert result.metadata.unrendered == []
@@ -345,7 +365,7 @@ def test_an_interface_the_device_has_with_no_role_or_services_is_given_them():
     result = patch(declared(), bare)
 
     assert result.payload == (
-        'config system interface\n    edit "MGMT-to-Core"\n        set type vlan\n        set role lan\n'
+        'config system interface\n    edit "MGMT-to-Core"\n        set role lan\n'
         '        set interface "lan"\n        set allowaccess ping ssh\n    next\nend'
     )
     assert result.metadata.unrendered == []
@@ -359,20 +379,80 @@ def test_what_the_augment_leaves_out_is_reset_on_the_device():
     result = patch(desired)
 
     assert result.payload == (
-        'config system interface\n    edit "MGMT-to-Core"\n        set type vlan\n        set role undefined\n'
+        'config system interface\n    edit "MGMT-to-Core"\n        set role undefined\n'
         '        set interface "lan"\n        unset allowaccess\n    next\nend'
     )
 
 
-def test_what_the_components_bring_beside_the_interfaces_is_not_written():
+def everything(desired: ComposedConfiguration, observed: str = DEVICE, prune: bool = False):
+    """A patch with the whole configuration in scope, as the API asks for one without a path."""
+    diff = ConfigDiffer().diff(desired_config=desired, observed_config=read(observed).configuration)
+    return FortinetFortiOSCodec().render_patch(diff.scoped([], prune), None)
+
+
+def test_the_interfaces_and_vlans_of_a_device_are_in_its_default_network_instance():
+    default = read().configuration.network_instances["global"]
+
+    assert list(default.interfaces) == ["MGMT-to-Core", "loopback0"]
+    assert default.interfaces["loopback0"].pointer == "interfaces.loopback0"
+    assert [Tree.value(vlan, "vlan_id") for vlan in default.vlans.values()] == [101]
+
+
+def test_a_device_that_matches_what_is_declared_has_nothing_left_in_any_scope():
+    result = everything(declared())
+
+    assert result.payload == ""
+    assert result.metadata.unrendered == []
+
+
+def test_what_a_new_interface_is_in_the_default_network_instance_is_what_it_is_written_as():
     desired = declared(more=True)
-    diff = ConfigDiffer().diff(desired_config=desired, observed_config=read().configuration)
 
-    everything = FortinetFortiOSCodec().render_patch(diff.scoped([], False), None)
+    result = everything(desired)
 
-    # The VLAN a subinterface is made from, and the interfaces being in the global VRF, are not FortiOS settings.
-    assert everything.payload == patch(desired).payload
-    assert {path[0] for path in everything.metadata.unrendered} == {"network_instances"}
+    assert result.payload == patch(desired).payload
+    assert result.metadata.unrendered == []
+
+
+def test_a_device_with_no_interface_of_these_kinds_gets_them_and_the_default_network_instance_needs_no_line():
+    bare = 'config system global\n    set hostname "FGT-1"\nend\n'
+
+    result = everything(declared(), bare)
+
+    assert result.payload == patch(declared(), bare).payload
+    assert result.metadata.unrendered == []
+
+
+def test_an_interface_that_is_not_written_is_not_in_the_default_network_instance_either():
+    result = everything(declared(wan=True))
+
+    assert result.payload == ""
+    assert ["interfaces", "port1"] in result.metadata.unrendered
+    assert ["network_instances", "global", "interfaces", "port1"] in result.metadata.unrendered
+
+
+def test_a_vlan_no_interface_is_on_is_not_written():
+    result = everything(composed(Vlan(name="orphan", vlan_id=300)))
+
+    assert result.payload == ""
+    assert result.metadata.unrendered == [["network_instances", "global", "vlans", "orphan"]]
+
+
+def test_an_interface_in_another_vrf_is_not_in_the_default_network_instance():
+    text = DEVICE.replace("set vrf 0\n        set mode static", "set vrf 5\n        set mode static")
+
+    assert list(read(text).configuration.network_instances["global"].interfaces) == ["loopback0"]
+    assert ["network_instances", "global", "interfaces", "MGMT-to-Core"] in everything(
+        declared(), text
+    ).metadata.unrendered
+
+
+def test_the_number_of_a_vrf_is_read_as_its_instance_and_a_name_has_none():
+    assert VrfId().parse("0") == "global"
+    assert VrfId().parse("5") == "5"
+    assert VrfId().render("global") == "0"
+    assert VrfId().render("12") == "12"
+    assert VrfId().render("mgmt") is None
 
 
 def test_an_interface_is_never_removed():
