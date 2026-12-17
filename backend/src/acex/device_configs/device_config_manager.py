@@ -114,7 +114,9 @@ class DeviceConfigManager:
         optional [since, until] window, each enriched with the previous
         snapshot for the same node (computed over the full history, not
         just the window) so the caller can diff `previous_hash → hash`
-        directly.
+        directly. Each says where the change came from (`source`: apply,
+        shadow or initial) and, for one applied by a job, the job and who
+        ordered it (`job_id`, `actor`).
 
         Filters (`site`, `role`, `hostname`) match against the corresponding
         LogicalNode fields as case-insensitive substring matches.
@@ -167,6 +169,9 @@ class DeviceConfigManager:
                     StoredDeviceConfig.hash,
                     StoredDeviceConfig.created_at,
                     StoredDeviceConfig.node_instance_id,
+                    StoredDeviceConfig.source,
+                    StoredDeviceConfig.job_id,
+                    StoredDeviceConfig.actor,
                     prev_hash,
                     prev_created,
                 )
@@ -223,6 +228,9 @@ class DeviceConfigManager:
                     "created_at": r.created_at,
                     "previous_hash": r.previous_hash,
                     "previous_created_at": r.previous_created_at,
+                    "source": r.source,
+                    "job_id": r.job_id,
+                    "actor": r.actor,
                 }
                 for r in rows
             ]
