@@ -152,6 +152,20 @@ DEFINITIONS = [
         summary_of=["interface.oper_status"],
     ),
     MetricDefinition(
+        name="health.interfaces",
+        unit="interfaces",
+        kind=GAUGE,
+        description="Interfaces measured in the agent's last summary: what the interface flags are counted among.",
+        summary_of=["interface.oper_status", "interface.in_octets", "interface.in_errors", "interface.in_discards"],
+    ),
+    MetricDefinition(
+        name="health.components",
+        unit="components",
+        kind=GAUGE,
+        description="Fans and power supplies measured in the agent's last summary: what their flag is counted among.",
+        summary_of=["hardware.fan_status", "hardware.psu_status"],
+    ),
+    MetricDefinition(
         name="health.components_not_ok",
         unit="components",
         kind=GAUGE,
