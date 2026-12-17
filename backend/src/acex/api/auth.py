@@ -435,6 +435,22 @@ def require_permission(name: str):
     return dep
 
 
+def require_permission_to_reveal(name: str):
+    """As `require_permission`, for a route that hands out secrets only when it is called with `reveal_secrets=true`:
+    a call without it is let through to get the answer with the secrets masked.
+
+        Depends(require_permission_to_reveal("observability.secrets.reveal"))
+    """
+    guard = require_permission(name)
+
+    def dep(request: Request, reveal_secrets: bool = False, user: dict = Depends(get_current_user)) -> dict:  # noqa: B008
+        return guard(request, user) if reveal_secrets else user
+
+    dep.permission = name  # type: ignore[attr-defined]  # read by describe_permission_rules() and the audit
+    dep.only_with = "reveal_secrets=true"  # type: ignore[attr-defined]  # read by describe_permission_rules()
+    return dep
+
+
 def holds_permission(name: str):
     """Dependency factory: whether the caller holds the permission, for a route that gives more to those who do instead
     of refusing those who do not. It follows the mode of the permission's group as `require_permission` does: with
@@ -489,8 +505,10 @@ def describe_permission_rules(router) -> None:
             permission = _permissions.PERMISSIONS[name]
             holders = _held_by(name)
             by = f"The roles {', '.join(f'`{role}`' for role in holders)} of the settings hold it. " if holders else ""
+            only_with = getattr(dependency.dependency, "only_with", None)
+            heading = f"Permission with `{only_with}`" if only_with else "Permission"
             note = (
-                f"**Permission:** `{name}`, to {permission.summary}. {by}Checked when "
+                f"**{heading}:** `{name}`, to {permission.summary}. {by}Checked when "
                 f"`{_permissions.MODE_SETTINGS[permission.group]}` is `enforce` (403 without it) and only logged when "
                 "it is "
                 f"`log`; `off`, the default, checks nothing."

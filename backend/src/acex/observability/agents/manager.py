@@ -18,6 +18,7 @@ from acex.observability.agents.models import (
 )
 from acex.observability.capability import TelemetryCapability
 from acex.observability.components.base import TelemetryComponent
+from acex.observability.components.snmp import SnmpTelemetry
 from acex.observability.registry import AgentComponents
 from acex.placements import Placements
 from acex.utils.agent_node_links import set_agent_nodes
@@ -549,15 +550,19 @@ class TelemetryAgentManager:
     def get_config(self, id: int, reveal_secrets: bool = False) -> str:
         """Render this agent's telegraf config.
 
-        Secrets (InfluxDB token/password, SNMP trap community/auth/priv
-        passwords) are masked as "«redacted»" unless `reveal_secrets` is
-        True. The telemetry-agent sidecar always passes `reveal_secrets=True`
-        to get a working config; this default-masked view is for humans
-        (e.g. the frontend's "View config" link).
+        Secrets (InfluxDB token/password, the SNMP communities the nodes are
+        polled with, SNMP trap community/auth/priv passwords) are masked as
+        "«redacted»" unless `reveal_secrets` is True, which the route lets
+        only a caller with `observability.secrets.reveal` ask for. The
+        telemetry-agent sidecar always passes `reveal_secrets=True` to get a
+        working config; this default-masked view is for humans (e.g. the
+        frontend's "View config" link).
         """
-        config = self._render(id, reveal_secrets)
+        config = self._render(id, reveal_secrets, hide_communities=not reveal_secrets)
         # Record the poll only once a valid config has been produced. Only the agent's own fetch, with its secrets,
-        # records what it was given: a person viewing the config has not given the agent anything.
+        # records what it was given: a person viewing the config has not given the agent anything. The digest keeps the
+        # communities the nodes are polled with: a changed community bumps no revision, so this is what gets it to the
+        # agent after the backend restarts.
         given = self.digest(self._render(id, reveal_secrets=False)) if reveal_secrets else None
         self._touch_last_config_poll(id, given)
         return config
@@ -599,7 +604,7 @@ class TelemetryAgentManager:
         if changed.rowcount:
             logger.info(f"telemetry agent {id}: the config rendered for it changed, so its revision is bumped")
 
-    def _render(self, id: int, reveal_secrets: bool) -> str:
+    def _render(self, id: int, reveal_secrets: bool, hide_communities: bool = False) -> str:
         """The agent's telegraf config as this backend renders it now."""
         # 1. Read the agent's intent; the session is closed before providers
         #    run, since they (and credential lookups) open their own.
@@ -615,6 +620,10 @@ class TelemetryAgentManager:
 
         # 2. Build components scoped to the agent's nodes and capabilities.
         scoped = self._agent_components(node_ids, capabilities)
+        if hide_communities:
+            for component in scoped.components:
+                if isinstance(component, SnmpTelemetry):
+                    component.community = _mask(component.community, False)
         if reveal_secrets:  # the agent's own fetch; a check on each poll would say it every minute
             for s in scoped.skipped:
                 detail = f": {s.detail}" if s.detail else ""

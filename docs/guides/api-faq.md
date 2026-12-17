@@ -129,6 +129,7 @@ A token that holds none of them can still read and write the inventory, so treat
 | `audit.sessions.read` | read what one session did, given its id, without who it was |
 | `vulnerabilities.accept_risk` | accept the risk of a vulnerability, or grant it an exception until a review date |
 | `observability.metrics.read` | read metrics, the time series that telemetry collects |
+| `observability.secrets.reveal` | read what telemetry logs in with in the clear: SNMP communities and passwords, and the login to InfluxDB |
 | `oper.read` | read the operational state that drivers last collected from the nodes |
 | `oper.write` | send the operational state a collector read from a node |
 <!-- permissions:end -->
@@ -202,8 +203,10 @@ What the parts of ACEX call, and so what their accounts need once the checks are
 | The collection agent | `credentials.reveal`, and `oper.write` to send the facts it reads |
 | The worker | `credentials.reveal`, `workers.connect`, `workers.report` and `workflows.runs.read` |
 | The web interface | `credentials.reveal` when someone reveals a login, the permissions that begin with `operations.` and `workflows.` for what someone orders and reads under Operations, `audit.read` for the audit log, `vulnerabilities.accept_risk` to accept the risk of a vulnerability, and `observability.metrics.read` and `oper.read` for metrics and operational state |
+| The telemetry agent | `observability.secrets.reveal`, to fetch its `telegraf.conf` with the logins in it |
+| The Grafana sync | `observability.secrets.reveal`, to give Grafana its login to InfluxDB |
 
-The telemetry agent and the Grafana sync need none. A person does not need `workers.connect` and `workers.report`, and a
+A person does not need `workers.connect` and `workers.report`, and a
 worker needs nothing that orders commands.
 
 ### How do I make the roles?
@@ -246,6 +249,13 @@ ACEX_AUTHZ_BUNDLES__READER=operations.inspect,operations.runs.read
 The name of a role in the second form is the end of the variable in lower case, so a name with a hyphen needs the JSON
 form. A permission or a pattern that does not exist stops the API at startup with a message that names it. Nothing has
 to be listed here for a role that the identity provider makes of permissions.
+
+### I have `ACEX_AUTHZ_MODE` on and run telemetry. What do I do before I upgrade?
+
+Give the accounts of the telemetry agent and of the Grafana sync the permission `observability.secrets.reveal`. Until now
+any valid token could fetch a telemetry agent's config with its logins (`reveal_secrets=true`) and the Grafana
+datasource with the login to InfluxDB. With `enforce`, an account without the permission is refused: the telemetry agent
+gets no new config, and the Grafana sync stops syncing datasources and dashboards. Create the client role `observability.secrets.reveal` on the client `acex` and add it to the role of those accounts.
 
 ### I had `ACEX_AUTHZ_MODE` on with the roles `acex-admin` and `acex-service`. What do I do before I upgrade?
 
