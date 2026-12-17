@@ -41,6 +41,19 @@ class FileBugReportSettings(Section, name="bug_report.file"):
         return self.dir is not None
 
 
+class WebhookBugReportSettings(Section, name="bug_report.webhook"):
+    """Any system that takes an HTTPS POST: each report is sent to it as JSON."""
+
+    #: The address may carry a credential of its own, so it is kept secret.
+    url: SecretStr | None = None
+    #: Sent as `Authorization: Bearer <token>` when set.
+    token: SecretStr | None = None
+
+    @property
+    def configured(self) -> bool:
+        return self.url is not None
+
+
 class BugReportSettings(Section, name="bug_report"):
     #: Whether a report names who sent it, by id and email. Off, a report carries the session id and nothing that names
     #: the reporter.
@@ -48,3 +61,4 @@ class BugReportSettings(Section, name="bug_report"):
     ado: AdoBugReportSettings = Field(default_factory=AdoBugReportSettings)
     slack: SlackBugReportSettings = Field(default_factory=SlackBugReportSettings)
     file: FileBugReportSettings = Field(default_factory=FileBugReportSettings)
+    webhook: WebhookBugReportSettings = Field(default_factory=WebhookBugReportSettings)

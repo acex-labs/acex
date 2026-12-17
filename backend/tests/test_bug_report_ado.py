@@ -143,3 +143,15 @@ def should_show_no_session_line_for_a_report_without_one(devops):
 
     description = next(f["value"] for f in host.patch if f["path"] == "/fields/System.Description")
     assert "Session" not in description and "<b>Reporter:</b> anna@example.com" in description
+
+
+@pytest.mark.parametrize(
+    ("kind", "title"),
+    [("bug", "Bug: The node list is empty"), ("feature_request", "Feature request: The node list is empty")],
+)
+def should_title_the_work_item_by_what_the_report_is(devops, kind, title):
+    host = devops()
+
+    asyncio.run(ado.dispatch(REPORT.model_copy(update={"type": kind}), None, None, target()))
+
+    assert {"op": "add", "path": "/fields/System.Title", "value": title} in host.patch

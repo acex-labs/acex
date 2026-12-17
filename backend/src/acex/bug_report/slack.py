@@ -42,7 +42,8 @@ def _sections(label: str, text: str) -> list[dict]:
 
 def _build_blocks(payload: BugReportCreate, reporter: str | None, session_id: str | None = None) -> list[dict]:
     emoji = _SEVERITY_EMOJI.get(payload.severity, "⚪")
-    headline = f"{emoji} Bug Report: {payload.title}"
+    kind = "Bug Report" if payload.type == "bug" else "Feature Request"
+    headline = f"{emoji} {kind}: {payload.title}"
     blocks: list[dict] = [
         {
             "type": "header",

@@ -123,3 +123,9 @@ def should_not_put_the_webhook_address_in_the_error_when_slack_refuses(monkeypat
     assert str(refused.value) == "Slack answered 400: invalid_blocks"
     assert "400" in caplog.text and "invalid_blocks" in caplog.text
     assert "hooks.example" not in caplog.text and "secret" not in caplog.text
+
+
+def should_head_a_feature_request_as_one_and_not_as_a_bug():
+    blocks = slack._build_blocks(report(type="feature_request"), None)
+
+    assert blocks[0]["text"]["text"] == "🟠 Feature Request: The node list is empty"

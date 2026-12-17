@@ -28,6 +28,7 @@ from acex.settings.bug_report import (
     BugReportSettings,
     FileBugReportSettings,
     SlackBugReportSettings,
+    WebhookBugReportSettings,
 )
 from acex.settings.influxdb import InfluxDBOutput, InfluxDBSettings
 from acex.settings.section import Section
@@ -75,5 +76,6 @@ __all__ = [
     "SlackBugReportSettings",
     "UnsafeConfiguration",
     "VaultSettings",
+    "WebhookBugReportSettings",
     "ZtpSettings",
 ]
