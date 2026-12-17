@@ -53,7 +53,7 @@ Install individual packages without Docker:
 # Core backend
 pip install acex
 
-# CLI (includes acex as a dependency)
+# CLI (talks to a running backend through its API)
 pip install acex-cli
 
 # Worker

@@ -332,10 +332,10 @@ Everything talks to the same REST API. The web UI, the CLI and the AI tooling ar
 **CLI** — `pip install acex-cli`
 
 ```bash
-acex node list --site hq --role core
+acex node list --site hq --admin-status active
 acex node config show desired r1 --path system.ntp     # compiled intent
 acex node config show observed r1                      # what the device reports
-acex node config show local r1 --dir ./config_maps     # compile locally, no backend
+acex node config show local r1 --dir ./config_maps     # compile ConfigMaps from a local directory
 acex node config diff plan r1                          # desired vs observed, as a tree
 acex node config diff plan r1 --format commands         # as the patch that would be sent
 acex node config diff apply r1                         # review, confirm, send

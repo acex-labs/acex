@@ -1,5 +1,5 @@
 import typer
-from acex_client.models.generated_models import Ned
+from acex_devkit.models.ned import Ned
 
 from acex_cli.output import display_list, display_object
 from acex_cli.sdk import get_sdk
@@ -37,7 +37,7 @@ def show_cmd(
 ):
     """Show details for a NED."""
     sdk = get_sdk(ctx.obj.get_active_context())
-    ned = sdk.neds.get(ned_id)
+    ned = sdk.neds.get(ned_id=ned_id)
     display_object(
         ned,
         format=format,
