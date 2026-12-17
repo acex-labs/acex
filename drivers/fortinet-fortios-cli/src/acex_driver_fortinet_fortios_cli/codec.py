@@ -1,14 +1,15 @@
 from acex_devkit.configdiffer import Diff
 from acex_devkit.drivers import Codec
-from acex_devkit.drivers.mapper import Context, Mapper
+from acex_devkit.drivers.mapper import Mapper
+from acex_devkit.drivers.mapper.syntax import Tree
 from acex_devkit.models.codec_result import ParseResult, RenderResult, UnmatchedLine
 from acex_devkit.models.composed_configuration import ComposedConfiguration
 from acex_devkit.models.node_response import NodeInstance
 
 from acex_driver_fortinet_fortios_cli import framing
 from acex_driver_fortinet_fortios_cli.normalizer import FortinetFortiOSNormalizer
-from acex_driver_fortinet_fortios_cli.patch import FortinetFortiOSPatch
-from acex_driver_fortinet_fortios_cli.syntax import BLOCKS
+from acex_driver_fortinet_fortios_cli.patch import SYSLOG_SERVERS, FortinetFortiOSPatch
+from acex_driver_fortinet_fortios_cli.syntax import BLOCKS, FortiOSContext
 
 
 class FortinetFortiOSCodec(Codec[str]):
@@ -19,21 +20,24 @@ class FortinetFortiOSCodec(Codec[str]):
     nothing of. `render` reframes what the mapper wrote and `parse` what it is about to read (see `framing`),
     moving the spans of both so they still point at the right lines.
 
-    A patch is the mapper's without removals (see `patch`), framed like a render."""
+    A patch is the mapper's as FortiOS takes it (see `patch`), framed like a render."""
 
     mapper = Mapper(BLOCKS, indent=" ")
     normalizer = FortinetFortiOSNormalizer()
 
     def render(self, config: ComposedConfiguration, node: NodeInstance) -> RenderResult[str]:
-        rendered = self.mapper.render(config, Context(node))
+        rendered = self.mapper.render(config, FortiOSContext(node, declared=config))
         layout = framing.insert(rendered.payload)
         spans = [layout.span(span) for span in rendered.metadata.spans]
         return RenderResult(payload=layout.text, metadata=rendered.metadata.model_copy(update={"spans": spans}))
 
     def parse(self, raw: str, node: NodeInstance) -> ParseResult:
         layout = framing.remove(self.normalize(raw))
-        parsed = self.mapper.parse(layout.text, Context(node))
-        spans = [layout.span(span) for span in parsed.metadata.spans]
+        parsed = self.mapper.parse(layout.text, FortiOSContext(node))
+        unused = self.drop_unused_syslog_settings(parsed.configuration)
+        spans = [
+            layout.span(span) for span in parsed.metadata.spans if span.path[: len(SYSLOG_SERVERS) + 1] not in unused
+        ]
         unmatched = [
             UnmatchedLine(line=framing.widen(entry.line), parents=[framing.widen(parent) for parent in entry.parents])
             for entry in parsed.metadata.unmatched
@@ -42,8 +46,18 @@ class FortinetFortiOSCodec(Codec[str]):
         return parsed.model_copy(update={"metadata": metadata})
 
     def render_patch(self, diff: Diff, node: NodeInstance) -> RenderResult[str]:
-        patch = FortinetFortiOSPatch(self.mapper, diff, Context(node)).render()
+        patch = FortinetFortiOSPatch(self.mapper, diff, FortiOSContext(node)).render()
         return RenderResult(payload=framing.insert(patch.payload).text, metadata=patch.metadata)
+
+    @staticmethod
+    def drop_unused_syslog_settings(config: ComposedConfiguration) -> list[list[str]]:
+        """FortiOS always holds its four syslog settings. One with no server, which is what a disabled one shows, is
+        no server. Returns the paths dropped."""
+        servers = Tree.walk(config, tuple(SYSLOG_SERVERS)) or {}
+        unused = [key for key, server in servers.items() if server.host is None]
+        for key in unused:
+            del servers[key]
+        return [[*SYSLOG_SERVERS, key] for key in unused]
 
     def normalize(self, raw: str) -> str:
         return self.normalizer.normalize(raw).config

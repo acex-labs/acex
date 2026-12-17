@@ -28,15 +28,26 @@ Every name of a driver follows from its NED id, `<vendor>-<os>-<transport>`. Eac
 
 One driver per package. `tests/integration/test_driver_naming.py` fails for an installed driver that breaks the pattern.
 
-### What is written to a FortiGate
+### What is read from and written to a FortiGate
 
-A patch writes the hostname, the one setting the driver reads so far, with `set hostname`. Nothing is removed: `unset
-hostname` would give the unit its model name back, which reads as a hostname again. A removal, like every other change,
-is listed as not rendered and nothing is sent for it. An account that applies a patch needs write access to
-`system global`.
+| Setting | Declared with | On the FortiGate |
+|---|---|---|
+| Hostname | `HostName` | `config system global` |
+| Contact and location | `Contact`, `Location` | `config system snmp sysinfo` |
+| NTP servers | `NtpServer`: `address`, and `version` 3 or 4 | `config system ntp` |
+| Syslog servers, at most four | `RemoteServer`: `host`, `port`, `transport`, `source_address` | `config log syslogd setting` to `syslogd4` |
+| SNMP communities | `SnmpCommunity`: `community` | `config system snmp community` |
 
-FortiOS 7.2.6 takes letters, digits, `-` and `_` in a hostname, at most 35 characters. The apply of any other name fails
-with the unit's refusal.
+An account that applies a patch needs write access to these.
+
+A patch writes what is added or changed. Nothing is removed with `unset`, which restores a factory default that a read then shows as a value: an unset hostname reads back as the model name. With prune, an NTP server that is not declared is deleted and a syslog server's setting is disabled. Every other removal is listed as not rendered and nothing is sent for it.
+
+- Adding an NTP server moves the FortiGate from FortiGuard to its custom servers (`set type custom`). FortiOS refuses to delete the last custom server, so it stays.
+- A syslog server on another port than 514 is read but not written. FortiOS asks to confirm any change to such a setting, and without a terminal the question cannot be answered; it then puts the port back to 514.
+- A community string is masked in what ACEX stores, so ACEX cannot tell communities apart. A declared community counts as present when the FortiGate has any, a changed string is not noticed, and no community is removed.
+- A community that ACEX adds answers no one until the hosts that may query it are added on the FortiGate. Those hosts, trap receivers, SNMPv3 and whether SNMP is enabled are not handled.
+
+On FortiOS 7.2.6 a hostname takes letters, digits, `-` and `_`, at most 35 characters. The contact refuses `" \' < > # ( )`. Contact and location take at most 255 characters. The apply of anything else fails with the unit's refusal; the other lines of the patch are still applied.
 
 ### The account a FortiGate is read with
 
