@@ -2,8 +2,8 @@ from acex_devkit.configdiffer import Diff
 from acex_devkit.drivers import Codec
 from acex_devkit.drivers.mapper import Mapper
 from acex_devkit.drivers.mapper.syntax import Tree
-from acex_devkit.models.codec_result import ParseResult, RenderResult, UnmatchedLine
-from acex_devkit.models.composed_configuration import ComposedConfiguration
+from acex_devkit.models.codec_result import ParseResult, RenderResult
+from acex_devkit.models.composed_configuration import ComposedConfiguration, NetworkInstance, SubInterface, Vlan
 from acex_devkit.models.node_response import NodeInstance
 
 from acex_driver_fortinet_fortios_cli import framing
@@ -35,13 +35,11 @@ class FortinetFortiOSCodec(Codec[str]):
         layout = framing.remove(self.normalize(raw))
         parsed = self.mapper.parse(layout.text, FortiOSContext(node))
         unused = self.drop_unused_syslog_settings(parsed.configuration)
+        self.add_member_vlans(parsed.configuration)
         spans = [
             layout.span(span) for span in parsed.metadata.spans if span.path[: len(SYSLOG_SERVERS) + 1] not in unused
         ]
-        unmatched = [
-            UnmatchedLine(line=framing.widen(entry.line), parents=[framing.widen(parent) for parent in entry.parents])
-            for entry in parsed.metadata.unmatched
-        ]
+        unmatched = [framing.reframe(entry) for entry in parsed.metadata.unmatched]
         metadata = parsed.metadata.model_copy(update={"spans": spans, "unmatched": unmatched})
         return parsed.model_copy(update={"metadata": metadata})
 
@@ -58,6 +56,16 @@ class FortinetFortiOSCodec(Codec[str]):
         for key in unused:
             del servers[key]
         return [[*SYSLOG_SERVERS, key] for key in unused]
+
+    @staticmethod
+    def add_member_vlans(config: ComposedConfiguration) -> None:
+        """FortiOS has no table of VLANs: a VLAN is the number a VLAN interface carries. So the VLANs the default
+        network instance has are those the VLAN interfaces are on."""
+        vlans = config.network_instances[NetworkInstance.DEFAULT].vlans
+        for interface in config.interfaces.values():
+            if isinstance(interface, SubInterface) and interface.vlan_id is not None:
+                vlan_id = interface.vlan_id.value
+                vlans[str(vlan_id)] = Vlan(name=str(vlan_id), vlan_id=vlan_id, network_instance=NetworkInstance.DEFAULT)
 
     def normalize(self, raw: str) -> str:
         return self.normalizer.normalize(raw).config

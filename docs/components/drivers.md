@@ -37,6 +37,9 @@ One driver per package. `tests/integration/test_driver_naming.py` fails for an i
 | NTP servers | `NtpServer`: `address`, and `version` 3 or 4 | `config system ntp` |
 | Syslog servers, at most four | `RemoteServer`: `host`, `port`, `transport`, `source_address` | `config log syslogd setting` to `syslogd4` |
 | SNMP communities | `SnmpCommunity`: `community` | `config system snmp community` |
+| SNMPv3 users | `SnmpUser`: `username`, `security_level`, `auth_protocol`, `auth_password`, `priv_protocol`, `priv_password` | `config system snmp user` |
+| VLAN interfaces | `Subinterface` with the `Vlan` it takes its number from, and `FortinetFortiOSInterface` for its parent: `parent`, `role`, `allowaccess` | `config system interface`, entries of `type vlan` |
+| Loopbacks | `Loopback` named `loopback<index>`, and `FortinetFortiOSInterface` for `role` and `allowaccess` | `config system interface`, entries of `type loopback` |
 
 An account that applies a patch needs write access to these.
 
@@ -45,7 +48,12 @@ A patch writes what is added or changed. Nothing is removed with `unset`, which 
 - Adding an NTP server moves the FortiGate from FortiGuard to its custom servers (`set type custom`). FortiOS refuses to delete the last custom server, so it stays.
 - A syslog server on another port than 514 is read but not written. FortiOS asks to confirm any change to such a setting, and without a terminal the question cannot be answered; it then puts the port back to 514.
 - A community string is masked in what ACEX stores, so ACEX cannot tell communities apart. A declared community counts as present when the FortiGate has any, a changed string is not noticed, and no community is removed.
-- A community that ACEX adds answers no one until the hosts that may query it are added on the FortiGate. Those hosts, trap receivers, SNMPv3 and whether SNMP is enabled are not handled.
+- A community that ACEX adds answers no one until the hosts that may query it are added on the FortiGate. Those hosts, trap receivers and whether SNMP is enabled are not handled.
+- An SNMPv3 user's passwords are masked in what ACEX stores, so a declared user counts as present when the FortiGate has one by that name, and a changed password is not noticed. A user whose protocol FortiOS does not have (3DES, AES-192) is not written at all. The hosts a user may notify are not handled. With prune, a user that is not declared is deleted.
+- An interface is written with `set vdom "root"`. Only the interfaces ACEX has a syntax for are read: a VLAN and a loopback named `loopback0`, `loopback1` and so on. Physical ports, hard switches, aggregates, tunnels and a loopback with any other name are left alone, and an interface is never removed: FortiOS keeps a firewall address for each interface with the role `lan` and refuses to delete an interface until it is gone. Removing one is listed as not rendered.
+- `FortinetFortiOSInterface` declares an interface's role and services whole. A role it leaves out is `undefined`, and no service answers on the interface unless it is listed, so what the FortiGate has beyond that is reset. Services are kept in alphabetical order. A VLAN needs its `parent`, which is not the interface its name suggests, since FortiOS names an interface freely. On a FortiGate, a hard-switch member such as `lan1` cannot hold a VLAN: the parent is the switch, `lan`.
+- The `Vlan` a subinterface is made from is only where its number comes from: FortiOS has no table of VLANs, so it is not written. A VLAN is read as the number a VLAN interface carries, so a `Vlan` with an interface on it matches, and one with none is listed as not written.
+- Interfaces are in the default network instance, which is VRF 0 on a FortiGate. An interface in another VRF is not in it, and the `set vrf` line of one is not read.
 
 On FortiOS 7.2.6 a hostname takes letters, digits, `-` and `_`, at most 35 characters. The contact refuses `" \' < > # ( )`. Contact and location take at most 255 characters. The apply of anything else fails with the unit's refusal; the other lines of the patch are still applied.
 

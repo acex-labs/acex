@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 from acex_devkit.configdiffer import ConfigDiffer
+from acex_devkit.drivers.mapper.syntax import Tree
 from acex_devkit.exceptions import (
     AuthenticationFailed,
     ConnectionTimeout,
@@ -20,7 +21,11 @@ from acex_devkit.models.composed_configuration import (
     Ntp,
     NtpServer,
     Snmp,
+    SnmpAuthProtocol,
     SnmpCommunity,
+    SnmpPrivProtocol,
+    SnmpSecurityLevel,
+    SnmpUser,
     System,
     SystemConfig,
 )
@@ -47,43 +52,43 @@ config system global
     set hostname "FGT-1"
     set timezone 26
 end
-config system interface
-    edit "port1"
-        set vdom "root"
-        set ip 192.168.1.99 255.255.255.0
-        config ipv6
-            set ip6-mode static
+config system dhcp server
+    edit 1
+        set status enable
+        set netmask 255.255.255.0
+        config ip-range
+            set start-ip 192.168.1.10
         end
     next
-    edit "port2"
-        set vdom "root"
+    edit 2
+        set status enable
     next
 end
 """
 
 # The same configuration as the mapper holds it: one space a level and no closing lines.
 MAPPER_TEXT = """\
-config system interface
- edit "port1"
-  set vdom "root"
-  config ipv6
-   set ip6-mode static
- edit "port2"
-  set vdom "root"
+config system dhcp server
+ edit 1
+  set status enable
+  config ip-range
+   set start-ip 192.168.1.10
+ edit 2
+  set status enable
 config system global
  set hostname "FGT-1"
 """
 
 FORTIOS_TEXT = """\
-config system interface
-    edit "port1"
-        set vdom "root"
-        config ipv6
-            set ip6-mode static
+config system dhcp server
+    edit 1
+        set status enable
+        config ip-range
+            set start-ip 192.168.1.10
         end
     next
-    edit "port2"
-        set vdom "root"
+    edit 2
+        set status enable
     next
 end
 config system global
@@ -111,6 +116,7 @@ def test_the_driver_lists_what_it_does_for_a_fortigate():
     assert {(p.vendor, p.os) for p in capabilities.platforms} == {(Vendor.fortinet, OS.fortinet_fortios)}
     assert set(capabilities.operations) == {"get_config", "apply", "execute"}
     assert capabilities.configuration == [
+        "interfaces",
         "system.config",
         "system.logging.remote_servers.servers",
         "system.ntp",
@@ -134,25 +140,25 @@ def test_text_that_has_been_through_both_directions_is_unchanged():
 
 def test_a_span_takes_in_the_closing_lines_of_what_it_holds():
     layout = framing.insert(MAPPER_TEXT)
-    interfaces = Span(start=1, end=7, path=["interfaces"])
-    port1 = Span(start=2, end=5, path=["interfaces", "port1"])
-    ipv6 = Span(start=4, end=5, path=["interfaces", "port1", "ipv6"])
+    servers = Span(start=1, end=7, path=["dhcp", "servers"])
+    first = Span(start=2, end=5, path=["dhcp", "servers", "1"])
+    range_ = Span(start=4, end=5, path=["dhcp", "servers", "1", "ip_range"])
     hostname = Span(start=9, end=9, path=["system", "config", "hostname"])
 
-    # Lines of the FortiOS text: 1 config, 2 edit port1, 3 set vdom, 4 config ipv6, 5 set, 6 end, 7 next, 8 edit port2,
-    # 9 set vdom, 10 next, 11 end, 12 config system global, 13 set hostname, 14 end.
-    assert layout.span(interfaces) == Span(start=1, end=11, path=["interfaces"])
-    assert layout.span(port1) == Span(start=2, end=7, path=["interfaces", "port1"])
-    assert layout.span(ipv6) == Span(start=4, end=6, path=["interfaces", "port1", "ipv6"])
+    # Lines of the FortiOS text: 1 config, 2 edit 1, 3 set status, 4 config ip-range, 5 set, 6 end, 7 next, 8 edit 2,
+    # 9 set status, 10 next, 11 end, 12 config system global, 13 set hostname, 14 end.
+    assert layout.span(servers) == Span(start=1, end=11, path=["dhcp", "servers"])
+    assert layout.span(first) == Span(start=2, end=7, path=["dhcp", "servers", "1"])
+    assert layout.span(range_) == Span(start=4, end=6, path=["dhcp", "servers", "1", "ip_range"])
     assert layout.span(hostname) == Span(start=13, end=13, path=["system", "config", "hostname"])
 
 
 def test_a_span_read_from_fortios_text_points_at_the_same_lines_when_the_text_is_framed_again():
     layout = framing.remove(FORTIOS_TEXT)
 
-    port1 = Span(start=2, end=5, path=["interfaces", "port1"])
+    first = Span(start=2, end=5, path=["dhcp", "servers", "1"])
 
-    assert layout.span(port1) == Span(start=2, end=7, path=["interfaces", "port1"])
+    assert layout.span(first) == Span(start=2, end=7, path=["dhcp", "servers", "1"])
 
 
 def test_the_hostname_is_written_the_way_fortios_writes_it():
@@ -190,7 +196,10 @@ def test_lines_the_syntax_has_no_field_for_are_unmatched_with_the_indent_the_dev
     unmatched = [(entry.line, entry.parents) for entry in result.metadata.unmatched]
 
     assert ("    set admintimeout 30", ["config system global"]) in unmatched
-    assert ('        set vdom "root"', ["config system interface", '    edit "port1"']) in unmatched
+    assert (
+        "            set start-ip 192.168.1.10",
+        ["config system dhcp server", "    edit 1", "        config ip-range"],
+    ) in unmatched
     assert not any(line.strip() in framing.CLOSERS for line, _ in unmatched)
 
 
@@ -344,9 +353,10 @@ def declared(**parts) -> ComposedConfiguration:
     if "syslog" in parts:
         servers = {f"log-{n}": RemoteServer(name=f"log-{n}", **server) for n, server in enumerate(parts["syslog"])}
         system["logging"] = LoggingComponents(remote_servers=RemoteServers(servers=servers))
-    if "communities" in parts:
-        communities = {name: SnmpCommunity(name=name, community=name) for name in parts["communities"]}
-        system["snmp"] = Snmp(communities=communities)
+    if "communities" in parts or "users" in parts:
+        communities = {name: SnmpCommunity(name=name, community=name) for name in parts.get("communities", [])}
+        users = {user["username"]: SnmpUser(**user) for user in parts.get("users", [])}
+        system["snmp"] = Snmp(communities=communities, users=users)
     return ComposedConfiguration(system=System(**system))
 
 
@@ -534,6 +544,125 @@ def test_a_masked_community_stands_for_the_declared_one_and_is_never_deleted():
 
     assert "snmp" not in pruned.payload
     assert ["system", "snmp", "communities", "1"] in pruned.metadata.unrendered
+
+
+SNMP_USERS = """\
+config system snmp user
+    edit "monitor"
+        set status enable
+        set notify-hosts 10.1.1.9
+        set security-level auth-priv
+        set auth-proto sha
+        set auth-pwd ENC <REDACTED>
+        set priv-proto aes
+        set priv-pwd ENC <REDACTED>
+    next
+    edit "readonly"
+        set security-level no-auth-no-priv
+    next
+end
+"""
+
+
+def snmp_user(username="monitor", **fields) -> dict:
+    return {"username": username, "security_level": SnmpSecurityLevel.AUTH_PRIV, **fields}
+
+
+def test_the_snmp_users_of_a_fortigate_are_read_with_their_passwords_masked():
+    result = FortinetFortiOSCodec().parse(SNMP_USERS, None)
+    users = result.configuration.system.snmp.users
+
+    assert {
+        name: (u.security_level.value, Tree.value(u, "auth_protocol"), Tree.value(u, "priv_protocol"))
+        for name, u in users.items()
+    } == {
+        "monitor": (SnmpSecurityLevel.AUTH_PRIV, SnmpAuthProtocol.SHA1, SnmpPrivProtocol.AES128),
+        "readonly": (SnmpSecurityLevel.NO_AUTH_NO_PRIV, None, None),
+    }
+    assert users["monitor"].auth_password.value == "<REDACTED>"
+    assert [line.line.strip() for line in result.metadata.unmatched] == [
+        "set status enable",
+        "set notify-hosts 10.1.1.9",
+    ]
+
+
+def test_an_snmp_user_is_written_with_its_passwords_quoted_and_read_back_the_same():
+    config = declared(
+        users=[
+            snmp_user(
+                auth_protocol=SnmpAuthProtocol.SHA256,
+                auth_password='Pw "1" \\ x',
+                priv_protocol=SnmpPrivProtocol.AES256,
+                priv_password="Priv-pw-2",
+            )
+        ]
+    )
+    codec = FortinetFortiOSCodec()
+
+    rendered = codec.render(config, None).payload
+    read = codec.parse(rendered, None).configuration
+    diff = ConfigDiffer().diff(desired_config=config, observed_config=read)
+
+    assert 'set auth-pwd "Pw \\"1\\" \\\\ x"' in rendered
+    assert "set priv-proto aes256\n" in rendered
+    assert (diff.added, diff.changed, diff.removed) == ([], [], [])
+
+
+def test_a_new_snmp_user_is_added_in_the_order_fortios_needs_its_settings():
+    config = declared(
+        users=[
+            snmp_user(
+                auth_protocol=SnmpAuthProtocol.SHA1,
+                auth_password="Auth-pw-1",
+                priv_protocol=SnmpPrivProtocol.AES128,
+                priv_password="Priv-pw-2",
+            )
+        ]
+    )
+
+    assert _patch(config, UNCONFIGURED).payload == (
+        "config system snmp user\n"
+        '    edit "monitor"\n'
+        "        set security-level auth-priv\n"
+        "        set auth-proto sha\n"
+        '        set auth-pwd "Auth-pw-1"\n'
+        "        set priv-proto aes\n"
+        '        set priv-pwd "Priv-pw-2"\n'
+        "    next\n"
+        "end"
+    )
+
+
+def test_an_snmp_user_the_fortigate_already_has_is_not_written_again():
+    config = declared(users=[snmp_user(auth_password="Auth-pw-1", priv_password="Priv-pw-2")])
+
+    assert _patch(config, SNMP_USERS).payload == ""
+
+
+def test_only_the_setting_that_differs_is_written_for_an_snmp_user():
+    config = declared(users=[snmp_user(auth_protocol=SnmpAuthProtocol.SHA256)])
+
+    assert _patch(config, SNMP_USERS).payload == (
+        'config system snmp user\n    edit "monitor"\n        set auth-proto sha256\n    next\nend'
+    )
+
+
+def test_with_prune_an_snmp_user_that_is_not_declared_is_deleted():
+    result = _patch(declared(users=[snmp_user()]), SNMP_USERS, prune=True)
+
+    assert result.payload == 'config system snmp user\n    delete "readonly"\nend'
+
+
+@pytest.mark.parametrize(
+    "unwritable",
+    [{"priv_protocol": SnmpPrivProtocol.TRIPLE_DES}, {"auth_password": "one\ntwo"}],
+    ids=["a protocol FortiOS does not have", "a password that would break the line"],
+)
+def test_an_snmp_user_that_would_be_written_without_something_it_declares_is_not_written(unwritable):
+    result = _patch(declared(users=[snmp_user("new", **unwritable)]), UNCONFIGURED)
+
+    assert result.payload == ""
+    assert ["system", "snmp", "users", "new"] in result.metadata.unrendered
 
 
 def test_the_header_the_device_writes_ahead_of_the_configuration_is_dropped():
@@ -1021,7 +1150,9 @@ def test_an_administrator_whose_prompt_ends_in_dollar_reads_and_runs_commands():
 
 
 def test_a_line_in_the_output_that_looks_like_a_prompt_is_not_taken_for_the_end():
-    output = SHOW_FULL_CONFIGURATION.replace("end\nconfig system interface", "end\nFGT-1 # \nconfig system interface")
+    output = SHOW_FULL_CONFIGURATION.replace(
+        "end\nconfig system dhcp server", "end\nFGT-1 # \nconfig system dhcp server"
+    )
     unit = FakeFortiOS({"show full-configuration": output}, pager=False, split_after="FGT-1 # ")
 
     assert asyncio.run(transport_on(unit).get_config()) == output

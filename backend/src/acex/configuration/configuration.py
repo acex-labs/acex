@@ -281,14 +281,17 @@ class Configuration:
     @classmethod
     def unmapped_components(cls):
         """Return list of concrete ConfigComponent subclasses missing from
-        COMPONENT_MAPPING. Empty list means everything is wired.
+        COMPONENT_MAPPING. Empty list means everything is wired. An augment has no path of its own: it is placed
+        on its target.
 
         Called by tests and by validate_component_mapping() at import time.
         """
         from acex.configuration.components.base_component import ConfigComponent
 
         all_subs = {
-            c for c in cls._all_concrete_subclasses(ConfigComponent) if c.__name__ not in cls._ABSTRACT_COMPONENT_BASES
+            c
+            for c in cls._all_concrete_subclasses(ConfigComponent)
+            if c.__name__ not in cls._ABSTRACT_COMPONENT_BASES and not issubclass(c, Augment)
         }
         return sorted([c.__name__ for c in all_subs if c not in cls.COMPONENT_MAPPING])
 
