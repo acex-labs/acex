@@ -3,7 +3,7 @@ import logging
 from acex.constants import BASE_URL
 from acex.jobs import ZTP_DISCOVER
 from acex.messaging import MessagingNotConfigured
-from acex.ztp.bootstrap import BOOTSTRAPS
+from acex.ztp.bootstrap import BOOTSTRAPS, BootstrapLoginRefused
 from acex_devkit.models.ztp import ZtpMethod
 from fastapi import APIRouter, HTTPException, Request, status
 from fastapi.concurrency import run_in_threadpool
@@ -47,7 +47,13 @@ def create_router(automation_engine):
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail=f"No bootstrap login is set for ZTP method {method}",
             )
-        content = bootstrap.render(chosen.bootstrap_username, chosen.bootstrap_password)
+        try:
+            content = bootstrap.render(chosen.bootstrap_username, chosen.bootstrap_password)
+        except BootstrapLoginRefused as exc:
+            logger.warning(
+                f"ZTP: {request.client.host} fetched its {method} bootstrap, but its login is refused: {exc}"
+            )
+            raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
 
         # The address the device fetched from. Behind a proxy this is only the
         # device's own address if uvicorn trusts the proxy's forwarded headers

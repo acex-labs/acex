@@ -44,7 +44,10 @@ def test_every_method_is_listed_without_a_ned_until_one_is_chosen(api):
     response = api.get(METHODS)
 
     assert response.status_code == 200
-    assert [(m["method"], m["ned"], m["updated_at"]) for m in response.json()] == [("cisco_iosxe_python", None, None)]
+    assert [(m["method"], m["ned"], m["updated_at"]) for m in response.json()] == [
+        ("cisco_iosxe_python", None, None),
+        ("waystream_ibos_bootp", None, None),
+    ]
 
 
 def test_every_method_has_a_label_and_description():
