@@ -6,6 +6,7 @@ from acex_devkit.models.operations import (
     ExecuteRequest,
     PatchApplyRequest,
     PatchRenderRequest,
+    PatchRollbackRequest,
     Run,
     RunReport,
 )
@@ -65,6 +66,8 @@ class Patch(Resource, ActionMixin):
 
     `client.operations.patch.render([1, 2], paths=["system.ntp"])` orders a plan, rendering each node's patch from
     a live read; `client.operations.patch.apply(plan.id, [1])` sends it to the nodes chosen from the plan.
+    `client.operations.patch.rollback(run.id, [1])` plans putting back what an apply run changed, which is applied
+    the same way.
     """
 
     path = "/operations/patch"
@@ -79,12 +82,18 @@ class Patch(Resource, ActionMixin):
     @action("POST", "apply")
     def run_apply(self, payload: PatchApplyRequest) -> Run: ...
 
+    @action("POST", "rollback")
+    def run_rollback(self, payload: PatchRollbackRequest) -> Run: ...
+
     def render(self, node_ids: list[int], paths: list[str] = (), prune: bool = False) -> Run:
         return self.run_render(payload=PatchRenderRequest(node_ids=node_ids, paths=list(paths), prune=prune))
 
     def apply(self, plan_id: int, node_ids: list[int], rollback_on_failure: bool = False) -> Run:
         request = PatchApplyRequest(plan_id=plan_id, node_ids=node_ids, rollback_on_failure=rollback_on_failure)
         return self.run_apply(payload=request)
+
+    def rollback(self, run_id: int, node_ids: list[int]) -> Run:
+        return self.run_rollback(payload=PatchRollbackRequest(run_id=run_id, node_ids=node_ids))
 
 
 class Runs(Resource, ListMixin, ActionMixin):

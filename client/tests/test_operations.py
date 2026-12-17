@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 import respx
 from acex_client.auth import NullAuthProvider
@@ -129,3 +131,25 @@ def test_actions_run_checks_params_before_sending(operations):
         operations.actions.run("traceroot", [24])
     with pytest.raises(ValueError):
         operations.actions.run("ping", [24], count=0)
+
+
+@respx.mock
+def test_patch_rollback_plans_putting_back_an_apply_run(operations):
+    route = respx.post("http://test/api/v1/operations/patch/rollback").mock(
+        return_value=Response(
+            202,
+            json={
+                "id": 12,
+                "type": "acex.operations.patch.render",
+                "state": "queued",
+                "jobs": {"queued": 2},
+                "created_by": "alice",
+                "created_at": "2026-12-17T00:00:00Z",
+            },
+        )
+    )
+
+    run = operations.patch.rollback(9, [1, 2])
+
+    assert run.id == 12
+    assert json.loads(route.calls.last.request.content) == {"node_ids": [1, 2], "run_id": 9}
