@@ -7,7 +7,7 @@ from acex_devkit.models.codec_result import RenderMetadata, RenderResult
 from acex_devkit.models.composed_configuration import NetworkInstance
 
 from acex_driver_fortinet_fortios_cli.framing import untyped
-from acex_driver_fortinet_fortios_cli.syntax import SYSLOG_SLOTS, Quoted
+from acex_driver_fortinet_fortios_cli.syntax import FORTIANALYZER_CLOUD, SYSLOG_SLOTS, Quoted
 
 NTP_SERVERS = ["system", "ntp", "servers"]
 SYSLOG_SERVERS = ["system", "logging", "remote_servers", "servers"]
@@ -45,10 +45,13 @@ class FortinetFortiOSPatch(Patch):
         # Additions first: FortiOS refuses to delete the last custom NTP server, so a new one has to be there already.
         if self.desired is not None:
             changes = self.diff.added + self.diff.changed
-            written = self.expressed(changes, self.desired)
+            holders = self.augment_holders(changes)
+            written = self.expressed([change for change in changes if change not in holders], self.desired)
             for change in sorted(written, key=lambda c: self.desired.span(c.path)):
                 self.write(change)
-            self.write_augments(changes, {tuple(change.path) for change in written})
+            for change in holders:
+                self.write_held(change)
+            self.write_augments(changes, {tuple(change.path) for change in written + holders})
         if self.observed is not None:
             for change in sorted(
                 self.expressed(self.diff.removed, self.observed), key=lambda c: self.observed.span(c.path)
@@ -63,6 +66,24 @@ class FortinetFortiOSPatch(Patch):
             written = self.written_interfaces(changes)
             changes = [c for c in changes if not self.augmented(c) and not self.implied(c, written)]
         return super().expressed(changes, rendered)
+
+    def augment_holders(self, changes: list[ComponentChange]) -> list[ComponentChange]:
+        """The changes of a component that has no lines of its own and holds augments that have, such as the logging
+        settings, where FortiAnalyzer Cloud is the only thing FortiOS has a line for."""
+        return [
+            c
+            for c in changes
+            if c.op in (ComponentDiffOp.ADD, ComponentDiffOp.CHANGE)
+            and not self.desired.has(c.path)
+            and any(path[:-2] == tuple(c.path) and path[-2] == AUGMENTS for path in self.desired.spans)
+        ]
+
+    def write_held(self, change: ComponentChange) -> None:
+        """What the augments of such a component hold; whatever else changed on it has no line."""
+        self.write(change)
+        names = {attribute.attribute_name for attribute in change.changed_attributes}
+        if names - {AUGMENTS} and change.path not in self.unrendered:
+            self.unrendered.append(change.path)
 
     @staticmethod
     def augmented(change: ComponentChange) -> bool:
@@ -144,7 +165,7 @@ class FortinetFortiOSPatch(Patch):
         names = {attribute.attribute_name for attribute in change.changed_attributes}
         fields: dict[str, int] = {}
         for path, (start, _) in self.desired.spans.items():
-            if list(path[:-1]) == change.path and (not names or path[-1] in names):
+            if list(path[:-1]) == change.path and path[-1] != AUGMENTS and (not names or path[-1] in names):
                 fields[path[-1]] = start
             elif list(path[:-2]) == change.path and path[-2] == AUGMENTS and (not names or AUGMENTS in names):
                 fields[f"{AUGMENTS}.{path[-1]}"] = start
@@ -248,10 +269,11 @@ class FortinetFortiOSPatch(Patch):
 
     def joined(self) -> list[str]:
         """Each header written once for the lines that follow each other under it, except `edit 0`, which is a new
-        entry each time it is written."""
+        entry each time it is written. FortiAnalyzer Cloud comes last: saved enabled, it asks whether to connect, and a
+        question takes away the lines sent after it."""
         lines: list[str] = []
         current: list[str] = []
-        for headers, body in self.blocks:
+        for headers, body in sorted(self.blocks, key=lambda block: block[0][:1] == [FORTIANALYZER_CLOUD]):
             common = 0
             while (
                 common < min(len(headers), len(current))

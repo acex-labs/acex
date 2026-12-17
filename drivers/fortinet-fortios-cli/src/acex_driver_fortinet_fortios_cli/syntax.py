@@ -24,6 +24,9 @@ from acex_devkit.models.node_response import NodeInstance
 # FortiOS has four syslog settings, each holding one server.
 SYSLOG_SLOTS = ("syslogd", "syslogd2", "syslogd3", "syslogd4")
 
+# Saved enabled, this setting asks "Do you want to try to connect now? (y/n)", which empties what is typed after it.
+FORTIANALYZER_CLOUD = "config log fortianalyzer-cloud setting"
+
 
 class FortiOSContext(Context):
     """FortiOS numbers the entries of a table, and has four syslog settings, where a declared entry has a name. A full
@@ -301,6 +304,17 @@ class FortiOSInterfaceSyntax(Augment):
     )
 
 
+class FortiAnalyzerCloudSyntax(Augment):
+    path = "system.logging.config.augments"
+    augment = "fortinet_fortios_fortianalyzer_cloud"
+    header = Line(FORTIANALYZER_CLOUD)
+    single = True
+    body = (
+        Line("set status {enabled}", enabled=Choice({True: "enable", False: "disable"})),
+        Line("set upload-option {upload_option}", upload_option=Choice("realtime", "1-minute", "5-minute")),
+    )
+
+
 def interface_lines(*own: Any) -> tuple:
     """What an interface holds, with the lines only its kind has after the settings only FortiOS has, since a VLAN
     needs its interface before its number."""
@@ -354,4 +368,5 @@ BLOCKS = [
     SnmpUsersSyntax(),
     VlanSyntax(),
     LoopbackSyntax(),
+    FortiAnalyzerCloudSyntax(),
 ]

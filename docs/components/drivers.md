@@ -40,6 +40,7 @@ One driver per package. `tests/integration/test_driver_naming.py` fails for an i
 | SNMPv3 users | `SnmpUser`: `username`, `security_level`, `auth_protocol`, `auth_password`, `priv_protocol`, `priv_password` | `config system snmp user` |
 | VLAN interfaces | `Subinterface` with the `Vlan` it takes its number from, and `FortinetFortiOSInterface` for its parent: `parent`, `role`, `allowaccess` | `config system interface`, entries of `type vlan` |
 | Loopbacks | `Loopback` named `loopback<index>`, and `FortinetFortiOSInterface` for `role` and `allowaccess` | `config system interface`, entries of `type loopback` |
+| FortiAnalyzer Cloud | `FortinetFortiOSFortiAnalyzerCloud` on the logging configuration: `enabled`, `upload_option` (`realtime`, `1-minute` or `5-minute`) | `config log fortianalyzer-cloud setting` |
 
 An account that applies a patch needs write access to these.
 
@@ -54,6 +55,7 @@ A patch writes what is added or changed. Nothing is removed with `unset`, which 
 - `FortinetFortiOSInterface` declares an interface's role and services whole. A role it leaves out is `undefined`, and no service answers on the interface unless it is listed, so what the FortiGate has beyond that is reset. Services are kept in alphabetical order. A VLAN needs its `parent`, which is not the interface its name suggests, since FortiOS names an interface freely. On a FortiGate, a hard-switch member such as `lan1` cannot hold a VLAN: the parent is the switch, `lan`.
 - The `Vlan` a subinterface is made from is only where its number comes from: FortiOS has no table of VLANs, so it is not written. A VLAN is read as the number a VLAN interface carries, so a `Vlan` with an interface on it matches, and one with none is listed as not written.
 - Interfaces are in the default network instance, which is VRF 0 on a FortiGate. An interface in another VRF is not in it, and the `set vrf` line of one is not read.
+- Saved enabled, the FortiAnalyzer Cloud setting makes FortiOS ask "Do you want to try to connect now? (y/n)", and a question takes away what is typed after it. So the setting is written last in a patch, and the question stays unanswered: the setting is saved all the same. The status is sent with the upload option. A setting that is not declared is left as it is, also with prune; declare `enabled=False` to turn it off. An on-premises FortiAnalyzer, with a server and a serial number, is not handled.
 
 On FortiOS 7.2.6 a hostname takes letters, digits, `-` and `_`, at most 35 characters. The contact refuses `" \' < > # ( )`. Contact and location take at most 255 characters. The apply of anything else fails with the unit's refusal; the other lines of the patch are still applied.
 
