@@ -275,6 +275,7 @@ One vendor-neutral tree, `ComposedConfiguration`, is the pivot for everything:
 | L2 / L3 | Vlan, L2Domain, L3Vrf, StaticRoute, StaticRouteNextHop, Routing |
 | Control protocols | SpanningTree (Global / RSTP / MSTP / RapidPVST), LacpConfig, LldpConfig, CdpConfig, Vtp |
 | Security | Ipv4Acl, Ipv6Acl, Ipv4AclEntry, Ipv6AclEntry, DHCPSnooping, DhcpRelayServer |
+| Routing policy | PrefixList, PrefixListEntry, RoutePolicy, RoutePolicyStatement |
 | Flow export | NetflowGlobalConfig, NetflowExporter, NetflowCollector, NetflowRecord, SflowCollector, SfloGlobalConfig |
 | Services | NtpServer, Services |
 

@@ -17,6 +17,7 @@ from acex_devkit.models.reference import Reference
 from acex_devkit.models.reference import ReferenceFrom as ReferenceFrom
 from acex_devkit.models.reference import ReferenceTo as ReferenceTo
 from acex_devkit.models.reference import RenderedReference as RenderedReference
+from acex_devkit.models.routing_policy import RoutingPolicy
 from acex_devkit.models.spanning_tree import SpanningTree
 
 # --- Augments --------------------------------------------------------------
@@ -1183,6 +1184,7 @@ InterfaceType = (
 class ComposedConfiguration(BaseModel):
     system: System | None = System()
     acl: Acl | None = Acl()
+    routing_policy: RoutingPolicy | None = RoutingPolicy()
     lldp: LldpConfigAttributes | None = LldpConfigAttributes()
     cdp: CdpConfigAttributes | None = CdpConfigAttributes()
     lacp: Lacp | None = Lacp()

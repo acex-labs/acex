@@ -1,7 +1,7 @@
 import re
 from typing import Any
 
-from acex_devkit.drivers.mapper import Augment, Block, Choice, Context, Item, Line, Mount, Section, Token
+from acex_devkit.drivers.mapper import Augment, Block, Choice, Context, Item, Line, Mount, Pointer, Section, Token
 from acex_devkit.drivers.mapper.syntax import Tree
 from acex_devkit.models.composed_configuration import (
     ComposedConfiguration,
@@ -20,6 +20,14 @@ from acex_devkit.models.composed_configuration import (
 )
 from acex_devkit.models.logging import RemoteServer
 from acex_devkit.models.node_response import NodeInstance
+from acex_devkit.models.reference import Reference
+from acex_devkit.models.routing_policy import (
+    PrefixListAttributes,
+    PrefixListEntryAttributes,
+    RoutePolicyAttributes,
+    RoutePolicyStatementAttributes,
+    RoutingPolicy,
+)
 
 # FortiOS has four syslog settings, each holding one server.
 SYSLOG_SLOTS = ("syslogd", "syslogd2", "syslogd3", "syslogd4")
@@ -75,6 +83,19 @@ class Secret(Token):
         if not text or any(character < " " for character in text):
             return None
         return '"' + re.sub(r"""(["\\])""", r"\\\1", text) + '"'
+
+
+class QuotedPointer(Pointer):
+    """A reference FortiOS writes as the quoted name of what it points at."""
+
+    regex = Quoted.regex
+
+    def parse(self, text: str) -> Reference:
+        return super().parse(Quoted().parse(text))
+
+    def render(self, value: Reference) -> str | None:
+        name = super().render(value)
+        return None if name is None else Quoted().render(name)
 
 
 class LoopbackName(Token):
@@ -359,6 +380,86 @@ class LoopbackSyntax(Block):
         return {"index": int(fields["name"].removeprefix("loopback")), **fields}
 
 
+ACTIONS = Choice("permit", "deny")
+
+
+class PrefixListEntrySyntax(Block):
+    path = "entries"
+    component = PrefixListEntryAttributes
+    header = Line("edit {sequence:int}")
+    body = (
+        Line("set action {action}", action=ACTIONS),
+        Line("set prefix {prefix:ipv4_mask}"),
+        Line("set ge {ge:int}"),
+        Line("set le {le:int}"),
+    )
+
+
+class PrefixListSyntax(Block):
+    path = "prefix_lists"
+    component = PrefixListAttributes
+    header = Line('edit "{name}"', name=Quoted())
+    body = (
+        Line('set comments "{description}"', description=Quoted()),
+        Section("config rule", body=(PrefixListEntrySyntax(),)),
+    )
+
+
+class PrefixListsSyntax(Block):
+    path = "routing_policy"
+    component = RoutingPolicy
+    header = Line("config router prefix-list")
+    single = True
+    body = (PrefixListSyntax(),)
+
+    def derive(self, values: dict[str, Any], context: Any) -> dict[str, Any] | None:
+        return values if values.get("prefix_lists") else None
+
+
+class RoutePolicyStatementSyntax(Block):
+    path = "statements"
+    component = RoutePolicyStatementAttributes
+    header = Line("edit {sequence:int}")
+    body = (
+        Line("set action {action}", action=ACTIONS),
+        Line('set match-interface "{match_interface}"', match_interface=QuotedPointer("interfaces")),
+        Line(
+            'set match-ip-address "{match_prefix_list}"',
+            match_prefix_list=QuotedPointer("routing_policy.prefix_lists"),
+        ),
+        Line("set match-metric {match_metric:int}"),
+        Line("set match-tag {match_tag:int}"),
+        Line("set set-ip-nexthop {set_next_hop}"),
+        Line("set set-local-preference {set_local_preference:int}"),
+        Line("set set-metric {set_metric:int}"),
+        Line("set set-tag {set_tag:int}"),
+        Line("set set-weight {set_weight:int}"),
+    )
+
+
+class RoutePolicySyntax(Block):
+    path = "policies"
+    component = RoutePolicyAttributes
+    header = Line('edit "{name}"', name=Quoted())
+    body = (
+        Line('set comments "{description}"', description=Quoted()),
+        Section("config rule", body=(RoutePolicyStatementSyntax(),)),
+    )
+
+
+class RoutePoliciesSyntax(Block):
+    """What FortiOS calls a route map."""
+
+    path = "routing_policy"
+    component = RoutingPolicy
+    header = Line("config router route-map")
+    single = True
+    body = (RoutePolicySyntax(),)
+
+    def derive(self, values: dict[str, Any], context: Any) -> dict[str, Any] | None:
+        return values if values.get("policies") else None
+
+
 BLOCKS = [
     SystemGlobalSyntax(),
     SnmpSysinfoSyntax(),
@@ -368,5 +469,7 @@ BLOCKS = [
     SnmpUsersSyntax(),
     VlanSyntax(),
     LoopbackSyntax(),
+    PrefixListsSyntax(),
+    RoutePoliciesSyntax(),
     FortiAnalyzerCloudSyntax(),
 ]

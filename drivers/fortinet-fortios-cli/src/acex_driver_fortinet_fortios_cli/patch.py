@@ -5,6 +5,7 @@ from acex_devkit.drivers.mapper.patch import Patch, Rendered
 from acex_devkit.drivers.mapper.syntax import Tree
 from acex_devkit.models.codec_result import RenderMetadata, RenderResult
 from acex_devkit.models.composed_configuration import NetworkInstance
+from acex_devkit.models.reference import Metadata, Reference
 
 from acex_driver_fortinet_fortios_cli.framing import untyped
 from acex_driver_fortinet_fortios_cli.syntax import FORTIANALYZER_CLOUD, SYSLOG_SLOTS, Quoted
@@ -14,6 +15,8 @@ SYSLOG_SERVERS = ["system", "logging", "remote_servers", "servers"]
 COMMUNITIES = ["system", "snmp", "communities"]
 SNMP_USERS = ["system", "snmp", "users"]
 INTERFACES = ["interfaces"]
+PREFIX_LISTS = ["routing_policy", "prefix_lists"]
+ROUTE_POLICIES = ["routing_policy", "policies"]
 AUGMENTS = "augments"
 DEFAULT_INSTANCE = ["network_instances", NetworkInstance.DEFAULT]
 
@@ -53,19 +56,35 @@ class FortinetFortiOSPatch(Patch):
                 self.write_held(change)
             self.write_augments(changes, {tuple(change.path) for change in written + holders})
         if self.observed is not None:
-            for change in sorted(
-                self.expressed(self.diff.removed, self.observed), key=lambda c: self.observed.span(c.path)
-            ):
-                self.remove(change)
+            removed = sorted(self.expressed(self.diff.removed, self.observed), key=self.removal_order)
+            for change in removed:
+                if not (self.in_routing_policy(change.path) and self.inside_removed(change, removed)):
+                    self.remove(change)
         return RenderResult(payload="\n".join(self.joined()), metadata=RenderMetadata(unrendered=self.unrendered))
 
     def expressed(self, changes: list[ComponentChange], rendered: Rendered) -> list[ComponentChange]:
         """What is added or changed has lines of its own, unless its lines are those of what it is on: an augment
-        is, and so is the place of an interface or a VLAN in the default network instance."""
+        is, and so is a reference, and the place of an interface or a VLAN in the default network instance."""
+        changes = [c for c in changes if not self.referring(c)]
         if rendered is self.desired:
             written = self.written_interfaces(changes)
             changes = [c for c in changes if not self.augmented(c) and not self.implied(c, written)]
         return super().expressed(changes, rendered)
+
+    @classmethod
+    def referring(cls, change: ComponentChange) -> bool:
+        """Whether the change is of a reference in a route map, or of what one holds. It is written as a line of the
+        statement it is in."""
+        held = change.before if change.after is None else change.after
+        return cls.in_routing_policy(change.path) and isinstance(held, (Reference, Metadata))
+
+    @staticmethod
+    def in_routing_policy(path: list[str]) -> bool:
+        return path[:2] in (PREFIX_LISTS, ROUTE_POLICIES)
+
+    def removal_order(self, change: ComponentChange) -> tuple[bool, tuple[int, int]]:
+        """A route map goes before the prefix lists it names, which FortiOS does not delete while one uses them."""
+        return change.path[:2] != ROUTE_POLICIES, self.observed.span(change.path)
 
     def augment_holders(self, changes: list[ComponentChange]) -> list[ComponentChange]:
         """The changes of a component that has no lines of its own and holds augments that have, such as the logging
@@ -127,6 +146,10 @@ class FortinetFortiOSPatch(Patch):
         if parent == SYSLOG_SERVERS:
             self.write_syslog(change, fields)
             return
+        if parent in (PREFIX_LISTS, ROUTE_POLICIES) and change.op == ComponentDiffOp.ADD:
+            fields = self.enter(change, fields)
+            if not fields:
+                return
         if not fields or (parent == SNMP_USERS and self.unwritable(change, fields)):
             self.unrendered.append(change.path)
             return
@@ -143,6 +166,13 @@ class FortinetFortiOSPatch(Patch):
                 self.blocks.append((blocks[0][0][:1], [f"{self.indent}set type custom"]))
             self.new_ntp_servers += 1
         self.blocks += blocks
+
+    def enter(self, change: ComponentChange, fields: dict[str, int]) -> dict[str, int]:
+        """A new list or route map is opened by its own line, which its lines and its entries are under; a list with
+        nothing else is opened and left empty. Returns the fields that are lines inside it."""
+        start, _ = self.desired.span(change.path)
+        self.blocks.append(([*self.headers(self.desired, start), self.desired.lines[start]], []))
+        return {name: index for name, index in fields.items() if index != start}
 
     @staticmethod
     def entered(blocks: list[tuple[list[str], list[str]]]) -> list[tuple[list[str], list[str]]]:
@@ -235,9 +265,21 @@ class FortinetFortiOSPatch(Patch):
             self.blocks.append(
                 (self.headers(self.observed, start), [entry.replace(entry.strip(), f'delete "{quoted}"')])
             )
+        elif self.in_routing_policy(change.path) and len(change.path) in (3, 5):
+            self.remove_entry(change)
         else:
             # An SNMP community is among these: the stored configuration masks it, so which entry is which is unknown.
             self.unrendered.append(change.path)
+
+    def remove_entry(self, change: ComponentChange) -> None:
+        """A prefix list or a route map is deleted by its name, an entry of one by its number."""
+        start, _ = self.observed.span(change.path)
+        entry = self.observed.lines[start]
+        if len(change.path) == 3:
+            target = f'"{Quoted().render(Tree.value(change.before, "name"))}"'
+        else:
+            target = Tree.value(change.before, "sequence")
+        self.blocks.append((self.headers(self.observed, start), [entry.replace(entry.strip(), f"delete {target}")]))
 
     def ntp_servers_left(self) -> int:
         removed = [change for change in self.diff.removed if change.path[:-1] == NTP_SERVERS]

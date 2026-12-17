@@ -27,7 +27,7 @@ ACEX is a declarative IaC (Infrastructure as Code) and service orchestration fra
   - `system.*` — hostname, contact, location, ssh, logging, ntp, snmp, aaa, dhcp, vtp
   - `interfaces` — dict of interface objects keyed by name
   - `network_instances` — dict of VRFs/network instances, each containing `vlans` and `protocols.static_routes`
-  - `stp`, `lacp`, `lldp`, `cdp`, `acl`
+  - `stp`, `lacp`, `lldp`, `cdp`, `acl`, `routing_policy`
 
 ### Reference System
 - `ReferenceTo` — an attribute on component A that points to component B (e.g. SshServer → source_interface)
@@ -61,6 +61,7 @@ This is declarative in the same way as Terraform — the integrator describes *w
 | Routing | StaticRoute, StaticRouteNextHop | `network_instances.${ni}.protocols.static_routes` |
 | STP | SpanningTreeGlobal, SpanningTreeRSTP, SpanningTreeMSTP, SpanningTreeMstpInstance, SpanningTreeRapidPVST | `stp.*` |
 | ACL | Ipv4Acl, Ipv6Acl, Ipv4AclEntry, Ipv6AclEntry | `acl.*` |
+| Routing policy | PrefixList, PrefixListEntry, RoutePolicy, RoutePolicyStatement | `routing_policy.*` |
 | LACP | LacpConfig | `lacp.config` |
 | LLDP | LldpConfig | `lldp` |
 | CDP | CdpConfig | `cdp` |
