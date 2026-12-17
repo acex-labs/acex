@@ -166,3 +166,40 @@ def should_show_the_session_in_slack_and_leave_out_the_reporter_when_asked_to():
     assert "tab-7f3a" in named and "anna@example.com" in named
     assert "tab-7f3a" in anonymous and "Reporter" not in anonymous
     assert "Session" not in json.dumps(slack._build_blocks(report, "anna@example.com"))
+
+
+SCREENSHOT = "data:image/png;base64,iVBORw0KGgo="
+
+
+def a_slack_that_takes_it(monkeypatch) -> SlackBugReportSettings:
+    async def take(*_):
+        return True
+
+    monkeypatch.setattr(slack, "dispatch", take)
+    return SlackBugReportSettings(webhook_url="https://hooks.example/T000/B000/secret")
+
+
+def should_say_that_the_screenshots_were_lost_when_only_slack_took_the_report(monkeypatch):
+    answer = client_with(slack=a_slack_that_takes_it(monkeypatch)).post(
+        URL, json=REPORT | {"screenshots": [SCREENSHOT]}
+    )
+
+    assert answer.status_code == 202
+    assert answer.json()["dispatched_to"] == ["slack"]
+    assert answer.json()["screenshots_kept"] is False
+
+
+def should_say_that_the_screenshots_were_kept_when_the_folder_took_them(monkeypatch, tmp_path):
+    answer = client_with(slack=a_slack_that_takes_it(monkeypatch), file=folder(tmp_path)).post(
+        URL, json=REPORT | {"screenshots": [SCREENSHOT]}
+    )
+
+    assert answer.json()["dispatched_to"] == ["slack", "file"]
+    assert answer.json()["screenshots_kept"] is True
+    assert len(list(tmp_path.glob("*.png"))) == 1
+
+
+def should_not_say_anything_about_screenshots_when_the_report_has_none(tmp_path):
+    answer = client_with(file=folder(tmp_path)).post(URL, json=REPORT)
+
+    assert answer.json()["screenshots_kept"] is None

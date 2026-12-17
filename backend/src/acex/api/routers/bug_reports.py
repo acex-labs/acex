@@ -11,6 +11,9 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 
 logger = logging.getLogger("acex.api.bug_reports")
 
+# Slack cannot carry a screenshot; the others keep them.
+_KEEPS_SCREENSHOTS = {"ado", "file"}
+
 
 def _listed(names: list[str]) -> str:
     """`names` as they are read out: a, b and c."""
@@ -36,9 +39,10 @@ def create_router(automation_engine):
         user: dict = Depends(_auth.get_current_user),  # noqa: B008
     ):
         """Send a bug report to every target that is configured. It is accepted when at least one took it;
-        `dispatched_to` names those that did. A report carries the session it was sent from (the header
-        `X-ACEX-Session`), so that what was done before the problem can be looked up. Where
-        `ACEX_BUG_REPORT_INCLUDE_REPORTER` is `false` it does not name the reporter."""
+        `dispatched_to` names those that did, and `screenshots_kept` says whether one of them keeps screenshots, which
+        Slack does not. A report carries the session it was sent from (the header `X-ACEX-Session`), so that what was
+        done before the problem can be looked up. Where `ACEX_BUG_REPORT_INCLUDE_REPORTER` is `false` it does not name
+        the reporter."""
         reporter_id = user.get("sub")
         if not reporter_id:
             raise HTTPException(
@@ -95,6 +99,7 @@ def create_router(automation_engine):
             reporter_id=reporter_id,
             reporter_email=reporter_email,
             dispatched_to=dispatched_to,
+            screenshots_kept=bool(_KEEPS_SCREENSHOTS & set(dispatched_to)) if payload.screenshots else None,
         )
 
     return router
