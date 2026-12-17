@@ -33,5 +33,17 @@ class FortinetFortiOSNormalizer(BaseNormalizer):
     # A private key is one quoted value that runs over many lines, so a line by line rule cannot reach it.
     private_key = re.compile(r'^(\s*set\s+private-key\s+)"[^"]*"', re.MULTILINE)
 
+    # An SNMP community string is a password in all but name, and FortiOS shows it in clear as `set name`. Only the
+    # table the line stands in says that this name is a secret. The table ends at the `end` indented as its `config`
+    # line; the tables nested in it are indented further.
+    community_table = re.compile(
+        r"^([ \t]*)config (?:system snmp community|switch-controller snmp-community|snmp-community|community)\s*$"
+        r".*?^\1end\s*$",
+        re.MULTILINE | re.DOTALL,
+    )
+    community_name = re.compile(r"^([ \t]*set name )\S.*$", re.MULTILINE)
+
     def mask(self, raw: str) -> OpResult:
-        return super().mask(self.private_key.sub(rf'\1"{MASK}"', raw))
+        raw = self.private_key.sub(rf'\1"{MASK}"', raw)
+        raw = self.community_table.sub(lambda table: self.community_name.sub(rf'\1"{MASK}"', table.group()), raw)
+        return super().mask(raw)

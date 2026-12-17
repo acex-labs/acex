@@ -244,6 +244,58 @@ def test_secrets_are_masked_and_the_rest_of_the_line_and_the_configuration_are_k
     assert FortinetFortiOSCodec().mask(UNMASKED) == MASKED
 
 
+# `set name` is a secret only where it names an SNMP community, so every other name has to survive.
+COMMUNITIES = """\
+config system snmp community
+    edit 1
+        set name "{secret}"
+        config hosts
+            edit 1
+                set ip 10.1.1.9 255.255.255.255
+            next
+        end
+    next
+    edit 2
+        set name "{secret}"
+    next
+end
+config switch-controller snmp-community
+    edit 1
+        set name "{secret}"
+    next
+end
+config wireless-controller snmp
+    config community
+        edit 1
+            set name "{secret}"
+        next
+    end
+end
+config switch-controller managed-switch
+    edit "S124EN0000000001"
+        config snmp-community
+            edit 1
+                set name "{secret}"
+            next
+        end
+        set name "access-switch"
+    next
+end
+config system replacemsg-group
+    edit 1
+        set name "kept"
+    next
+end
+"""
+
+
+def test_snmp_community_strings_are_masked_and_no_other_name():
+    masked = FortinetFortiOSCodec().mask(COMMUNITIES.format(secret="s3cret community"))
+
+    assert masked == COMMUNITIES.format(secret="<REDACTED>")
+    assert FortinetFortiOSCodec().mask(masked) == masked
+
+
 def test_masking_twice_changes_nothing():
     once = FortinetFortiOSCodec().mask(UNMASKED)
 
