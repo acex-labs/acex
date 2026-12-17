@@ -26,6 +26,7 @@ from acex.configuration.components.lldp import (
 )
 from acex.configuration.components.network_instances import L2Domain, L3Vrf, NetworkInstance
 from acex.configuration.components.routing import StaticRoute, StaticRouteNextHop
+from acex.configuration.components.routing_policy import PrefixList, PrefixListEntry, RoutePolicy, RoutePolicyStatement
 from acex.configuration.components.sampling.netflow import (
     NetflowCollector,
     NetflowExporter,
@@ -178,6 +179,10 @@ class Configuration:
         Ipv4AclEntry: Template("acl.ipv4_acls.${ipv4_acl}.acl_entries"),
         Ipv6Acl: "acl.ipv6_acls",
         Ipv6AclEntry: Template("acl.ipv6_acls.${ipv6_acl}.acl_entries"),
+        PrefixList: "routing_policy.prefix_lists",
+        PrefixListEntry: Template("routing_policy.prefix_lists.${prefix_list}.entries"),
+        RoutePolicy: "routing_policy.policies",
+        RoutePolicyStatement: Template("routing_policy.policies.${policy}.statements"),
         Vtp: "system.vtp.config",
         DHCPSnooping: "system.dhcp.snooping",
         DhcpRelayServer: "system.dhcp.relay.relay_servers",

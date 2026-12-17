@@ -126,6 +126,10 @@ DESCRIPTIONS = {
     "Ipv4AclEntry": "Add an entry to an IPv4 ACL",
     "Ipv6Acl": "Create an IPv6 access control list",
     "Ipv6AclEntry": "Add an entry to an IPv6 ACL",
+    "PrefixList": "Create a list of IPv4 prefixes to match routes against",
+    "PrefixListEntry": "Add an entry to a prefix list",
+    "RoutePolicy": "Create a route policy, which FortiOS and Cisco call a route map",
+    "RoutePolicyStatement": "Add a statement to a route policy",
     "LacpConfig": "Configure global LACP settings",
     "SpanningTreeGlobal": "Configure global Spanning Tree settings",
     "SpanningTreeRSTP": "Configure Rapid Spanning Tree Protocol",
@@ -271,6 +275,14 @@ REFERENCE_FIELDS = {
     },
     "Ipv6AclEntry": {
         "ipv6_acl": {"target": "Ipv6Acl", "description": "Parent IPv6 ACL"},
+    },
+    "PrefixListEntry": {
+        "prefix_list": {"target": "PrefixList", "description": "Parent prefix list"},
+    },
+    "RoutePolicyStatement": {
+        "policy": {"target": "RoutePolicy", "description": "Parent route policy"},
+        "match_prefix_list": {"target": "PrefixList", "description": "Prefix list the route must match"},
+        "match_interface": {"target": "Interface", "description": "Interface the route must go through"},
     },
     "aaaTacacs": {
         "source_interface": {"target": "Interface", "description": "Source interface"},

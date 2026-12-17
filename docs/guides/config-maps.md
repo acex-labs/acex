@@ -88,6 +88,7 @@ External values are resolved live on the first compile and cached in the databas
 | Routing | `StaticRoute`, `StaticRouteNextHop` |
 | STP | `SpanningTreeGlobal`, `SpanningTreeRSTP`, `SpanningTreeMSTP`, `SpanningTreeMstpInstance`, `SpanningTreeRapidPVST` |
 | ACL | `Ipv4Acl`, `Ipv6Acl`, `Ipv4AclEntry`, `Ipv6AclEntry` |
+| Routing policy | `PrefixList`, `PrefixListEntry`, `RoutePolicy`, `RoutePolicyStatement` |
 | LACP | `LacpConfig` |
 | LLDP | `LldpConfig` |
 | CDP | `CdpConfig` |

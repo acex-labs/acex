@@ -117,6 +117,7 @@ def test_the_driver_lists_what_it_does_for_a_fortigate():
     assert set(capabilities.operations) == {"get_config", "apply", "execute"}
     assert capabilities.configuration == [
         "interfaces",
+        "routing_policy",
         "system.config",
         "system.logging.config.augments",
         "system.logging.remote_servers.servers",
