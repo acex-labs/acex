@@ -41,6 +41,7 @@ One driver per package. `tests/integration/test_driver_naming.py` fails for an i
 | VLAN interfaces | `Subinterface` with the `Vlan` it takes its number from, and `FortinetFortiOSInterface` for its parent: `parent`, `role`, `allowaccess` | `config system interface`, entries of `type vlan` |
 | Loopbacks | `Loopback` named `loopback<index>`, and `FortinetFortiOSInterface` for `role` and `allowaccess` | `config system interface`, entries of `type loopback` |
 | FortiAnalyzer Cloud | `FortinetFortiOSFortiAnalyzerCloud` on the logging configuration: `enabled`, `upload_option` (`realtime`, `1-minute` or `5-minute`) | `config log fortianalyzer-cloud setting` |
+| IPsec tunnels | `IpsecTunnel`: `ike` (`version`, `local_interface`, `remote_address`, `pre_shared_key`, `proposals`, `dh_groups`) and `child` (`proposals`, `dh_groups`, `auto_negotiate`), and `Tunnel` for the interface with the address of each end | `config vpn ipsec phase1-interface`, `config vpn ipsec phase2-interface` and `config system interface`, entries of `type tunnel` |
 
 An account that applies a patch needs write access to these.
 
@@ -51,11 +52,56 @@ A patch writes what is added or changed. Nothing is removed with `unset`, which 
 - A community string is masked in what ACEX stores, so ACEX cannot tell communities apart. A declared community counts as present when the FortiGate has any, a changed string is not noticed, and no community is removed.
 - A community that ACEX adds answers no one until the hosts that may query it are added on the FortiGate. Those hosts, trap receivers and whether SNMP is enabled are not handled.
 - An SNMPv3 user's passwords are masked in what ACEX stores, so a declared user counts as present when the FortiGate has one by that name, and a changed password is not noticed. A user whose protocol FortiOS does not have (3DES, AES-192) is not written at all. The hosts a user may notify are not handled. With prune, a user that is not declared is deleted.
-- An interface is written with `set vdom "root"`. Only the interfaces ACEX has a syntax for are read: a VLAN and a loopback named `loopback0`, `loopback1` and so on. Physical ports, hard switches, aggregates, tunnels and a loopback with any other name are left alone, and an interface is never removed: FortiOS keeps a firewall address for each interface with the role `lan` and refuses to delete an interface until it is gone. Removing one is listed as not rendered.
+- An interface is written with `set vdom "root"`. Only the interfaces ACEX has a syntax for are read: a VLAN and a loopback named `loopback0`, `loopback1` and so on. Physical ports, hard switches, aggregates, the tunnels FortiOS makes itself (`ssl.root`) and a loopback with any other name are left alone, and an interface is never removed: FortiOS keeps a firewall address for each interface with the role `lan` and refuses to delete an interface until it is gone. Removing one is listed as not rendered.
 - `FortinetFortiOSInterface` declares an interface's role and services whole. A role it leaves out is `undefined`, and no service answers on the interface unless it is listed, so what the FortiGate has beyond that is reset. Services are kept in alphabetical order. A VLAN needs its `parent`, which is not the interface its name suggests, since FortiOS names an interface freely. On a FortiGate, a hard-switch member such as `lan1` cannot hold a VLAN: the parent is the switch, `lan`.
 - The `Vlan` a subinterface is made from is only where its number comes from: FortiOS has no table of VLANs, so it is not written. A VLAN is read as the number a VLAN interface carries, so a `Vlan` with an interface on it matches, and one with none is listed as not written.
 - Interfaces are in the default network instance, which is VRF 0 on a FortiGate. An interface in another VRF is not in it, and the `set vrf` line of one is not read.
 - Saved enabled, the FortiAnalyzer Cloud setting makes FortiOS ask "Do you want to try to connect now? (y/n)", and a question takes away what is typed after it. So the setting is written last in a patch, and the question stays unanswered: the setting is saved all the same. The status is sent with the upload option. A setting that is not declared is left as it is, also with prune; declare `enabled=False` to turn it off. An on-premises FortiAnalyzer, with a server and a serial number, is not handled.
+
+#### IPsec tunnels on a FortiGate
+
+A tunnel is one `IpsecTunnel` and the `Tunnel` interface that carries it:
+
+```python
+from acex.configuration.components.interfaces import Tunnel
+from acex.configuration.components.ipsec import IpsecTunnel
+
+tunnel = IpsecTunnel(
+    name="to-hq",
+    ike={
+        "version": 2,
+        "local_interface": "wan",
+        "remote_address": "198.51.100.10",
+        "pre_shared_key": "example-key-0001",
+        "proposals": ["aes256-sha256", "aes256gcm-prfsha384"],
+        "dh_groups": [20, 21],
+    },
+    child={"proposals": ["aes256-sha256", "aes256gcm"], "dh_groups": [20], "auto_negotiate": True},
+)
+context.configuration.add(tunnel)
+context.configuration.add(Tunnel(name="to-hq", index=1, ipsec_tunnel=tunnel, ipv4="198.18.0.1/32", remote_ipv4="198.18.0.2/30"))
+```
+
+A proposal is an encryption algorithm and a hash, `aes256-sha256`. The AEAD algorithms (`aes128gcm`, `aes256gcm`, `chacha20poly1305`) need IKE version 2: in `ike` they carry the hash of the key exchange, `aes256gcm-prfsha384`, and in `child` they stand alone, `aes256gcm`.
+
+What is wrong is reported when the ConfigMap runs, all at once: a setting that is missing, an IKE version that is not 1 or 2, a peer that is not an IP address, a key of fewer than 6 characters, a proposal without a hash, an AEAD algorithm with IKE version 1, a Diffie-Hellman group FortiOS does not have, a value listed twice, and an interface address without a prefix length. The driver then checks what is particular to FortiOS before it sends anything, and lists those problems together too:
+
+- A tunnel is named at most 15 characters, since FortiOS takes no more in an interface name, and its interface has the same name. A phase 2 is made as `<tunnel>-Phase2`.
+- Two tunnels cannot go to the same peer from the same interface.
+- A tunnel interface has to point at a tunnel that is in the configuration.
+- A patch that writes an interface alone, for a tunnel the device does not have, is refused.
+
+A patch for a new tunnel is sent as phase 1, phase 2 and the interface, in that order. A change sends only the lines that differ. With prune, a tunnel that is not declared is deleted: its phase 2, then its phase 1, which takes the interface with it.
+
+Limits:
+
+- The pre-shared key is masked in what ACEX stores. A changed key shows no difference and is not sent, in the same way as an SNMP password.
+- The driver does not know the physical interfaces of the unit, so `local_interface` is checked by the FortiGate. A name that does not exist leaves nothing behind, and the apply reports the error.
+- A tunnel has one phase 2, named after it. A phase 2 with another name is listed as not read, and a tunnel that already has one by another name would get a second.
+- `peertype` and `net-device` are not written. On FortiOS 7.2 their defaults, `any` and `disable`, are what a tunnel normally has. Neither is the case on every version.
+- With `child.dh_groups` left out FortiOS keeps its default (14 and 5). There is no way yet to turn off perfect forward secrecy.
+- The web builder shows only the name of a tunnel. Its `ike` and `child` settings are set in a ConfigMap.
+- Other drivers leave a tunnel and its interface out and write the rest.
 
 On FortiOS 7.2.6 a hostname takes letters, digits, `-` and `_`, at most 35 characters. The contact refuses `" \' < > # ( )`. Contact and location take at most 255 characters. The apply of anything else fails with the unit's refusal; the other lines of the patch are still applied.
 

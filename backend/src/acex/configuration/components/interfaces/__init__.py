@@ -8,6 +8,7 @@ from .interfaces import (
     ManagementPort,
     Subinterface,
     Svi,
+    Tunnel,
     VrrpGroup,
 )
 
@@ -20,6 +21,7 @@ __all__ = [
     "Svi",
     "Loopback",
     "Subinterface",
+    "Tunnel",
     "HsrpGroup",
     "VrrpGroup",
 ]

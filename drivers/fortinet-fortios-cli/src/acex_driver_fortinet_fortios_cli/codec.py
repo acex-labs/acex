@@ -2,11 +2,19 @@ from acex_devkit.configdiffer import Diff
 from acex_devkit.drivers import Codec
 from acex_devkit.drivers.mapper import Mapper
 from acex_devkit.drivers.mapper.syntax import Tree
+from acex_devkit.exceptions import RenderingError
 from acex_devkit.models.codec_result import ParseResult, RenderResult
-from acex_devkit.models.composed_configuration import ComposedConfiguration, NetworkInstance, SubInterface, Vlan
+from acex_devkit.models.composed_configuration import (
+    ComposedConfiguration,
+    NetworkInstance,
+    SubInterface,
+    TunnelInterface,
+    Vlan,
+)
 from acex_devkit.models.node_response import NodeInstance
+from acex_devkit.models.reference import Reference
 
-from acex_driver_fortinet_fortios_cli import framing
+from acex_driver_fortinet_fortios_cli import framing, ipsec
 from acex_driver_fortinet_fortios_cli.normalizer import FortinetFortiOSNormalizer
 from acex_driver_fortinet_fortios_cli.patch import SYSLOG_SERVERS, FortinetFortiOSPatch
 from acex_driver_fortinet_fortios_cli.syntax import BLOCKS, FortiOSContext
@@ -26,6 +34,7 @@ class FortinetFortiOSCodec(Codec[str]):
     normalizer = FortinetFortiOSNormalizer()
 
     def render(self, config: ComposedConfiguration, node: NodeInstance) -> RenderResult[str]:
+        self.refuse(ipsec.problems(config))
         rendered = self.mapper.render(config, FortiOSContext(node, declared=config))
         layout = framing.insert(rendered.payload)
         spans = [layout.span(span) for span in rendered.metadata.spans]
@@ -36,6 +45,7 @@ class FortinetFortiOSCodec(Codec[str]):
         parsed = self.mapper.parse(layout.text, FortiOSContext(node))
         unused = self.drop_unused_syslog_settings(parsed.configuration)
         self.add_member_vlans(parsed.configuration)
+        self.add_tunnel_references(parsed.configuration)
         spans = [
             layout.span(span) for span in parsed.metadata.spans if span.path[: len(SYSLOG_SERVERS) + 1] not in unused
         ]
@@ -44,8 +54,23 @@ class FortinetFortiOSCodec(Codec[str]):
         return parsed.model_copy(update={"metadata": metadata})
 
     def render_patch(self, diff: Diff, node: NodeInstance) -> RenderResult[str]:
+        if diff.desired is not None:
+            self.refuse(ipsec.problems(diff.desired, ipsec.touched(diff), ipsec.tunnels_after(diff)))
         patch = FortinetFortiOSPatch(self.mapper, diff, FortiOSContext(node)).render()
         return RenderResult(payload=framing.insert(patch.payload).text, metadata=patch.metadata)
+
+    @staticmethod
+    def refuse(problems: list[str]) -> None:
+        """Send nothing at all when FortiOS would refuse a line: it answers line by line, and what came before stays."""
+        if problems:
+            raise RenderingError("FortiOS cannot take this configuration:\n  - " + "\n  - ".join(problems))
+
+    @staticmethod
+    def add_tunnel_references(config: ComposedConfiguration) -> None:
+        """A tunnel interface is the interface of the IPsec tunnel that has its name."""
+        for name, interface in config.interfaces.items():
+            if isinstance(interface, TunnelInterface) and name in (config.ipsec.tunnels or {}):
+                interface.ipsec_tunnel = Reference(pointer=f"ipsec.tunnels.{name}")
 
     @staticmethod
     def drop_unused_syslog_settings(config: ComposedConfiguration) -> list[list[str]]:

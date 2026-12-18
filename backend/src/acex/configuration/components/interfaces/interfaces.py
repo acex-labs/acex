@@ -1,4 +1,6 @@
 from acex.configuration.components.base_component import ConfigComponent
+from acex.configuration.components.ipsec import IpsecTunnel
+from acex.configuration.components.ipsec.ipsec import concrete, interface_address_problem, name_problem
 from acex_devkit.models.composed_configuration import (
     EthernetCsmacdInterface,
     Ieee8023adLagInterface,
@@ -8,6 +10,7 @@ from acex_devkit.models.composed_configuration import (
     ReferenceFrom,
     ReferenceTo,
     SoftwareLoopbackInterface,
+    TunnelInterface,
 )
 from acex_devkit.models.composed_configuration import HsrpGroup as HsrpGroupAttributes
 from acex_devkit.models.composed_configuration import SubInterface as SubInterfaceModel
@@ -155,6 +158,43 @@ class Loopback(Interface):
     def pre_init(self):
         self._add_template()
         self._add_vrf()
+
+
+class Tunnel(Interface):
+    """
+    The interface the traffic of a tunnel goes in and out of. For an IPsec tunnel it holds the point-to-point
+    addresses, and points at the tunnel.
+    """
+
+    type = "tunnel"
+    model_cls = TunnelInterface
+    references = {"ipsec_tunnel": IpsecTunnel}
+
+    def pre_init(self):
+        self._add_template()
+        self._add_vrf()
+
+    def _validate_model(self, kwargs) -> TunnelInterface:
+        model = super()._validate_model(kwargs)
+        problems = self.problems(model)
+        if problems:
+            raise ValueError(f"Tunnel {kwargs.get('name')!r} cannot be made:\n  - " + "\n  - ".join(problems))
+        return model
+
+    @staticmethod
+    def problems(model: TunnelInterface) -> list[str]:
+        found = [p for p in [name_problem(concrete(model.name), "tunnel interface")] if p]
+        local, remote = concrete(model.ipv4), concrete(model.remote_ipv4)
+        found += [p for p in [interface_address_problem(local, "ipv4")] if local is not None and p]
+        found += [p for p in [interface_address_problem(remote, "remote_ipv4")] if remote is not None and p]
+        if model.remote_ipv4 is not None and model.ipv4 is None:
+            found.append("remote_ipv4 is the other end of the tunnel, so ipv4 must be given too")
+        if not found and local is not None and remote is not None:
+            if local.split("/")[0] == remote.split("/")[0]:
+                found.append(
+                    f"ipv4 and remote_ipv4 are both {local.split('/')[0]}, the two ends need different addresses"
+                )
+        return found
 
 
 class Subinterface(Interface):

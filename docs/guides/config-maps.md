@@ -82,7 +82,7 @@ External values are resolved live on the first compile and cached in the databas
 | SNMP | `SnmpGlobal`, `SnmpUser`, `SnmpServer`, `SnmpTrap`, `SnmpCommunity` |
 | AAA | `aaaGlobal`, `aaaServerGroup`, `aaaTacacs`, `aaaRadius`, authentication/authorization/accounting methods |
 | DHCP | `DHCPSnooping`, `DhcpRelayServer` |
-| Interfaces | `FrontpanelPort`, `ManagementPort`, `LagInterface`, `Loopback`, `Subinterface`, `Svi` |
+| Interfaces | `FrontpanelPort`, `ManagementPort`, `LagInterface`, `Loopback`, `Subinterface`, `Svi`, `Tunnel` |
 | Network Instances | `NetworkInstance`, `L3Vrf` |
 | VLAN | `Vlan` |
 | Routing | `StaticRoute`, `StaticRouteNextHop` |
@@ -92,6 +92,7 @@ External values are resolved live on the first compile and cached in the databas
 | LLDP | `LldpConfig` |
 | CDP | `CdpConfig` |
 | VTP | `Vtp` |
+| IPsec | `IpsecTunnel` |
 
 ## Registering ConfigMaps
 

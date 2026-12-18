@@ -10,6 +10,7 @@ from acex_devkit.models.augment import AugmentAttributes as AugmentAttributes
 from acex_devkit.models.config_tree import ConfigTree, ConfigTreeNode
 from acex_devkit.models.container_entry import ContainerEntry
 from acex_devkit.models.field_hints import Allowed, ValueRange
+from acex_devkit.models.ipsec import Ipsec
 from acex_devkit.models.logging import Console, FileLogging, LoggingConfig, LoggingEvents, RemoteServers, VtyLine
 from acex_devkit.models.reference import Metadata as Metadata
 from acex_devkit.models.reference import MetadataValueType as MetadataValueType
@@ -283,7 +284,13 @@ class Interface(ContainerEntry, Augmentable):
     vrrp_groups: dict[str, VrrpGroup] | None = {}
 
     type: Literal[
-        "ethernetCsmacd", "ieee8023adLag", "l3ipvlan", "softwareLoopback", "subinterface", "managementInterface"
+        "ethernetCsmacd",
+        "ieee8023adLag",
+        "l3ipvlan",
+        "softwareLoopback",
+        "subinterface",
+        "managementInterface",
+        "tunnel",
     ] = "ethernetCsmacd"
 
     model_config = {"discriminator": "type"}
@@ -396,6 +403,18 @@ class ManagementInterface(Interface):
 
     # Mgmt har inte vlan
     vlan_id: AttributeValue[int] | None = None
+
+
+class TunnelInterface(Interface):
+    "Tunnel Interface: where the traffic of a tunnel, such as an IPsec tunnel, goes in and out"
+
+    identity_fields: ClassVar[tuple[str, ...]] = ("name", "type")
+    derived_fields: ClassVar[tuple[str, ...]] = ("index",)
+    type: Literal["tunnel"] = "tunnel"
+
+    # `ipv4` is this end of a point-to-point tunnel, `198.18.0.1/32`, and this is the other end, `198.18.0.2/30`.
+    remote_ipv4: AttributeValue[str] | None = None
+    ipsec_tunnel: Reference | None = None  # The IPsec tunnel the interface carries.
 
 
 class StaticRouteNextHop(ContainerEntry, BaseModel):
@@ -1177,6 +1196,7 @@ InterfaceType = (
     | SoftwareLoopbackInterface
     | SubInterface
     | ManagementInterface
+    | TunnelInterface
 )
 
 
@@ -1187,6 +1207,7 @@ class ComposedConfiguration(BaseModel):
     cdp: CdpConfigAttributes | None = CdpConfigAttributes()
     lacp: Lacp | None = Lacp()
     interfaces: dict[str, InterfaceType] = {}
+    ipsec: Ipsec | None = Ipsec()
     interface_templates: dict[str, InterfaceTemplateAttributes] = {}
     network_instances: dict[str, NetworkInstance] = {
         NetworkInstance.DEFAULT: NetworkInstance(name=NetworkInstance.DEFAULT)
