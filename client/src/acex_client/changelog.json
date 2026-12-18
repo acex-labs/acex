@@ -4,6 +4,21 @@
   "name": "ACEX client",
   "releases": [
     {
+      "version": "7.1.0",
+      "date": "2026-12-18",
+      "entries": [
+        {
+          "id": "20261214-report-the-kind-of-failure-when-a-job",
+          "kind": "added",
+          "title": "Report the kind of failure when a job fails",
+          "description": "`jobs.fail` takes an optional `error_category`, a `JobFailure`, that is stored with the job's error.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        }
+      ]
+    },
+    {
       "version": "7.0.0",
       "date": "2026-12-11",
       "entries": [

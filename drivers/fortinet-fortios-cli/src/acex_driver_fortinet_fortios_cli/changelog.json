@@ -4,6 +4,102 @@
   "name": "Fortinet FortiOS CLI driver",
   "releases": [
     {
+      "version": "1.1.0",
+      "date": "2026-12-18",
+      "entries": [
+        {
+          "id": "20261216-a-patch-can-set-the-hostname-of-a-fortigate",
+          "kind": "added",
+          "title": "A patch can set the hostname of a FortiGate",
+          "description": "Planning and applying a patch now works on a FortiGate. The hostname is set with\n`set hostname`. A hostname is never removed, since a FortiGate always has one. A\nchange the driver has no line for is listed as not rendered, and nothing is sent\nfor it.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        },
+        {
+          "id": "20261216-contact-location-ntp-syslog-and-snmp-on-a-fortigate",
+          "kind": "added",
+          "title": "Contact, location, NTP, syslog and SNMP communities on a FortiGate",
+          "description": "ACEX now reads these from a FortiGate, compares them and writes them with a\npatch. Adding an NTP server moves the unit from FortiGuard to its custom\nservers. With prune, an NTP or syslog server that is not declared is removed,\nexcept the last custom NTP server, which FortiOS keeps.\n\nThree limits. A syslog server on another port than 514 is read but not written.\nA community string is masked in the stored configuration, so a declared\ncommunity counts as present when the FortiGate has any, and none is removed. The\nhosts that may query a community are added on the FortiGate.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        },
+        {
+          "id": "20261218-ipsec-tunnels-on-a-fortigate",
+          "kind": "added",
+          "title": "IPsec tunnels on a FortiGate",
+          "description": "ACEX now reads the IPsec tunnels of a FortiGate, compares them and writes them\nwith a patch: phase 1 (IKE version, local interface, peer, pre-shared key,\nproposals, Diffie-Hellman groups), phase 2 (proposals, Diffie-Hellman groups and\nauto-negotiate) and the tunnel interface with the address of each end. A change\nsends only the lines that differ. A new tunnel is sent as phase 1, phase 2 and\nthe interface in that order. With prune, a tunnel that is not declared is removed\nwith its phase 2 first, which also removes its interface.\n\nWhat FortiOS would refuse is caught before a single line is sent, and all the\nproblems are listed together: a tunnel name over 15 characters, two tunnels to\nthe same peer on the same interface, a tunnel interface that points at no tunnel\nor is not named after its tunnel, a tunnel that is not in the configuration, and\nan interface written alone for a tunnel the device does not have.\n\nLimits:\n\n- The pre-shared key is hidden when the configuration is read, so a changed key\n  shows no difference and is not sent. Change a key on the device for now.\n- The local interface is checked by the FortiGate. A name that does not exist\n  leaves nothing behind, but the apply reports the error.\n- The phase 2 is named after its tunnel (`<tunnel>-Phase2`) and a tunnel has one.\n  A phase 2 with another name is listed as not read.\n- Peer type and net-device are not written. The FortiOS 7.2 defaults are what\n  the tunnels are normally set to.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        },
+        {
+          "id": "20261217-logging-to-fortianalyzer-cloud-on-a-fortigate",
+          "kind": "added",
+          "title": "Logging to FortiAnalyzer Cloud on a FortiGate",
+          "description": "ACEX now reads whether a FortiGate logs to FortiAnalyzer Cloud and how often it\nuploads, compares it and writes it with a patch: the status, and the upload\noption `realtime`, `1-minute` or `5-minute`.\n\nSaved enabled, FortiOS asks whether to connect at once, and a question takes\naway what is typed after it, so this setting is always the last of a patch. The\nquestion stays unanswered and the setting is saved. A setting that is not\ndeclared is left as it is, also with prune: declare it disabled to turn it off.\nAn on-premises FortiAnalyzer, with a server and a serial number, is not handled.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        },
+        {
+          "id": "20261217-snmpv3-users-on-a-fortigate",
+          "kind": "added",
+          "title": "SNMPv3 users on a FortiGate",
+          "description": "ACEX now reads the SNMPv3 users of a FortiGate, compares them and writes them\nwith a patch: the security level, and the authentication and privacy protocols\nand passwords. With prune, a user that is not declared is deleted.\n\nThe passwords are hidden in the stored configuration, so a declared user counts\nas present when the FortiGate has one by that name, and a changed password is\nnot noticed. A user with a protocol FortiOS does not have (3DES, AES-192) is\nnot written. The hosts a user may notify are added on the FortiGate.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        },
+        {
+          "id": "20261217-vlan-interfaces-and-loopbacks-on-a-fortigate",
+          "kind": "added",
+          "title": "VLAN interfaces and loopbacks on a FortiGate",
+          "description": "ACEX now reads the VLAN interfaces and loopbacks of a FortiGate, compares them\nand writes them with a patch: address, description, status, and with the new\nFortiOS interface settings the parent of a VLAN, the role and the services that\nanswer on it.\n\nA loopback is named by its index, `loopback0`, and one with another name is left\nalone. Physical ports, hard switches, aggregates and tunnels are not read. An\ninterface is never removed: FortiOS keeps a firewall address for it and refuses\nto delete the interface until that is gone, so a removal is listed as not\nwritten.\n\nThe interfaces are read as members of the default network instance, which is\nVRF 0, and the VLANs they carry as its VLANs, so a node that holds what is\ndeclared has nothing left to write and nothing listed as not written. An\ninterface the node already has is entered by its name and not given its type\nagain, because FortiOS takes the role of an interface back when the type is set\nagain together with another setting.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        },
+        {
+          "id": "20261215-a-fortigate-administrator-with-a",
+          "kind": "fixed",
+          "title": "A FortiGate administrator with a restricted profile can be read",
+          "description": "An administrator whose profile is not the super administrator's gets a prompt\nthat ends in `$` instead of `#`. ACEX waited for a `#` that never came, so a\nnode whose credential was such an account timed out and\ncould not be read or have commands run on it. ACEX now takes both. On a\nFortiGate with a read-only profile the whole configuration is read and\ncommands run; the account sees only its own entry under the administrators,\nso that part of the stored configuration differs from what a super\nadministrator gives.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        },
+        {
+          "id": "20261215-commands-run-together-on-a-fortigate",
+          "kind": "fixed",
+          "title": "Commands run together on a FortiGate share one session",
+          "description": "Each command of a run was typed into a session of its own, so what one command\nset for the session was gone before the next one ran. Setting\n`execute ping-options df-bit yes` and `execute ping-options data-size 5000` and\nthen running `execute ping` sent an ordinary ping. The commands of a run are\nnow typed one after the other into one session, in the order given, as they\nare at the prompt. A command that changes where the session is, such as\n`config system interface`, stays in force for the commands after it until its\n`end`.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        },
+        {
+          "id": "20261215-every-encrypted-value-on-a-fortigate-is",
+          "kind": "fixed",
+          "title": "Every encrypted value on a FortiGate is hidden in the stored configuration",
+          "description": "ACEX hid the passwords and keys it knew by name and stored the rest as the\ndevice printed them: the SIM PINs of the LTE modem, the modem passwords, the\nIS-IS authentication passwords, the proxy password for FortiGuard, the PPK\nsecret of a local user and the inter-controller key among them. A FortiGate\nencrypts a value with a new salt each time it prints its configuration, so\nthose lines also made an unchanged device look changed on every collection.\nEvery value the device marks as encrypted is now hidden, and a FortiGate that\nhas not changed gives the same stored configuration each time it is read.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        },
+        {
+          "id": "20261216-snmp-community-strings-on-a-fortigate",
+          "kind": "fixed",
+          "title": "SNMP community strings on a FortiGate are hidden in the stored configuration",
+          "description": "A FortiGate prints its SNMP community strings in clear, and ACEX stored them\nthat way. Anyone who could read a collected configuration could read them.\nThey are now hidden like passwords, for the FortiGate itself and for the\nFortiSwitches and FortiAPs it manages. Configurations collected before this\nrelease still hold the strings in clear. Change the community strings if more\npeople can read those than should know them.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        }
+      ]
+    },
+    {
       "version": "1.0.1",
       "date": "2026-12-11",
       "entries": [

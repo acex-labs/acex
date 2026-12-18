@@ -4,6 +4,21 @@
   "name": "Cisco IOS CLI driver",
   "releases": [
     {
+      "version": "0.1.1",
+      "date": "2026-12-18",
+      "entries": [
+        {
+          "id": "20261214-a-push-that-cannot-enter-configuration",
+          "kind": "fixed",
+          "title": "An account the device refuses its commands is a privilege failure",
+          "description": "An account that logs in but cannot reach configuration mode now makes `apply` raise `PrivilegeFailed`, as opening the session already did, and not a bare scrapli error.\n\nA push also stops at the first command the device's command authorization (TACACS+, RADIUS) refuses, and fails with `PrivilegeFailed` naming which command of how many it was. Before, the device's \"Command authorization failed.\" was not counted as a failure: the push went on with the lines after it, in a mode they were not written for, and ended as if it had worked.\n\nA node whose account is refused `show running-config` is now reported as a privilege failure when it is collected, with the reason. Before, the device's \"Command authorization failed.\" was stored as the node's observed configuration.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        }
+      ]
+    },
+    {
       "version": "0.1.0",
       "date": "2026-12-11",
       "entries": [
