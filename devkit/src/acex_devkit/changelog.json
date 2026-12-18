@@ -4,6 +4,84 @@
   "name": "ACEX devkit",
   "releases": [
     {
+      "version": "6.1.0",
+      "date": "2026-12-18",
+      "entries": [
+        {
+          "id": "20261214-a-failed-job-can-carry-the-kind-of",
+          "kind": "added",
+          "title": "A failed job can carry the kind of failure",
+          "description": "`JobFailure` names two kinds, `authentication_failed` and `privilege_failed`. `JobUpdate`, `JobResponse` and `NodeResponse` have an `error_category` that is only set with a failed job.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        },
+        {
+          "id": "20261217-a-ztp-method-for-waystream-ibos",
+          "kind": "added",
+          "title": "A ZTP method for Waystream iBOS",
+          "description": "`ZtpMethod.waystream_ibos_bootp` is a new ZTP method, with its label and description in `ZTP_METHOD_INFO`.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        },
+        {
+          "id": "20261217-inventory-summary",
+          "kind": "added",
+          "title": "InventorySummary model for the inventory summary endpoint",
+          "description": null,
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        },
+        {
+          "id": "20261218-ipsec-tunnels-in-the-composed-configuration",
+          "kind": "added",
+          "title": "IPsec tunnels and tunnel interfaces in the configuration",
+          "description": "The configuration can now hold IPsec tunnels. `ipsec.tunnels` holds each tunnel\nby name with its key exchange (`ike`: IKE version, local interface, peer\naddress, pre-shared key, proposals and Diffie-Hellman groups) and its traffic\nsettings (`child`: proposals, Diffie-Hellman groups and whether it negotiates\nby itself). Vendor settings go in the tunnel's augments.\n\nAn interface can be of the new type `tunnel`. It carries the address of each\nend and points at its tunnel with `ipsec_tunnel`. Drivers that cannot write\ntunnels leave both out and render the rest.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        },
+        {
+          "id": "20261217-health-totals",
+          "kind": "added",
+          "title": "Metric catalog: health.interfaces and health.components, what flags count among",
+          "description": null,
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        },
+        {
+          "id": "20261216-the-fortigate-40f-with-an-lte-modem-is-a",
+          "kind": "added",
+          "title": "The FortiGate 40F with an LTE modem is a known hardware model",
+          "description": "`FortiGate-40F-3G4G` (also `FG-40F-3G4G`), the name such a unit reports in `get system status`, is now a declared\ndevice type with five RJ-45 ports. An asset of this model was not matched to any hardware before. It is a model of its\nown: a software policy or a metrics rule for `FortiGate-40F` does not cover it.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        },
+        {
+          "id": "20261216-the-memory-of-a-fortigate-is-a-metric",
+          "kind": "added",
+          "title": "The memory of a FortiGate is a metric",
+          "description": "`system.memory_utilization` (percent, no labels) is a new metric in the catalog: the share of a node's memory in\nuse, for a node that gives its memory as a share and not in bytes. A FortiGate has it, read from `fgSysMemUsage`,\nand has no `system.memory_used` or `system.memory_free`, since FortiOS gives no memory in bytes and a figure made from\nits whole-percent share and its capacity would claim more than the device says. A client that reads memory should\nask for `memory_utilization` as well as `memory_used`.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        },
+        {
+          "id": "20261216-the-interface-metrics-of-a-fortigate",
+          "kind": "fixed",
+          "title": "The interface metrics of a FortiGate name each interface",
+          "description": "A FortiGate leaves the interface description (`ifDescr`) empty, so the traffic,\nerror and status series of all its interfaces carried the same empty\n`interface` tag and could not be told apart. The bindings now read the\ninterface name (`ifName`: `wan`, `lan1`, `ssl.root`) for FortiGate nodes. Other\nvendors are unchanged. Telemetry agents get the new names in their next\ntelegraf.conf; series already stored under an empty tag stay as they are.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        }
+      ]
+    },
+    {
       "version": "6.0.0",
       "date": "2026-12-11",
       "entries": [

@@ -4,6 +4,30 @@
   "name": "ACEX CLI",
   "releases": [
     {
+      "version": "5.3.0",
+      "date": "2026-12-18",
+      "entries": [
+        {
+          "id": "20261215-see-your-sites-with-acex-site-a-list-one",
+          "kind": "added",
+          "title": "See your sites with acex site: a list, one site in full, and an overview",
+          "description": "`acex site list` lists the sites and can be narrowed by region, availability zone, city, country or a search text.\n`acex site show <name or id>` shows one site with its contacts and the nodes at it. `acex site overview` gives one row\nfor every site, also those without nodes: its region, its nodes, how many have no configuration collected, and the\ncompliance of the configuration and of the software as a percentage. `--region` narrows it to one region.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        },
+        {
+          "id": "20261215-the-acex-command-starts-again-and-works",
+          "kind": "fixed",
+          "title": "The acex command starts again and works against the API",
+          "description": "`acex` crashed on start since the client was rewritten, so no command could be used. It starts again, and the node\ncommands now call the API through the client, with its login, instead of without one.\n\n`acex node show` takes a hostname that is the whole name before others that only contain it, so `core-1` is no longer\nrefused because `core-10` exists. It shows the node's primary management connection, and `acex node connect` uses the\nprimary one too. `acex node config diff plan` compares the desired and the observed configuration itself.\n\n`acex node config diff apply` now has ACEX render the patch from a live read and a worker send it, so it needs a running\nworker and no login on your machine. It leaves what the node holds beyond its desired config in place unless you give\n`--prune`, and `--path` limits it to a part of the config. `diff plan --format commands` and `config show local --render`\nprint the commands again.\n\n`acex asset list` and `acex logical-node list` show the columns that identify the object, not every field, and\n`acex ned show` works again.\n\nWhen a command cannot be carried out, `acex` now says why in one line and exits with code 1, instead of showing a\ntraceback: no context chosen, the server not reachable, not signed in, not allowed, not found, or a server error.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        }
+      ]
+    },
+    {
       "version": "5.2.0",
       "date": "2026-12-11",
       "entries": [
