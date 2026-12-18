@@ -1,10 +1,16 @@
 """Kubernetes inventory and tracked component versions."""
 
+import hmac
+import secrets
+from typing import Annotated
+
 from acex.api import auth as _auth
 from acex.constants import BASE_URL
 from acex.kubernetes.cluster_manager import KubernetesClusterManager
+from acex_devkit.models.credential import CredentialCreate
 from acex_devkit.models.kubernetes import (
     KubernetesAgentCreate,
+    KubernetesAgentManifest,
     KubernetesAgentResponse,
     KubernetesAgentUpdate,
     KubernetesClusterCreate,
@@ -25,7 +31,7 @@ from acex_devkit.models.kubernetes import (
     KubernetesVersionStatus,
     KubernetesWorkloadResponse,
 )
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query, Response, status
 from sqlalchemy.exc import IntegrityError
 
 _READ = Depends(_auth.require_permission("kubernetes.read"))
@@ -37,6 +43,73 @@ def create_router(automation_engine):
     router = APIRouter(prefix=f"{BASE_URL}/kubernetes", tags=["Kubernetes"])
     clusters: KubernetesClusterManager = automation_engine.kubernetes
     agents = automation_engine.kubernetes_agents
+
+    credentials = automation_engine.credential_manager
+
+    def agent_manifest_scope(agent_id: int, authorization: Annotated[str, Header()] = "") -> KubernetesAgentManifest:
+        prefix, _, presented = authorization.partition(" ")
+        credential_id = agents.token_credential_id(agent_id)
+        expected = credentials.get_secret(credential_id).fields.get("token") if credential_id else None
+        if prefix.lower() != "bearer" or not presented or not expected or not hmac.compare_digest(
+            presented.encode(), expected.encode()
+        ):
+            raise HTTPException(status_code=401, detail="Invalid Kubernetes agent token")
+
+        return agents.manifest(agent_id)
+
+    def agent_scope(
+        agent_id: int,
+        cluster_id: int,
+        manifest: Annotated[KubernetesAgentManifest, Depends(agent_manifest_scope)],
+    ) -> KubernetesAgentManifest:
+        if cluster_id not in manifest.cluster_ids:
+            raise HTTPException(status_code=403, detail=f"Cluster {cluster_id} is not assigned to this agent")
+        return manifest
+
+    @router.get(
+        "/agents/{agent_id}/clusters",
+        response_model=KubernetesAgentManifest,
+    )
+    def agent_clusters(manifest: Annotated[KubernetesAgentManifest, Depends(agent_manifest_scope)]):
+        """Return the assigned cluster IDs for the agent holding its token."""
+        return manifest
+
+    @router.post("/agents/{agent_id}/token", status_code=status.HTTP_201_CREATED, dependencies=[_WRITE])
+    def generate_agent_token(agent_id: int, response: Response):
+        """Generate a random token, store it as an API token credential, and assign it to the agent."""
+        agent = agents.get(agent_id)
+        token = secrets.token_urlsafe(32)
+        names = {row.name for row in credentials.query()}
+        name = base = f"kubernetes-agent-{agent.name}-token"
+        suffix = 2
+        while name in names:
+            name, suffix = f"{base}-{suffix}", suffix + 1
+        credential = credentials.create(CredentialCreate(name=name, credential_type="token", fields={"token": token}))
+        agents.update(agent_id, KubernetesAgentUpdate(token_credential_id=credential.id))
+        response.headers["Cache-Control"] = "no-store"
+        return {"token": token, "credential_id": credential.id, "credential_name": credential.name}
+
+    @router.get("/agents/{agent_id}/clusters/{cluster_id}/kubeconfig")
+    def agent_kubeconfig(
+        cluster_id: int, response: Response, manifest: Annotated[KubernetesAgentManifest, Depends(agent_scope)]
+    ):
+        """The kubeconfig assigned to the cluster, for the agent that holds the agent token."""
+        credential_id = clusters.get_cluster(cluster_id).credential_id
+        if credential_id is None:
+            raise HTTPException(status_code=404, detail=f"No kubeconfig is assigned to cluster {cluster_id}")
+        response.headers["Cache-Control"] = "no-store"
+        return {
+            "kubeconfig": credentials.get_kubeconfig(credential_id),
+            "interval_seconds": manifest.interval_seconds,
+        }
+
+    @router.put(
+        "/agents/{agent_id}/clusters/{cluster_id}/snapshot",
+        response_model=KubernetesClusterResponse,
+        dependencies=[Depends(agent_scope)],
+    )
+    def agent_snapshot(cluster_id: int, payload: KubernetesSnapshot):
+        return clusters.replace_snapshot(cluster_id, payload)
 
     @router.get("/clusters", response_model=list[KubernetesClusterResponse], dependencies=[_READ])
     def list_clusters():
@@ -65,16 +138,12 @@ def create_router(automation_engine):
         except IntegrityError as exc:
             raise HTTPException(status_code=409, detail="A Kubernetes cluster with that name already exists") from exc
 
-    @router.delete(
-        "/clusters/{cluster_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[_WRITE]
-    )
+    @router.delete("/clusters/{cluster_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[_WRITE])
     def delete_cluster(cluster_id: int):
         clusters.delete_cluster(cluster_id)
         return Response(status_code=status.HTTP_204_NO_CONTENT)
 
-    @router.get(
-        "/clusters/{cluster_id}/nodes", response_model=list[KubernetesNodeResponse], dependencies=[_READ]
-    )
+    @router.get("/clusters/{cluster_id}/nodes", response_model=list[KubernetesNodeResponse], dependencies=[_READ])
     def list_nodes(cluster_id: int):
         return clusters.list_nodes(cluster_id)
 
@@ -131,9 +200,7 @@ def create_router(automation_engine):
         except IntegrityError as exc:
             raise HTTPException(status_code=409, detail="A Kubernetes agent with that name already exists") from exc
 
-    @router.delete(
-        "/agents/{agent_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[_WRITE]
-    )
+    @router.delete("/agents/{agent_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[_WRITE])
     def delete_agent(agent_id: int):
         agents.delete(agent_id)
         return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -145,9 +212,7 @@ def create_router(automation_engine):
     components = automation_engine.kubernetes_components
     version_checker = automation_engine.kubernetes_version_checker
 
-    @router.get(
-        "/components/suggestions", response_model=list[KubernetesComponentSuggestion], dependencies=[_READ]
-    )
+    @router.get("/components/suggestions", response_model=list[KubernetesComponentSuggestion], dependencies=[_READ])
     def component_suggestions():
         return components.suggestions()
 
@@ -178,9 +243,7 @@ def create_router(automation_engine):
         except IntegrityError as exc:
             raise HTTPException(status_code=409, detail="A Kubernetes component with that name already exists") from exc
 
-    @router.delete(
-        "/components/{component_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[_WRITE]
-    )
+    @router.delete("/components/{component_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[_WRITE])
     def delete_component(component_id: int):
         components.delete(component_id)
         return Response(status_code=status.HTTP_204_NO_CONTENT)

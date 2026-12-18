@@ -21,9 +21,11 @@ class KubernetesClusterBase(SQLModel):
     )
     kubernetes_version: str | None = None
     platform: str | None = None
-    last_snapshot_at: datetime | None = Field(
-        default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
+    credential_id: int | None = Field(
+        default=None,
+        sa_column=Column(Integer, ForeignKey("credential.id", ondelete="SET NULL"), nullable=True),
     )
+    last_snapshot_at: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True), nullable=True))
 
 
 class KubernetesCluster(KubernetesClusterBase, Authored, table=True):
@@ -55,7 +57,9 @@ class KubernetesNode(SQLModel, table=True):
 
 class KubernetesWorkload(SQLModel, table=True):
     __tablename__ = "kubernetes_workload"
-    __table_args__ = (UniqueConstraint("cluster_id", "namespace", "kind", "name", name="uq_kubernetes_workload_identity"),)
+    __table_args__ = (
+        UniqueConstraint("cluster_id", "namespace", "kind", "name", name="uq_kubernetes_workload_identity"),
+    )
 
     id: int | None = Field(default=None, primary_key=True)
     cluster_id: int = Field(
@@ -98,6 +102,11 @@ class KubernetesAgent(KubernetesAgentBase, table=True):
     __tablename__ = "kubernetes_agent"
 
     id: int | None = Field(default=None, primary_key=True)
+    #: API token credential the agent presents as its bearer token.
+    token_credential_id: int | None = Field(
+        default=None,
+        sa_column=Column(Integer, ForeignKey("credential.id", ondelete="SET NULL"), nullable=True),
+    )
 
 
 class KubernetesAgentClusterLink(SQLModel, table=True):
@@ -141,9 +150,7 @@ class KubernetesComponentPolicy(SQLModel, table=True):
     version: str
     golden: bool = False
     updated_by: str | None = None
-    updated_at: datetime | None = Field(
-        default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
-    )
+    updated_at: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True), nullable=True))
 
 
 class KubernetesVersionCheck(SQLModel, table=True):
@@ -155,14 +162,10 @@ class KubernetesVersionCheck(SQLModel, table=True):
         )
     )
     latest_version: str | None = None
-    latest_released_at: datetime | None = Field(
-        default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
-    )
+    latest_released_at: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True), nullable=True))
     eol_date: date | None = None
     source_url: str | None = None
-    checked_at: datetime | None = Field(
-        default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
-    )
+    checked_at: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True), nullable=True))
     error: str | None = None
 
 

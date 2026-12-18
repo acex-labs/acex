@@ -1,13 +1,15 @@
 """Kubernetes component matching, version sources and target selection."""
 
-from datetime import date
+from datetime import date, timedelta
 from types import SimpleNamespace
 
 import pytest
+import truststore
 from acex.kubernetes import version_checker as checker_module
 from acex.kubernetes.cluster_manager import KubernetesClusterManager
 from acex.kubernetes.component_manager import KubernetesComponentManager
 from acex.kubernetes.version_checker import KubernetesVersionChecker
+from acex.kubernetes.version_sources import _shared as source_http
 from acex.kubernetes.version_sources import endoflife as endoflife_source
 from acex.kubernetes.version_sources import github_releases as github_source
 from acex.kubernetes.version_sources.endoflife import EndOfLife
@@ -79,22 +81,25 @@ def test_github_source_can_include_prereleases(monkeypatch):
 
 
 def test_endoflife_source_uses_newest_supported_cycle_and_cycle_eol(monkeypatch):
+    future_eol = date.today() + timedelta(days=30)
+    past_eol = date.today() - timedelta(days=30)
     monkeypatch.setattr(
         endoflife_source,
         "get_json",
         lambda _url, **_kwargs: [
             {"cycle": "1.34", "latest": "1.34.1", "eol": False},
-            {"cycle": "1.33", "latest": "1.33.9", "eol": "2026-10-01"},
-            {"cycle": "1.99", "latest": "1.99.0", "eol": "2025-01-01"},
+            {"cycle": "1.35", "latest": "1.35.1", "eol": future_eol.isoformat()},
+            {"cycle": "1.99", "latest": "1.99.0", "eol": past_eol.isoformat()},
         ],
     )
 
     current = EndOfLife().latest({"product": "kubernetes"}, False)
-    selected = EndOfLife().latest({"product": "kubernetes", "cycle": "1.33"}, False)
+    selected = EndOfLife().latest({"product": "kubernetes", "cycle": "1.99"}, False)
 
-    assert current.version == "1.34.1"
-    assert selected.version == "1.33.9"
-    assert selected.eol_date == date(2026, 10, 1)
+    assert current.version == "1.35.1"
+    assert current.eol_date == future_eol
+    assert selected.version == "1.99.0"
+    assert selected.eol_date == past_eol
 
 
 def test_helm_source_uses_highest_stable_chart_version(monkeypatch):
@@ -106,14 +111,31 @@ def test_helm_source_uses_highest_stable_chart_version(monkeypatch):
             "    - version: 2.0.0-rc.1\n"
             "    - version: 1.10.0\n"
         ),
-        raise_for_status=lambda: None,
     )
-    monkeypatch.setattr("acex.kubernetes.version_sources.helm_index.httpx.get", lambda *_a, **_kw: response)
+    monkeypatch.setattr("acex.kubernetes.version_sources.helm_index.fetch_source", lambda _url: response)
 
     latest = HelmIndex().latest({"repo_url": "https://charts.example.com", "chart": "example"}, False)
 
     assert latest.version == "1.10.0"
     assert latest.source_url == "https://charts.example.com/index.yaml"
+
+
+@pytest.mark.parametrize("override", [None, "SSL_CERT_FILE", "SSL_CERT_DIR"])
+def test_version_source_uses_system_trust_unless_ca_is_configured(monkeypatch, override):
+    monkeypatch.delenv("SSL_CERT_FILE", raising=False)
+    monkeypatch.delenv("SSL_CERT_DIR", raising=False)
+    if override:
+        monkeypatch.setenv(override, "/configured/ca")
+
+    def get(url, *, verify, **_kwargs):
+        if override:
+            assert verify is True
+        else:
+            assert isinstance(verify, truststore.SSLContext)
+        return SimpleNamespace(raise_for_status=lambda: None, json=lambda: [])
+
+    monkeypatch.setattr(source_http.httpx, "get", get)
+    assert source_http.get_json("https://endoflife.date/api/kubernetes.json") == []
 
 
 @pytest.mark.parametrize(

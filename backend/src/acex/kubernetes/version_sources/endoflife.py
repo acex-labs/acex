@@ -1,5 +1,7 @@
 """endoflife.date version source."""
 
+from datetime import date
+
 from acex.kubernetes.version_sources import LatestVersion
 from acex.kubernetes.version_sources._shared import (
     InvalidVersion,
@@ -20,7 +22,13 @@ class EndOfLife:
         requested = ref.get("cycle")
         candidates = [cycle for cycle in cycles if not requested or cycle.get("cycle") == requested]
         if not requested:
-            candidates = [cycle for cycle in candidates if cycle.get("eol") in (False, None)]
+            today = date.today()
+            candidates = [
+                cycle
+                for cycle in candidates
+                if cycle.get("eol") in (False, None)
+                or ((eol := parse_date(cycle.get("eol"))) is not None and eol > today)
+            ]
         candidates_with_versions = []
         for cycle in candidates:
             latest = cycle.get("latest")

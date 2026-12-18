@@ -1,12 +1,11 @@
 """Helm repository index version source."""
 
 
-import httpx
 import yaml
 from acex.kubernetes.version_sources import LatestVersion
 from acex.kubernetes.version_sources._shared import (
-    TIMEOUT,
     InvalidVersion,
+    fetch_source,
     parse_datetime,
 )
 from acex.kubernetes.version_sources._shared import version as parse_version
@@ -20,8 +19,7 @@ class HelmIndex:
         chart = ref.get("chart")
         if not repository_url or not chart:
             raise ValueError("Helm sources need source_ref.repo_url and source_ref.chart")
-        response = httpx.get(f"{repository_url.rstrip('/')}/index.yaml", timeout=TIMEOUT)
-        response.raise_for_status()
+        response = fetch_source(f"{repository_url.rstrip('/')}/index.yaml")
         index = yaml.safe_load(response.text) or {}
         entries = index.get("entries", {}).get(chart, [])
         candidates = []

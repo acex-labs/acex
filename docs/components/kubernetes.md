@@ -35,6 +35,31 @@ client uses the ServiceAccount. Set `ACEX_K8S_INTERVAL` to change the polling in
 For local collection, set `ACEX_K8S_MODE=kubeconfig` and `KUBECONFIG` to a kubeconfig file. The agent also needs
 `kubernetes.ingest` and must be assigned to the cluster in ACEX.
 
+### Use a kubeconfig stored in ACEX
+
+Instead of mounting a kubeconfig, the agent can fetch the cluster's kubeconfig from ACEX with an agent token.
+
+1. In **Settings → Credentials**, create a **Kubernetes Kubeconfig** credential. Upload a single-context file
+   with embedded CA, client certificate and key. Use a Kubernetes identity with read-only RBAC. The HTTPS server
+   URL must be reachable from the **agent**, and its name must match the server certificate. The kubeconfig is
+   encrypted in the credential store and unavailable from the generic credential reveal API.
+2. In **Settings → Kubernetes Agents**, create an agent. In **Kubernetes → Overview**, register or configure the
+   cluster and assign that agent and kubeconfig credential.
+3. Give the agent a token. Either select an existing **API Token** credential in the agent form
+   (`token_credential_id`), or open the agent and select **Generate token**. Generating calls
+   `POST /api/v1/kubernetes/agents/{agent_id}/token` (requires `kubernetes.write`), which saves a random token as a
+   new API Token credential named `kubernetes-agent-<name>-token` and assigns it to the agent. To rotate the token,
+   change the credential's value or assign another credential; the previous value stops working immediately.
+4. Set `ACEX_API_URL`, `ACEX_AGENT_ID`, and `ACEX_K8S_AGENT_TOKEN` on the agent. Keep the token in a private
+   environment or secret store, not in source control. Run one agent process for all clusters assigned to it. On each
+   poll it calls `GET /api/v1/kubernetes/agents/{agent_id}/clusters` to load its assignments, then calls
+   `GET /api/v1/kubernetes/agents/{agent_id}/clusters/{cluster_id}/kubeconfig` and
+   `PUT .../clusters/{cluster_id}/snapshot` for every assigned cluster. Replacing a kubeconfig on the same credential
+   takes effect without restarting the agent. Removing a cluster assignment or disabling the agent blocks further
+   fetches.
+
+Use HTTPS for ACEX if the token or kubeconfig leaves the local machine.
+
 Inventory is available under `/api/v1/kubernetes`: clusters, nodes, workloads, and their container image references.
 The agent replaces a cluster's previous snapshot on each successful poll. Workload queries accept `namespace`,
 `kind`, `tracked`, and `q` filters.
@@ -66,6 +91,10 @@ Review available defaults at `GET /api/v1/kubernetes/components/suggestions`. To
 provide a `match` selector and one of `github_releases`, `endoflife`, `helm_index`, or `none` as `source_type`.
 Version checks run every six hours and can also be requested with
 `POST /api/v1/kubernetes/versions/check`.
+
+HTTPS version sources use the backend's system certificate store by default. For a deployment-specific CA
+bundle or directory, set `SSL_CERT_FILE` or `SSL_CERT_DIR` on the backend. These settings do not change how
+the agent verifies Kubernetes API servers.
 
 ## Pin a golden version
 

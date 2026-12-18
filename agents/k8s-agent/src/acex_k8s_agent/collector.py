@@ -2,6 +2,7 @@
 
 import os
 
+import yaml
 from kubernetes import client, config
 from kubernetes.utils.quantity import parse_quantity
 
@@ -18,19 +19,27 @@ def _load_config() -> None:
 
 
 class KubernetesCollector:
-    def __init__(self):
-        _load_config()
-        self.core = client.CoreV1Api()
-        self.apps = client.AppsV1Api()
-        self.batch = client.BatchV1Api()
-        self.version = client.VersionApi()
+    def __init__(self, kubeconfig: str | None = None):
+        if kubeconfig is None:
+            _load_config()
+            self.client = client.ApiClient()
+        else:
+            self.client = config.new_client_from_config_dict(yaml.safe_load(kubeconfig), persist_config=False)
+        self.core = client.CoreV1Api(self.client)
+        self.apps = client.AppsV1Api(self.client)
+        self.batch = client.BatchV1Api(self.client)
+        self.version = client.VersionApi(self.client)
+
+    def close(self) -> None:
+        self.client.close()
 
     def snapshot(self) -> dict:
-        nodes = self.core.list_node().items
-        deployments = self.apps.list_deployment_for_all_namespaces().items
-        stateful_sets = self.apps.list_stateful_set_for_all_namespaces().items
-        daemon_sets = self.apps.list_daemon_set_for_all_namespaces().items
-        cron_jobs = self.batch.list_cron_job_for_all_namespaces().items
+        timeout = (5, 15)
+        nodes = self.core.list_node(_request_timeout=timeout).items
+        deployments = self.apps.list_deployment_for_all_namespaces(_request_timeout=timeout).items
+        stateful_sets = self.apps.list_stateful_set_for_all_namespaces(_request_timeout=timeout).items
+        daemon_sets = self.apps.list_daemon_set_for_all_namespaces(_request_timeout=timeout).items
+        cron_jobs = self.batch.list_cron_job_for_all_namespaces(_request_timeout=timeout).items
         workloads = [
             *(
                 self._workload(item, "Deployment", item.spec.replicas, item.status.ready_replicas)
@@ -47,7 +56,7 @@ class KubernetesCollector:
             *(self._cron_job(item) for item in cron_jobs),
         ]
         return {
-            "kubernetes_version": self.version.get_code().git_version,
+            "kubernetes_version": self.version.get_code(_request_timeout=timeout).git_version,
             "nodes": [self._node(item) for item in nodes],
             "workloads": workloads,
         }

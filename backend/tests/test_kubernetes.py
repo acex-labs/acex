@@ -1,16 +1,25 @@
 """Kubernetes inventory persistence and agent manifest behavior."""
 
+from types import SimpleNamespace
+
 import pytest
+import yaml
+from acex.api import auth as api_auth
+from acex.api.routers import credentials, kubernetes
+from acex.credentials.credential_manager import CredentialManager
 from acex.database import Connection, DatabaseManager
 from acex.kubernetes.cluster_manager import KubernetesAgentManager, KubernetesClusterManager
 from acex.models.kubernetes import KubernetesContainer, KubernetesWorkload
+from acex_devkit.models.credential import CredentialCreate
 from acex_devkit.models.kubernetes import (
     KubernetesAgentCreate,
     KubernetesAgentUpdate,
     KubernetesClusterCreate,
     KubernetesSnapshot,
 )
-from fastapi import HTTPException
+from cryptography.fernet import Fernet
+from fastapi import Depends, FastAPI, HTTPException
+from fastapi.testclient import TestClient
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine, select
 
@@ -29,6 +38,107 @@ class _Db:
 def inventory():
     db = _Db()
     return db, KubernetesClusterManager(db), KubernetesAgentManager(db)
+
+
+def test_agent_token_only_returns_the_assigned_cluster_kubeconfig(inventory, monkeypatch):
+    db, clusters, agents = inventory
+    cm = CredentialManager(db, Fernet.generate_key())
+    kubeconfig = {
+        "apiVersion": "v1",
+        "kind": "Config",
+        "current-context": "default",
+        "contexts": [{"name": "default", "context": {"cluster": "default", "user": "default"}}],
+        "clusters": [
+            {
+                "name": "default",
+                "cluster": {
+                    "server": "https://k3s-1:6443",
+                    "certificate-authority-data": "Y2E=",
+                },
+            }
+        ],
+        "users": [
+            {
+                "name": "default",
+                "user": {
+                    "client-certificate-data": "Y2VydA==",
+                    "client-key-data": "a2V5",
+                },
+            }
+        ],
+    }
+    contents = yaml.safe_dump(kubeconfig)
+    cred = cm.create(CredentialCreate(name="k3s", credential_type="kubeconfig", fields={"kubeconfig": contents}))
+    agent = agents.create(KubernetesAgentCreate(name="collector"))
+    cluster = clusters.create_cluster(KubernetesClusterCreate(name="k3s"))
+    engine = SimpleNamespace(
+        kubernetes=clusters,
+        kubernetes_agents=agents,
+        credential_manager=cm,
+        kubernetes_components=clusters.components,
+        kubernetes_version_checker=None,
+    )
+    monkeypatch.setattr(api_auth, "OIDC_ISSUER_URL", None)
+    monkeypatch.setattr(api_auth, "_DEV_MODE", True)
+    app = FastAPI(dependencies=[Depends(api_auth.get_current_user)])
+    app.include_router(kubernetes.create_router(engine))
+    app.include_router(credentials.create_router(engine))
+    api = TestClient(app)
+    base = "/api/v1/kubernetes"
+    path = f"{base}/agents/{agent.id}/clusters/{cluster.id}/kubeconfig"
+    assert api.get(path, headers={"Authorization": "Bearer unset"}).status_code == 401
+    rejected = api.patch(f"{base}/agents/{agent.id}", json={"token_credential_id": cred.id})
+    assert rejected.status_code == 422
+    issued = api.post(f"{base}/agents/{agent.id}/token")
+    assert issued.status_code == 201
+    assert issued.headers["Cache-Control"] == "no-store"
+    token, token_credential = issued.json()["token"], issued.json()["credential_id"]
+    assert api.get(f"{base}/agents/{agent.id}").json()["token_credential_id"] == token_credential
+    assert api.get(f"/api/v1/inventory/credentials/{token_credential}/secret").json()["fields"]["token"] == token
+    auth = {"Authorization": f"Bearer {token}"}
+    assert api.get(path).status_code == 401
+    assert api.get(path, headers={"Authorization": "Bearer wrong"}).status_code == 401
+    agent_clusters = f"{base}/agents/{agent.id}/clusters"
+    assert api.get(agent_clusters).status_code == 401
+    assert api.get(agent_clusters, headers={"Authorization": "Bearer wrong"}).status_code == 401
+    assert api.get(path, headers=auth).status_code == 403
+
+    assigned = api.patch(f"{base}/clusters/{cluster.id}", json={"agent_id": agent.id, "credential_id": cred.id})
+    assert assigned.status_code == 200
+    assert assigned.json()["credential_id"] == cred.id
+    assert contents not in assigned.text
+    assert api.get(f"/api/v1/inventory/credentials/{cred.id}/secret").status_code == 403
+    assert api.get(f"/api/v1/inventory/credentials/{cred.id}").json()["fields"][0]["field_value"] is None
+    response = api.get(path, headers=auth)
+    assert response.status_code == 200
+    assert response.headers["Cache-Control"] == "no-store"
+    assert response.json()["kubeconfig"] == contents
+    manifest = api.get(agent_clusters, headers=auth)
+    assert manifest.status_code == 200
+    assert manifest.json()["cluster_ids"] == [cluster.id]
+    assert manifest.json()["interval_seconds"] == agent.interval_seconds
+    snapshot = f"{base}/agents/{agent.id}/clusters/{cluster.id}/snapshot"
+    assert api.put(snapshot, json={"nodes": []}).status_code == 401
+    assert api.put(snapshot, headers=auth, json={"nodes": [{"name": "worker"}]}).json()["node_count"] == 1
+
+    for unsafe in ({"exec": {"command": "ignored"}}, {"client-key": "/not-a-real-file"}):
+        user = kubeconfig["users"][0]["user"]
+        user.update(unsafe)
+        endpoint = f"/api/v1/inventory/credentials/{cred.id}"
+        rejected = api.patch(endpoint, json={"fields": {"kubeconfig": yaml.safe_dump(kubeconfig)}})
+        assert rejected.status_code == 422
+        assert rejected.json()["detail"].startswith("Use a single-context HTTPS kubeconfig")
+        user.pop(next(iter(unsafe)))
+
+    assert api.patch(f"{base}/clusters/{cluster.id}", json={"credential_id": None}).status_code == 200
+    assert api.get(path, headers=auth).status_code == 404
+    own = api.post(
+        "/api/v1/inventory/credentials",
+        json={"name": "own-token", "credential_type": "token", "fields": {"token": "own-agent-token"}},
+    ).json()
+    assert api.patch(f"{base}/agents/{agent.id}", json={"token_credential_id": own["id"]}).status_code == 200
+    assert api.get(path, headers=auth).status_code == 401
+    assert api.get(path, headers={"Authorization": "Bearer own-agent-token"}).status_code == 404
 
 
 def test_snapshot_replaces_previous_inventory_and_parses_image_references(inventory):

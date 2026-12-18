@@ -1,8 +1,11 @@
 """Helpers shared by remote version sources."""
 
+import os
+import ssl
 from datetime import date, datetime
 
 import httpx
+import truststore
 from packaging.version import InvalidVersion, Version
 
 TIMEOUT = 15.0
@@ -30,10 +33,18 @@ def parse_date(value: str | bool | None) -> date | None:
         return None
 
 
-def get_json(url: str, *, headers: dict[str, str] | None = None):
-    response = httpx.get(url, headers=headers, timeout=TIMEOUT)
+def fetch_source(url: str, *, headers: dict[str, str] | None = None) -> httpx.Response:
+    if os.getenv("SSL_CERT_FILE") or os.getenv("SSL_CERT_DIR"):
+        verify = True  # Let HTTPX honor the deployment's explicit CA override.
+    else:
+        verify = truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    response = httpx.get(url, headers=headers, timeout=TIMEOUT, verify=verify)
     response.raise_for_status()
-    return response.json()
+    return response
 
 
-__all__ = ["InvalidVersion", "get_json", "parse_date", "parse_datetime", "version"]
+def get_json(url: str, *, headers: dict[str, str] | None = None):
+    return fetch_source(url, headers=headers).json()
+
+
+__all__ = ["InvalidVersion", "fetch_source", "get_json", "parse_date", "parse_datetime", "version"]

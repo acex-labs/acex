@@ -1,6 +1,7 @@
 import builtins
 from contextlib import contextmanager
 
+from acex.kubernetes.kubeconfig import valid_kubeconfig
 from acex.models.authorship import audit_of, touch
 from acex.models.credential import (
     CREDENTIAL_TYPE_FIELDS,
@@ -128,6 +129,8 @@ class CredentialManager:
 
     def create(self, payload: CredentialCreate) -> CredentialResponse:
         self._get_type_fields(payload.credential_type)  # validate type exists
+        if payload.credential_type == "kubeconfig":
+            self._validate_kubeconfig(payload.source, payload.fields)
 
         with self._session() as session:
             cred = Credential(
@@ -181,8 +184,12 @@ class CredentialManager:
                 cred.source = payload.source
             if payload.vault_path is not None:
                 cred.vault_path = payload.vault_path
+            if cred.credential_type == "kubeconfig" and cred.source != "local":
+                raise HTTPException(status_code=422, detail="Kubeconfigs must be stored locally")
 
             if payload.fields is not None:
+                if cred.credential_type == "kubeconfig":
+                    self._validate_kubeconfig(cred.source, payload.fields)
                 self._validate_fields(cred.credential_type, payload.fields)
                 # The secrets are rows of their own and cannot be compared (they are stored encrypted), so sending
                 # them is the edit. Only the row of the credential says who changed it.
@@ -207,11 +214,27 @@ class CredentialManager:
             session.delete(cred)
             session.commit()
 
+    @staticmethod
+    def _validate_kubeconfig(source: str, fields: dict[str, str]) -> None:
+        if source != "local" or not valid_kubeconfig(fields.get("kubeconfig", "")):
+            raise HTTPException(
+                status_code=422,
+                detail="Use a single-context HTTPS kubeconfig with embedded CA, client certificate and key.",
+            )
+
     def get_secret(self, id: int) -> CredentialSecret:
+        return self._read_secret(id, kubeconfig=False)
+
+    def get_kubeconfig(self, id: int) -> str:
+        return self._read_secret(id, kubeconfig=True).fields["kubeconfig"]
+
+    def _read_secret(self, id: int, *, kubeconfig: bool) -> CredentialSecret:
         with self._session() as session:
             cred = session.get(Credential, id)
             if not cred:
                 raise HTTPException(status_code=404, detail="Credential not found")
+            if (cred.credential_type == "kubeconfig") != kubeconfig:
+                raise HTTPException(status_code=403, detail="Credential is not available through this endpoint")
 
             if cred.source == "vault":
                 return self._get_vault_secret(cred)

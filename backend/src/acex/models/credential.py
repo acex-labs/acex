@@ -16,6 +16,7 @@ from sqlalchemy import Column, ForeignKey, Integer
 from sqlmodel import Field, SQLModel
 
 CREDENTIAL_TYPE_FIELDS = {
+    "kubeconfig": [("kubeconfig", True)],
     "userpass": [
         ("username", False),
         ("password", True),

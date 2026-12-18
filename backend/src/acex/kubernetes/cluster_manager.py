@@ -3,6 +3,7 @@
 from datetime import UTC, datetime
 
 from acex.kubernetes.component_manager import KubernetesComponentManager
+from acex.models.credential import Credential
 from acex.models.kubernetes import (
     KubernetesAgent,
     KubernetesAgentClusterLink,
@@ -62,6 +63,7 @@ class KubernetesClusterManager:
         session = next(self.db.get_session())
         try:
             self._check_agent(session, payload.agent_id)
+            self._check_credential(session, payload.credential_id)
             row = KubernetesCluster(**payload.model_dump())
             session.add(row)
             session.flush()
@@ -88,7 +90,9 @@ class KubernetesClusterManager:
                 raise HTTPException(status_code=422, detail="Cluster name cannot be empty")
             if "agent_id" in payload.model_fields_set:
                 self._check_agent(session, payload.agent_id)
-                self._set_cluster_agent(session, cluster_id, payload.agent_id)
+                _set_cluster_agent(session, cluster_id, payload.agent_id)
+            if "credential_id" in payload.model_fields_set:
+                self._check_credential(session, payload.credential_id)
             for name in payload.model_fields_set:
                 setattr(row, name, getattr(payload, name))
             session.add(row)
@@ -121,9 +125,7 @@ class KubernetesClusterManager:
         try:
             self._cluster(session, cluster_id)
             rows = session.exec(
-                select(KubernetesNode)
-                .where(KubernetesNode.cluster_id == cluster_id)
-                .order_by(KubernetesNode.name)
+                select(KubernetesNode).where(KubernetesNode.cluster_id == cluster_id).order_by(KubernetesNode.name)
             ).all()
             return [KubernetesNodeResponse.model_validate(row) for row in rows]
         finally:
@@ -181,10 +183,7 @@ class KubernetesClusterManager:
             session.exec(delete(KubernetesWorkload).where(KubernetesWorkload.cluster_id == cluster_id))
             session.exec(delete(KubernetesNode).where(KubernetesNode.cluster_id == cluster_id))
 
-            session.add_all(
-                KubernetesNode(cluster_id=cluster_id, **item.model_dump())
-                for item in snapshot.nodes
-            )
+            session.add_all(KubernetesNode(cluster_id=cluster_id, **item.model_dump()) for item in snapshot.nodes)
             for item in snapshot.workloads:
                 workload = KubernetesWorkload(
                     cluster_id=cluster_id,
@@ -240,6 +239,13 @@ class KubernetesClusterManager:
             raise HTTPException(status_code=404, detail=f"No Kubernetes agent {agent_id}")
 
     @staticmethod
+    def _check_credential(session, credential_id: int | None) -> None:
+        if credential_id is not None:
+            credential = session.get(Credential, credential_id)
+            if credential is None or credential.credential_type != "kubeconfig":
+                raise HTTPException(status_code=422, detail="Select an existing Kubernetes kubeconfig credential")
+
+    @staticmethod
     def _cluster_response(session, row: KubernetesCluster) -> KubernetesClusterResponse:
         node_count = session.exec(
             select(func.count()).select_from(KubernetesNode).where(KubernetesNode.cluster_id == row.id)
@@ -278,11 +284,13 @@ class KubernetesAgentManager:
         session = next(self.db.get_session())
         try:
             self._check_clusters(session, payload.cluster_ids)
+            _check_token_credential(session, payload.token_credential_id)
             agent = KubernetesAgent(
                 name=payload.name,
                 description=payload.description,
                 interval_seconds=payload.interval_seconds,
                 enabled=payload.enabled,
+                token_credential_id=payload.token_credential_id,
             )
             session.add(agent)
             session.flush()
@@ -317,7 +325,9 @@ class KubernetesAgentManager:
             if payload.cluster_ids is not None:
                 self._check_clusters(session, payload.cluster_ids)
                 self._set_clusters(session, agent_id, payload.cluster_ids)
-            for name in ("name", "description", "interval_seconds", "enabled"):
+            if "token_credential_id" in payload.model_fields_set:
+                _check_token_credential(session, payload.token_credential_id)
+            for name in ("name", "description", "interval_seconds", "enabled", "token_credential_id"):
                 if name in payload.model_fields_set:
                     value = getattr(payload, name)
                     if name == "name" and not value:
@@ -336,8 +346,7 @@ class KubernetesAgentManager:
         try:
             agent = self._agent(session, agent_id)
             clusters = session.exec(
-                select(KubernetesAgentClusterLink.cluster_id)
-                .where(KubernetesAgentClusterLink.agent_id == agent_id)
+                select(KubernetesAgentClusterLink.cluster_id).where(KubernetesAgentClusterLink.agent_id == agent_id)
             ).all()
             for cluster_id in clusters:
                 cluster = session.get(KubernetesCluster, cluster_id)
@@ -368,6 +377,14 @@ class KubernetesAgentManager:
                 interval_seconds=agent.interval_seconds,
                 cluster_ids=list(clusters),
             )
+        finally:
+            session.close()
+
+    def token_credential_id(self, agent_id: int) -> int | None:
+        session = next(self.db.get_session())
+        try:
+            agent = session.get(KubernetesAgent, agent_id)
+            return agent.token_credential_id if agent else None
         finally:
             session.close()
 
@@ -433,7 +450,15 @@ class KubernetesAgentManager:
             cluster_ids=list(cluster_ids),
             config_revision=agent.config_revision,
             acked_revision=agent.acked_revision,
+            token_credential_id=agent.token_credential_id,
         )
+
+
+def _check_token_credential(session, credential_id: int | None) -> None:
+    if credential_id is not None:
+        credential = session.get(Credential, credential_id)
+        if credential is None or credential.credential_type != "token":
+            raise HTTPException(status_code=422, detail="Select an existing API token credential")
 
 
 def _set_cluster_agent(session, cluster_id: int, agent_id: int | None) -> None:

@@ -53,6 +53,7 @@ class KubernetesClusterBase(BaseModel):
     region: str | None = None
     agent_id: int | None = None
     platform: str | None = None
+    credential_id: int | None = None
 
 
 class KubernetesClusterCreate(KubernetesClusterBase):
@@ -65,6 +66,7 @@ class KubernetesClusterUpdate(BaseModel):
     site: str | None = None
     region: str | None = None
     agent_id: int | None = None
+    credential_id: int | None = None
 
 
 class KubernetesClusterResponse(PersistedResponse, KubernetesClusterBase):
@@ -122,6 +124,7 @@ class KubernetesAgentBase(BaseModel):
     interval_seconds: int = Field(default=300, ge=30, le=86400)
     enabled: bool = True
     cluster_ids: list[int] = Field(default_factory=list)
+    token_credential_id: int | None = None
 
 
 class KubernetesAgentCreate(KubernetesAgentBase):
@@ -134,6 +137,7 @@ class KubernetesAgentUpdate(BaseModel):
     interval_seconds: int | None = Field(default=None, ge=30, le=86400)
     enabled: bool | None = None
     cluster_ids: list[int] | None = None
+    token_credential_id: int | None = None
 
 
 class KubernetesAgentResponse(PersistedResponse, KubernetesAgentBase):

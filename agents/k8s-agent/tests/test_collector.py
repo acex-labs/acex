@@ -1,6 +1,55 @@
 from types import SimpleNamespace
 
+import httpx
+import pytest
+from acex_k8s_agent import main
 from acex_k8s_agent.collector import KubernetesCollector
+
+
+def test_agent_token_fetches_assigned_kubeconfig_and_submits_inventory(monkeypatch):
+    path = "/api/v1/kubernetes/agents/1"
+    requests = []
+
+    def handle_request(request):
+        requests.append((request.method, request.url.path))
+        assert request.headers["Authorization"] == "Bearer fake-token"
+        if request.method == "GET" and request.url.path == f"{path}/clusters":
+            return httpx.Response(200, json={"cluster_ids": [2, 3], "interval_seconds": 45})
+        if request.method == "GET":
+            return httpx.Response(200, json={"kubeconfig": "fixture", "interval_seconds": 45})
+        assert request.read() == b'{"nodes":[]}'
+        return httpx.Response(200, json={})
+
+    make_client = httpx.Client
+    monkeypatch.setattr(
+        main.httpx, "Client", lambda **kwargs: make_client(transport=httpx.MockTransport(handle_request), **kwargs)
+    )
+
+    def collector(kubeconfig):
+        assert kubeconfig == "fixture"
+        return SimpleNamespace(snapshot=lambda: {"nodes": []})
+
+    class EndPoll(Exception):
+        pass
+
+    def sleep(seconds):
+        assert seconds == 45
+        raise EndPoll
+
+    monkeypatch.delenv("ACEX_K8S_INTERVAL", raising=False)
+    monkeypatch.setattr(main, "KubernetesCollector", collector)
+    monkeypatch.setattr(main.time, "sleep", sleep)
+    with pytest.raises(EndPoll):
+        main._run_with_agent_token("http://localhost:8080", 1, "fake-token")
+    assert requests[0] == ("GET", f"{path}/clusters")
+    assert sorted(requests[1:]) == sorted(
+        [
+            ("GET", f"{path}/clusters/2/kubeconfig"),
+            ("PUT", f"{path}/clusters/2/snapshot"),
+            ("GET", f"{path}/clusters/3/kubeconfig"),
+            ("PUT", f"{path}/clusters/3/snapshot"),
+        ]
+    )
 
 
 def test_node_collects_read_only_inventory_fields():
@@ -67,9 +116,7 @@ def test_rbac_grants_only_inventory_reads():
 
     import yaml
 
-    manifest = yaml.safe_load_all(
-        (Path(__file__).parents[1] / "deploy" / "rbac.yaml").read_text()
-    )
+    manifest = yaml.safe_load_all((Path(__file__).parents[1] / "deploy" / "rbac.yaml").read_text())
     documents = list(manifest)
     role = next(document for document in documents if document["kind"] == "ClusterRole")
 

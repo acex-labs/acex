@@ -24,8 +24,24 @@ For in-cluster use, omit `ACEX_K8S_MODE` and `KUBECONFIG`; the Kubernetes Python
 credentials. Set `ACEX_K8S_INTERVAL` to override the ACEX manifest interval (minimum 30 seconds; default 300 seconds).
 The OIDC client credentials must hold `kubernetes.ingest`.
 
-Create a Kubernetes agent in ACEX and assign it to the cluster before starting the process. ACEX stores no
-Kubernetes credentials. Build-time Kubernetes API access is read-only and scoped to the resources below.
+Create a Kubernetes agent in ACEX and assign it to the cluster before starting the process. Build-time Kubernetes
+API access is read-only and scoped to the resources below.
+
+## Use a kubeconfig stored in ACEX
+
+Assign a kubeconfig credential to the cluster in the ACEX Kubernetes page. In Settings → Kubernetes Agents, give the
+agent an API Token credential (select an existing one or generate one), assign all intended clusters to that agent,
+then run one agent process with only the token:
+
+```sh
+ACEX_API_URL=https://acex.example.com \
+ACEX_AGENT_ID=1 \
+ACEX_K8S_AGENT_TOKEN=... \
+poetry run acex-k8s-agent
+```
+
+The agent fetches its assigned cluster IDs and each kubeconfig from ACEX on every poll, then submits a snapshot for
+each cluster. Kubeconfigs are kept in memory only. Changing cluster assignments takes effect on the next poll.
 
 ## RBAC
 
