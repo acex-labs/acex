@@ -4,6 +4,30 @@
   "name": "ACEX worker",
   "releases": [
     {
+      "version": "1.2.0",
+      "date": "2026-12-18",
+      "entries": [
+        {
+          "id": "20261214-a-job-that-fails-on-the-node-s",
+          "kind": "added",
+          "title": "A job that fails on the node's credentials is reported as such",
+          "description": "When a handler raises `AuthenticationFailed` or `PrivilegeFailed`, the job is reported failed with the matching kind of failure, so that the UI can explain it.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        },
+        {
+          "id": "20261216-a-cve-sync-of-a-product-with-many-cve",
+          "kind": "fixed",
+          "title": "A CVE sync of a product with many CVE matches no longer times out",
+          "description": "The worker stores the CVEs it fetches from NVD in batches of at most 2 000 CPE matches, so products such as Juniper Junos, whose CVEs list thousands of affected versions, sync instead of failing on a read timeout against the API.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        }
+      ]
+    },
+    {
       "version": "1.1.0",
       "date": "2026-12-11",
       "entries": [

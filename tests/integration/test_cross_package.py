@@ -62,3 +62,30 @@ def test_drivers_importable_alongside_backend_and_devkit():
     import acex_driver_cisco_ios_cli  # noqa: F401
     import acex_driver_cisco_iosxe_cli  # noqa: F401
     import acex_driver_juniper_junos_cli  # noqa: F401
+
+
+def test_backend_devkit_ipsec_tunnel_and_its_interface():
+    from acex.configuration.components.interfaces import Tunnel
+    from acex.configuration.components.ipsec import IpsecTunnel
+
+    config = Configuration(logical_node_id="test-node")
+    tunnel = IpsecTunnel(
+        name="to-hq",
+        ike={
+            "version": 2,
+            "local_interface": "wan",
+            "remote_address": "198.51.100.10",
+            "pre_shared_key": "test-key-0001",
+            "proposals": ["aes128-sha256"],
+            "dh_groups": [20],
+        },
+        child={"proposals": ["aes128-sha256"], "dh_groups": [20], "auto_negotiate": True},
+    )
+    config.add(tunnel)
+    config.add(Tunnel(name="to-hq", index=1, ipsec_tunnel=tunnel, ipv4="198.18.0.1/32", remote_ipv4="198.18.0.2/30"))
+
+    data = config.to_json()
+
+    assert data["ipsec"]["tunnels"]["to-hq"]["ike"]["remote_address"]["value"] == "198.51.100.10"
+    assert data["interfaces"]["to-hq"]["type"] == "tunnel"
+    assert data["interfaces"]["to-hq"]["ipsec_tunnel"]["pointer"] == "ipsec.tunnels.to-hq"

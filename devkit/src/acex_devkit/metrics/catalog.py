@@ -89,6 +89,12 @@ DEFINITIONS = [
         name="system.memory_free", unit="bytes", kind=GAUGE, labels=["pool"], description="Memory free, per pool."
     ),
     MetricDefinition(
+        name="system.memory_utilization",
+        unit="percent",
+        kind=GAUGE,
+        description="Share of the node's memory in use, for a node that gives its memory as a share, not in bytes.",
+    ),
+    MetricDefinition(
         name="hardware.fan_status",
         kind=STATE,
         labels=["component"],
@@ -144,6 +150,20 @@ DEFINITIONS = [
         kind=GAUGE,
         description="Interfaces whose oper status changed since the agent's last summary.",
         summary_of=["interface.oper_status"],
+    ),
+    MetricDefinition(
+        name="health.interfaces",
+        unit="interfaces",
+        kind=GAUGE,
+        description="Interfaces measured in the agent's last summary: what the interface flags are counted among.",
+        summary_of=["interface.oper_status", "interface.in_octets", "interface.in_errors", "interface.in_discards"],
+    ),
+    MetricDefinition(
+        name="health.components",
+        unit="components",
+        kind=GAUGE,
+        description="Fans and power supplies measured in the agent's last summary: what their flag is counted among.",
+        summary_of=["hardware.fan_status", "hardware.psu_status"],
     ),
     MetricDefinition(
         name="health.components_not_ok",

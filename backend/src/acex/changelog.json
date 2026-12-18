@@ -4,6 +4,120 @@
   "name": "ACEX backend",
   "releases": [
     {
+      "version": "11.0.0",
+      "date": "2026-12-18",
+      "entries": [
+        {
+          "id": "20261216-telemetry-logins-need-a-permission",
+          "kind": "security",
+          "title": "Only accounts with a permission can read the logins telemetry uses",
+          "description": "Any logged-in account could fetch a telemetry agent's config with its logins in the clear, and the Grafana datasource\nwith the login to InfluxDB. Both now need the permission `observability.secrets.reveal`.\n\nIf `ACEX_AUTHZ_MODE` is `enforce`, give that permission to the accounts of the **telemetry agent** and the **Grafana\nsync** before you upgrade. Without it the telemetry agent gets no new config and the Grafana sync stops syncing.\n\nThe \"View config\" of a telemetry agent now also masks the SNMP communities the nodes are polled with.",
+          "breaking": true,
+          "audience": "admin",
+          "refs": []
+        },
+        {
+          "id": "20261214-a-failed-job-says-when-the-node-s",
+          "kind": "added",
+          "title": "A failed job says when the node's credentials are not enough",
+          "description": "A job that fails because the device rejected the login, because the account logs in but cannot reach configuration mode, or because the device's command authorization refuses its commands, now says so. The job and each node's response in an operation run carry the kind of failure next to the error text, so a push that fails for its credentials can be told from one that fails for another reason.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        },
+        {
+          "id": "20261217-config-changes-source",
+          "kind": "added",
+          "title": "Configuration changes say whether they were applied or shadow, and by whom",
+          "description": null,
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        },
+        {
+          "id": "20261218-ipsec-tunnels",
+          "kind": "added",
+          "title": "Describe an IPsec tunnel and its tunnel interface",
+          "description": "`IpsecTunnel` describes a tunnel: the key exchange (IKE version, local\ninterface, peer, pre-shared key, proposals, Diffie-Hellman groups) and the\ntraffic settings (`child`). `Tunnel` is the interface that carries it, with the\naddress of each end, and points at its tunnel with `ipsec_tunnel`.\n\nBoth check what they are given when the ConfigMap runs, and report every problem\nat once instead of the first: a missing setting, an unknown IKE version, a peer\nthat is not an IP address, a pre-shared key that is too short, a proposal that\nnames no integrity algorithm, an algorithm that needs IKE version 2, a\nDiffie-Hellman group that does not exist, a value listed twice, and addresses\nthat are not IPv4 with a prefix length or are the same at both ends.\n\nA reference to a component that was never added now says which component it\npoints at and that it is missing, instead of failing with a bare key error.\n\nThe Components page of the API lists `IpsecTunnel` and `Tunnel`, but its builder\nshows only the name of a tunnel for now: the nested `ike` and `child` settings\nare set in a ConfigMap.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        },
+        {
+          "id": "20261217-health-totals",
+          "kind": "added",
+          "title": "Each node's health row counts the interfaces and components measured",
+          "description": null,
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        },
+        {
+          "id": "20261217-fortios-fortianalyzer-cloud-logging",
+          "kind": "added",
+          "title": "FortiAnalyzer Cloud logging on a FortiGate",
+          "description": "`FortinetFortiOSFortiAnalyzerCloud` declares whether a FortiGate logs to\nFortiAnalyzer Cloud, and how often it uploads (`upload_option`: `realtime`,\n`1-minute` or `5-minute`). It mounts on the logging configuration and is only\nfor FortiGates.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        },
+        {
+          "id": "20261217-fortios-interface-settings-for-a-vlan-or-loopback",
+          "kind": "added",
+          "title": "FortiOS interface settings for a VLAN or a loopback",
+          "description": "A FortiGate VLAN needs the interface it sits on, and FortiOS gives an interface a\nrole and a list of services. `FortinetFortiOSInterface` declares them on a\nsubinterface or a loopback. It declares the role and services whole: the role is\n`undefined` and no service answers unless it says otherwise.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        },
+        {
+          "id": "20261217-inventory-summary",
+          "kind": "added",
+          "title": "GET /inventory/summary: inventory counts and node shares, overall or per place",
+          "description": null,
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        },
+        {
+          "id": "20261215-send-bug-reports-and-feature-requests-to",
+          "kind": "added",
+          "title": "Send bug reports and feature requests to any system with a webhook",
+          "description": "A report from the web interface can now also go to a webhook: ACEX sends it as JSON in a POST, with the token as a\nbearer if you set one. What the receiver makes of it, a card, a ticket or a message, is up to it. The target is off\nuntil `ACEX_BUG_REPORT_WEBHOOK_URL` is set; `ACEX_BUG_REPORT_WEBHOOK_TOKEN` is optional. Both are kept secret and never\nwritten to the log. It works beside Slack, Azure DevOps and the folder, and one that refuses the report does not stop\nthe others.\n\nA report is now either a `bug` or a `feature_request`. A report that does not say is a bug, so what sends reports today\nkeeps working. Slack and Azure DevOps title a feature request as one.\n\nThe body and the settings are in the integrations guide.",
+          "breaking": false,
+          "audience": "admin",
+          "refs": []
+        },
+        {
+          "id": "20261216-the-node-dashboard-shows-the-memory-of-a",
+          "kind": "added",
+          "title": "The node dashboard shows the memory of a FortiGate",
+          "description": "A FortiGate gives its memory as a share, not in bytes, so the node dashboard did not show it. A node's dashboard\nnow has a \"Memory utilization\" graph, in percent, next to \"Memory used\". Each shows only for the nodes that give it:\na FortiGate has the first and a Cisco switch the second. The telemetry agent of a FortiGate reads the share in its\nnext telegraf.conf.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        },
+        {
+          "id": "20261217-waystream-switches-can-be-brought-up",
+          "kind": "added",
+          "title": "Waystream switches can be brought up with ZTP",
+          "description": "A new ZTP method, `waystream_ibos_bootp`, for Waystream iBOS. A switch that boots from the network asks for its\nconfiguration with BOOTP or DHCP and downloads a plain iBOS configuration from ACEX over HTTP. The configuration\ngives it the method's bootstrap login with admin privilege and turns on SSH, so discovery can read the serial number\nand model and the rest of ZTP works as for any other method. Choose the Waystream iBOS driver and set the bootstrap\nlogin under ZTP > Methods, and map the vendor class the switch sends to the method.\n\nUpgrade the workers together with the backend: a worker with an older devkit does not know the method and fails the\ndiscovery job with a validation error.\n\nHow the switch reads the boot file name is not checked on a switch yet. A bootstrap login with a space or a line break\nis refused, since it would add commands to the configuration.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        },
+        {
+          "id": "20261215-long-bug-reports-now-reach-slack-and",
+          "kind": "fixed",
+          "title": "Long bug reports now reach Slack, and lost screenshots are reported",
+          "description": "Slack refused a bug report with a long title, description or page address, so it reached nobody when Slack was the\nonly target. Slack now gets it in pieces it accepts: a long title is cut in the header and given in full below, a\nlong description is carried over several sections.\n\nSlack cannot show screenshots. Its message now says so, instead of pointing to a file report that may not exist, and\nthe answer to the form carries `screenshots_kept`, which tells whether a target that keeps screenshots took the\nreport.\n\nWhen Slack refuses a report, the log now says what Slack answered. It no longer prints the webhook address, which is\nthe credential.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        }
+      ]
+    },
+    {
       "version": "10.0.0",
       "date": "2026-12-11",
       "entries": [

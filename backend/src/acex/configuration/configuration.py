@@ -18,8 +18,10 @@ from acex.configuration.components.interfaces import (
     ManagementPort,
     Subinterface,
     Svi,
+    Tunnel,
     VrrpGroup,
 )
+from acex.configuration.components.ipsec import IpsecTunnel
 from acex.configuration.components.lacp import LacpConfig
 from acex.configuration.components.lldp import (
     LldpConfig,
@@ -155,6 +157,8 @@ class Configuration:
         LagInterface: "interfaces",
         ManagementPort: "interfaces",
         Subinterface: "interfaces",
+        Tunnel: "interfaces",
+        IpsecTunnel: "ipsec.tunnels",
         InterfaceTemplate: "interface_templates",
         NetworkInstance: "network_instances",
         L2Domain: "network_instances",
@@ -281,14 +285,17 @@ class Configuration:
     @classmethod
     def unmapped_components(cls):
         """Return list of concrete ConfigComponent subclasses missing from
-        COMPONENT_MAPPING. Empty list means everything is wired.
+        COMPONENT_MAPPING. Empty list means everything is wired. An augment has no path of its own: it is placed
+        on its target.
 
         Called by tests and by validate_component_mapping() at import time.
         """
         from acex.configuration.components.base_component import ConfigComponent
 
         all_subs = {
-            c for c in cls._all_concrete_subclasses(ConfigComponent) if c.__name__ not in cls._ABSTRACT_COMPONENT_BASES
+            c
+            for c in cls._all_concrete_subclasses(ConfigComponent)
+            if c.__name__ not in cls._ABSTRACT_COMPONENT_BASES and not issubclass(c, Augment)
         }
         return sorted([c.__name__ for c in all_subs if c not in cls.COMPONENT_MAPPING])
 
@@ -472,7 +479,13 @@ class Configuration:
                     ptr = getattr(ptr, part)
 
             # Store pointer value, this will be inserted at insertion point
-            pointer_value = ptr[value_attr]
+            try:
+                pointer_value = ptr[value_attr]
+            except KeyError:
+                raise ValueError(
+                    f"{reference.from_ptr} points at {reference.to_ptr}, which is not in the configuration: "
+                    f"add the component it names"
+                ) from None
 
             # Reset pointer to base of configuration
             ptr = config

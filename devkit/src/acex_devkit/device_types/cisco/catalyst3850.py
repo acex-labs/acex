@@ -18,6 +18,11 @@ class WS_C3850_12XS(CiscoIOSXEDevice):
     ports: list[PortGroup] = [PortGroup(count=12, speeds=[Speed.gigabit, Speed.ten_gigabit])]
 
 
+class WS_C3850_24P(CiscoIOSXEDevice):
+    models: list[str] = ["WS-C3850-24P"]
+    ports: list[PortGroup] = [PortGroup(count=24, speeds=[Speed.gigabit])]
+
+
 class WS_C3850_24S(CiscoIOSXEDevice):
     models: list[str] = ["WS-C3850-24S"]
     ports: list[PortGroup] = [PortGroup(count=24, speeds=[Speed.gigabit])]

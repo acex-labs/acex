@@ -6,7 +6,7 @@ from enum import StrEnum
 from pydantic import BaseModel, Field, computed_field, field_validator
 
 from acex_devkit.models.actions import ActionParams
-from acex_devkit.models.job import JobState
+from acex_devkit.models.job import JobFailure, JobState
 
 
 class NodeSelection(BaseModel):
@@ -190,6 +190,7 @@ class NodeResponse(BaseModel):
     #: The operation's result model, as data: ExecuteResult or the action's result.
     result: dict | None = None
     error: str | None = None
+    error_category: JobFailure | None = None
     finished_at: datetime | None = None
 
 

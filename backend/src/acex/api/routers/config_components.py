@@ -116,6 +116,8 @@ DESCRIPTIONS = {
     "Svi": "Configure a VLAN interface (SVI)",
     "LagInterface": "Configure a LAG / port-channel interface",
     "Subinterface": "Configure a sub-interface",
+    "Tunnel": "Configure a tunnel interface, such as the one an IPsec tunnel carries its traffic in",
+    "IpsecTunnel": "Create a site-to-site IPsec tunnel",
     "L3Vrf": "Create a Layer 3 VRF network instance",
     "L2Domain": "Create a Layer 2 bridge domain",
     "NetworkInstance": "Create a network instance (prefer L3Vrf)",
@@ -191,6 +193,8 @@ IMPORT_MAP_OVERRIDES = {
     "Svi": "acex.configuration.components.interfaces",
     "LagInterface": "acex.configuration.components.interfaces",
     "Subinterface": "acex.configuration.components.interfaces",
+    "Tunnel": "acex.configuration.components.interfaces",
+    "IpsecTunnel": "acex.configuration.components.ipsec",
     "L3Vrf": "acex.configuration.components.network_instances",
     "L2Domain": "acex.configuration.components.network_instances",
     "NetworkInstance": "acex.configuration.components.network_instances",
@@ -243,6 +247,13 @@ REFERENCE_FIELDS = {
             "description": "VRF to assign interface to",
         },
         "vlan": {"target": "Vlan", "description": "VLAN for sub-interface"},
+    },
+    "Tunnel": {
+        "network_instance": {
+            "target": "L3Vrf",
+            "description": "VRF to assign interface to",
+        },
+        "ipsec_tunnel": {"target": "IpsecTunnel", "description": "IPsec tunnel the interface carries"},
     },
     "SshServer": {
         "source_interface": {

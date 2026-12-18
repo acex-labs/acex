@@ -13,6 +13,34 @@ writes the draft, a person or an assistant. `python scripts/changelog.py validat
 Nothing is compiled: an edit that is merged is live in the next image.
 -->
 
+## 2026-12-18 See the network's live health, from the dashboard down to a node
+
+The dashboard shows how many nodes are down and how many hardware faults and interface issues there are, and a site on the map opens with its nodes and what is wrong. A site's page and a node's page open with their live state: interfaces, CPU, memory, and each power supply and fan over the day.
+
+## 2026-12-18 Change a FortiGate's configuration from ACEX
+
+ACEX can now write to a FortiGate, not only read it: hostname, contact, location, NTP and syslog servers, SNMP communities and SNMPv3 users, VLAN interfaces and loopbacks, FortiAnalyzer Cloud logging and IPsec tunnels. What FortiOS would refuse in a tunnel is listed before a line is sent. A changed pre-shared key is not noticed.
+
+## 2026-12-18 A configuration change opens as a diff
+
+Press a change in a site's or node's latest changes to see what changed compared with the revision before it, and whether it was applied through ACEX or made outside it.
+
+## 2026-12-18 Choose who may read the logins telemetry uses
+
+The logins a telemetry agent polls its nodes with, and the login the Grafana datasource uses for InfluxDB, can be read only by accounts with a permission of their own. Where permissions are enforced, give it to the telemetry agent and the Grafana sync before you upgrade.
+
+## 2026-12-18 See when a job failed on a node's login
+
+A job that fails because the device rejected the login, because the account cannot reach configuration mode or because the device refuses its commands now says so, on the job and for each node of a run, so it can be told from other failures.
+
+## 2026-12-18 Waystream switches can be brought up with ZTP
+
+A Waystream iBOS switch that boots from the network asks for its configuration with BOOTP or DHCP, is given a bootstrap login and SSH, and goes on through ZTP like any other switch. How a real switch reads the boot file name is not checked yet.
+
+## 2026-12-18 Send feature requests, and bug reports to a webhook
+
+The bug report form takes feature requests too and says why a report could not be sent. A report can also go to any system with a webhook, as JSON, and long reports now reach Slack instead of being refused.
+
 ## 2026-12-11 Regions divided into availability zones
 
 A region can be divided into availability zones, such as data centres or power feeds. A site is placed in a region directly or in one of its zones, and the node lists can be filtered on the zone.

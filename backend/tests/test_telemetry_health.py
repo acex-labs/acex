@@ -70,3 +70,15 @@ def test_the_script_writes_a_flag_only_for_what_was_seen_and_tags_the_row_as_a_s
     assert "if seen.get(kind):" in script and 'if node["loss"] != None:' in script
     assert "HOT = 0.8" in script and "__HOT__" not in script and "__MEASUREMENT__" not in script
     assert "'''" not in script  # inlined as a TOML literal string
+
+
+def test_the_row_tells_what_the_flags_are_counted_among():
+    """How many interfaces and components were measured, so that a place with no flag raised reads "0 of N"."""
+    script = HealthSummary.script()
+
+    assert 'found["interfaces"] = len(interfaces)' in script
+    assert 'found["components"] = len(node["components"])' in script
+    assert CATALOG.get("health.interfaces").unit == "interfaces"
+    assert CATALOG.get("health.components").unit == "components"
+    assert CATALOG.is_collected(CATALOG.get("health.interfaces"), {"interface.in_errors"})
+    assert not CATALOG.is_collected(CATALOG.get("health.components"), {"interface.in_errors"})

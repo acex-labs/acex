@@ -54,8 +54,9 @@ def _build_patch(
     if payload.page_url:
         description_html += f"<br><br><b>Page:</b> {payload.page_url}"
 
+    kind = "Bug" if payload.type == "bug" else "Feature request"
     patch = [
-        {"op": "add", "path": "/fields/System.Title", "value": f"Bug: {payload.title}"},
+        {"op": "add", "path": "/fields/System.Title", "value": f"{kind}: {payload.title}"},
         {"op": "add", "path": "/fields/System.Description", "value": description_html},
         {
             "op": "add",

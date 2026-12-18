@@ -17,6 +17,14 @@ from scrapli.exceptions import ScrapliAuthenticationFailed, ScrapliPrivilegeErro
 
 log = logging.getLogger(__name__)
 
+# What a device prints when command authorization refuses a command; scrapli does not count it as failed.
+AUTHORIZATION_REFUSED = ("Command authorization failed", "% Authorization failed")
+
+
+def authorization_refused(output: str) -> bool:
+    """Whether the device answered with its refusal and nothing else."""
+    return output.strip().startswith(AUTHORIZATION_REFUSED)
+
 
 class CiscoIOSTransport(Transport[str]):
     """SSH to Cisco IOS / IOS-XE via scrapli. Payloads are CLI text, one command per line."""
@@ -76,6 +84,8 @@ class CiscoIOSTransport(Transport[str]):
 
     async def get_config(self) -> str:
         config = (await self.conn.send_command("show running-config", timeout_ops=120)).result
+        if authorization_refused(config):
+            raise PrivilegeFailed("Login accepted, but command authorization refused 'show running-config'")
 
         vtp_additions: list[str] = []
         vlan_additions: list[str] = []
@@ -136,7 +146,20 @@ class CiscoIOSTransport(Transport[str]):
         commands = [line.strip() for line in payload.splitlines() if line.strip() and line.strip() != "!"]
         if not commands:
             return ""
-        return (await self.conn.send_configs(commands)).result
+        try:
+            responses = await self.conn.send_configs(
+                commands, failed_when_contains=list(AUTHORIZATION_REFUSED), stop_on_failed=True
+            )
+        except ScrapliPrivilegeError as e:
+            raise PrivilegeFailed(f"Login accepted, but configuration mode cannot be reached: {e}") from e
+        if responses.failed:
+            # Not the command itself: a patch holds secrets, and the error is shown as written.
+            sent = len(responses)
+            raise PrivilegeFailed(
+                f"Login accepted, but the device's command authorization refused command {sent} of {len(commands)}"
+                + (f" ({sent - 1} sent before it)" if sent > 1 else "")
+            )
+        return responses.result
 
     async def execute(self, request: list[str]) -> list[str]:
         return [r.result for r in await self.conn.send_commands(request, timeout_ops=120)]

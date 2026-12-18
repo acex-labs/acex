@@ -1,5 +1,6 @@
+from acex.api import auth as _auth
 from acex.constants import BASE_URL
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 
 
 def create_router(automation_engine):
@@ -44,6 +45,8 @@ def create_router(automation_engine):
         methods=["GET"],
         tags=tags,
         summary="Get a Grafana datasource creation body (POST to /api/datasources)",
+        # The definition holds the login to InfluxDB, which is what the Grafana sync gives to Grafana.
+        dependencies=[Depends(_auth.require_permission("observability.secrets.reveal"))],
     )
 
     return router

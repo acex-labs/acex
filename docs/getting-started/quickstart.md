@@ -1,6 +1,6 @@
 # Quick Start
 
-This guide walks through the core workflow: write a ConfigMap, compile it, and inspect the rendered output against a mock device.
+This guide walks through the core workflow: write a ConfigMap, load it into the backend, and inspect the rendered output against a mock device.
 
 ## Prerequisites
 
@@ -43,17 +43,18 @@ ae.add_configmap_dir("./config_maps")
 app = ae.create_app()
 ```
 
-## 3. Compile
+## 3. Point the CLI at the stack
 
 ```bash
-# Trigger a compile for all logical nodes
-acex logical-node compile --all
-
-# Or compile a specific node
-acex logical-node compile --hostname core-rtr-01
+acex context add --name local --url http://localhost:8080
+acex node list
 ```
 
+The development stack has sign-in turned on, so the first command opens a browser to sign in. See [CLI](../components/cli.md) for contexts and for signing in from scripts.
+
 ## 4. Inspect the desired config
+
+The backend compiles the ConfigMaps for a node whenever its desired config is asked for, so there is no separate compile step.
 
 ```bash
 # Show the vendor-agnostic configuration model

@@ -208,3 +208,31 @@ def test_the_latest_version_is_asked_for_alone(manager, action):
     (read,) = reads_of_the_latest(statements_of(manager, lambda: action(manager)))
 
     assert "LIMIT" in read
+
+
+def test_the_changes_tell_where_each_came_from(manager, clock):
+    clock.value = LATEST
+    with Session(manager.db.engine) as session:
+        session.add(StoredDeviceConfig(node_instance_id="1", content="a", hash="a", created_at=START, source="initial"))
+        session.add(
+            StoredDeviceConfig(
+                node_instance_id="1",
+                content="b",
+                hash="b",
+                created_at=LATER,
+                source="apply",
+                job_id=7,
+                actor="anna",
+            )
+        )
+        session.add(StoredDeviceConfig(node_instance_id="1", content="c", hash="c", created_at=LATEST, source="shadow"))
+        session.commit()
+
+    changes = manager.list_changes()
+
+    assert [(c["source"], c["job_id"], c["actor"]) for c in changes] == [
+        ("shadow", None, None),
+        ("apply", 7, "anna"),
+        ("initial", None, None),
+    ]
+    assert [c["previous_hash"] for c in changes] == ["b", "a", None]

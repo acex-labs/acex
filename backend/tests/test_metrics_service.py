@@ -288,7 +288,7 @@ def test_the_catalog_lists_every_metric_with_the_labels_a_query_may_use(client):
     client, _, _ = client
     metrics = {m["name"]: m for m in client.get("/api/v1/observability/metrics").json()}
 
-    assert len(metrics) == 39
+    assert len(metrics) == 42
     assert "interface_index" in metrics["interface.in_octets"]["query_labels"]
     assert metrics["hardware.fan_status"]["states"]["5"] == "failed"
 

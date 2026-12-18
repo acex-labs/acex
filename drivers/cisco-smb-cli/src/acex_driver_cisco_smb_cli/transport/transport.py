@@ -8,6 +8,7 @@ from acex_devkit.exceptions import (
     ConnectionTimeout,
     DriverException,
     HostUnreachable,
+    PrivilegeFailed,
     SshAlgorithmMismatch,
 )
 from acex_devkit.models.management_connection import ConnectionType
@@ -109,7 +110,7 @@ class CiscoSMBTransport(Transport[str]):
                 raise AuthenticationFailed(f"Authentication to {self.address} failed")
         self.prompt = PROMPT.search(text).group(1)
         if self.prompt.endswith(">"):
-            raise DriverException("The account has no privileged access: the prompt ends in '>'. Use privilege 15.")
+            raise PrivilegeFailed("The account has no privileged access: the prompt ends in '>'. Use privilege 15.")
 
     async def read_until(self, *patterns: re.Pattern) -> str:
         text = ""
@@ -162,7 +163,7 @@ class CiscoSMBTransport(Transport[str]):
             return ""
         output, in_configuration = await self.configure("configure terminal")
         if not in_configuration:
-            raise DriverException("The device did not enter configuration mode")
+            raise PrivilegeFailed("Login accepted, but the device did not enter configuration mode")
         try:
             for number, step in enumerate(steps, 1):
                 at = f"line {number} of {len(steps)}"

@@ -271,10 +271,10 @@ One vendor-neutral tree, `ComposedConfiguration`, is the pivot for everything:
 | AAA | aaaGlobal, aaaServerGroup, aaaTacacs, aaaRadius, authentication / authorization / accounting methods and events |
 | Logging | LoggingConfig, Console, RemoteServer, FileLogging, LoggingEvent |
 | SNMP | SnmpGlobal, SnmpUser, SnmpGroup, SnmpView, SnmpServer, SnmpTrap, SnmpCommunity |
-| Interfaces | FrontpanelPort, ManagementPort, LagInterface, Loopback, Subinterface, Svi, InterfaceTemplate |
+| Interfaces | FrontpanelPort, ManagementPort, LagInterface, Loopback, Subinterface, Svi, Tunnel, InterfaceTemplate |
 | L2 / L3 | Vlan, L2Domain, L3Vrf, StaticRoute, StaticRouteNextHop, Routing |
 | Control protocols | SpanningTree (Global / RSTP / MSTP / RapidPVST), LacpConfig, LldpConfig, CdpConfig, Vtp |
-| Security | Ipv4Acl, Ipv6Acl, Ipv4AclEntry, Ipv6AclEntry, DHCPSnooping, DhcpRelayServer |
+| Security | Ipv4Acl, Ipv6Acl, Ipv4AclEntry, Ipv6AclEntry, DHCPSnooping, DhcpRelayServer, IpsecTunnel |
 | Flow export | NetflowGlobalConfig, NetflowExporter, NetflowCollector, NetflowRecord, SflowCollector, SfloGlobalConfig |
 | Services | NtpServer, Services |
 
@@ -332,10 +332,10 @@ Everything talks to the same REST API. The web UI, the CLI and the AI tooling ar
 **CLI** — `pip install acex-cli`
 
 ```bash
-acex node list --site hq --role core
+acex node list --site hq --admin-status active
 acex node config show desired r1 --path system.ntp     # compiled intent
 acex node config show observed r1                      # what the device reports
-acex node config show local r1 --dir ./config_maps     # compile locally, no backend
+acex node config show local r1 --dir ./config_maps     # compile ConfigMaps from a local directory
 acex node config diff plan r1                          # desired vs observed, as a tree
 acex node config diff plan r1 --format commands         # as the patch that would be sent
 acex node config diff apply r1                         # review, confirm, send

@@ -6,7 +6,9 @@ node, rather than every interface of the network; the work is spread over the ag
 
 A flag is written only when what it is summed up from was seen for the node in the period. A node that is only pinged
 gets `unreachable` and nothing else, so that no flag reads 0, "all is well", for something nobody measures; a store
-reading the flag finds it missing, as the catalog's `collected` and the dashboards say.
+reading the flag finds it missing, as the catalog's `collected` and the dashboards say. Beside the flags, the row has
+how many interfaces and hardware components were measured: what the flags are counted among, so that a place with
+none raised can tell "0 of 4 312".
 """
 
 from collections.abc import Iterable
@@ -121,7 +123,10 @@ def flags(node_id, node):
     for kind, count in counts.items():
         if seen.get(kind):
             found[kind] = count
+    if interfaces:
+        found["interfaces"] = len(interfaces)
     if node["components"]:
+        found["components"] = len(node["components"])
         found["components_not_ok"] = len([v for v in node["components"].values() if v > 1])
     return found
 

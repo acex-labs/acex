@@ -70,7 +70,7 @@ class WS_C3560G_48TS(CiscoIOSDevice):
 
 
 class WS_C3560V2_24PS(CiscoIOSDevice):
-    models: list[str] = ["WS-C3560V2-24PS"]
+    models: list[str] = ["WS-C3560V2-24PS", "WS-C3560V2-24PS-S"]
     ports: list[PortGroup] = [
         PortGroup(count=24, speeds=[Speed.fast_ethernet]),
         PortGroup(count=2, speeds=[Speed.gigabit]),

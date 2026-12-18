@@ -1,6 +1,7 @@
+from acex.api import auth as _auth
 from acex.constants import BASE_URL
 from acex_devkit.models.agent_manifest import AckResult, AgentNodeSetResult
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from fastapi.responses import PlainTextResponse
 
 
@@ -77,6 +78,8 @@ def create_router(automation_engine):
         methods=["GET"],
         response_class=PlainTextResponse,
         tags=tags,
+        # Anyone may read the config with its secrets masked; asking for them in the clear needs the permission.
+        dependencies=[Depends(_auth.require_permission_to_reveal("observability.secrets.reveal"))],
     )
     router.add_api_route(
         "/agents/{id}/ack",

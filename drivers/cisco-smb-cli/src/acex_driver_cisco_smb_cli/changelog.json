@@ -4,6 +4,21 @@
   "name": "Cisco SMB CLI driver",
   "releases": [
     {
+      "version": "0.2.0",
+      "date": "2026-12-18",
+      "entries": [
+        {
+          "id": "20261214-an-account-without-privileged-access-is",
+          "kind": "changed",
+          "title": "An account without privileged access is a privilege failure",
+          "description": "A login that ends at the `>` prompt, and a switch that does not enter configuration mode, now raise `PrivilegeFailed` and not a general driver error, so that ACEX reports them as a privilege level problem.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        }
+      ]
+    },
+    {
       "version": "0.1.0",
       "date": "2026-12-11",
       "entries": [

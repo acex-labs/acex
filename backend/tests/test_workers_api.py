@@ -255,6 +255,30 @@ class TestFinish:
 
         assert (job["state"], job["error"]) == ("failed", "SSH never came up")
 
+    def should_record_the_kind_of_failure(self, api):
+        job_id = api.job()
+        api.patch(job_id, state="running")
+
+        job = api.patch(
+            job_id, state="failed", error="PrivilegeFailed: no configuration mode", error_category="privilege_failed"
+        ).json()
+
+        assert job["error_category"] == "privilege_failed"
+        assert api.client.get(f"{JOBS}/{job_id}").json()["error_category"] == "privilege_failed"
+
+    def should_leave_the_kind_of_failure_out_when_it_is_not_given(self, api):
+        job_id = api.job()
+        api.patch(job_id, state="running")
+
+        assert api.patch(job_id, state="failed", error="SSH never came up").json()["error_category"] is None
+
+    def should_refuse_a_kind_of_failure_that_is_not_known_or_not_a_failure(self, api):
+        job_id = api.job()
+        api.patch(job_id, state="running")
+
+        assert api.patch(job_id, state="failed", error="x", error_category="cosmic_rays").status_code == 422
+        assert api.patch(job_id, state="succeeded", error_category="privilege_failed").status_code == 422
+
     def should_need_an_error_to_fail(self, api):
         job_id = api.job()
         api.patch(job_id, state="running")

@@ -697,6 +697,7 @@ class NodeDashboard(LevelDashboard):
             panels.series("Uptime", Signals.UPTIME, ["node"], description="A drop to zero is a restart."),
             panels.series("CPU", Signals.CPU, ["cpu"]),
             panels.series("Memory used", Signals.MEMORY_USED, ["pool"]),
+            panels.series("Memory utilization", Signals.MEMORY_UTILIZATION, ["node"]),
         )
         board.row(
             8,

@@ -149,6 +149,22 @@ def test_every_interface_metric_is_one_row_per_interface_named_by_its_full_name(
     assert BINDINGS.binding("interface.in_octets", MetricSource.snmp, platform).oid == IN_OCTETS  # 64-bit
 
 
+def test_a_fortigate_names_its_interfaces_by_ifname_because_its_ifdescr_is_empty():
+    """A FortiGate 40F on 7.2.6 answers an empty ifDescr on every interface, and ifName gives the name its
+    configuration and driver use (wan, lan1, ssl.root). Otherwise all its interface series would share one tag."""
+    fortigate = NodePlatform(vendor=Vendor.fortinet, os=OS.fortinet_fortios)
+    interface = [d.name for d in BINDINGS.metrics if d.interface and d.bound]
+    rules = [BINDINGS.binding(name, MetricSource.snmp, fortigate) for name in interface]
+
+    assert all(rules), "every interface metric is bound for a FortiGate too"
+    assert {(r.table, tuple(r.joined), r.labels["interface"]) for r in rules} == {
+        (IF_TABLE, (IF_X_TABLE, DOT3_STATS_TABLE), IF_NAME)
+    }
+    assert BINDINGS.binding("interface.in_octets", MetricSource.snmp, fortigate).oid == IN_OCTETS
+    cisco = NodePlatform(vendor=Vendor.cisco, os=OS.cisco_iosxe)
+    assert BINDINGS.binding("interface.in_octets", MetricSource.snmp, cisco).labels["interface"] == IF_DESCR
+
+
 def test_cisco_cpu_memory_fans_and_power_supplies_are_read_from_its_own_mibs():
     cisco = NodePlatform(vendor=Vendor.cisco, os=OS.cisco_iosxe)
     cpu = BINDINGS.binding("system.cpu_utilization", MetricSource.snmp, cisco)
@@ -310,6 +326,18 @@ def test_a_fortigate_reads_its_cpus_by_index_and_has_no_hardware_bound():
     assert cpu.oid == "1.3.6.1.4.1.12356.101.4.4.2.1.2" and cpu.labels == {"cpu": "index"}
     assert BINDINGS.binding("hardware.fan_status", MetricSource.snmp, fortigate) is None
     assert BINDINGS.binding("interface.in_octets", MetricSource.snmp, fortigate) is not None
+
+
+def test_a_fortigate_gives_its_memory_as_a_share_and_a_cisco_in_bytes():
+    fortigate = NodePlatform(vendor=Vendor.fortinet, os=OS.fortinet_fortios)
+    share = BINDINGS.binding("system.memory_utilization", MetricSource.snmp, fortigate)
+
+    assert share.oid == "1.3.6.1.4.1.12356.101.4.1.4.0" and share.table is None and share.labels == {}
+    assert BINDINGS.binding("system.memory_used", MetricSource.snmp, fortigate) is None
+    assert BINDINGS.binding("system.memory_free", MetricSource.snmp, fortigate) is None
+    cisco = NodePlatform(vendor=Vendor.cisco, os=OS.cisco_iosxe)
+    assert BINDINGS.binding("system.memory_utilization", MetricSource.snmp, cisco) is None
+    assert BINDINGS.binding("system.memory_used", MetricSource.snmp, cisco) is not None
 
 
 def test_the_coverage_by_os_tells_the_oses_of_a_vendor_apart():
