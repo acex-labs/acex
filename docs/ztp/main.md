@@ -153,6 +153,7 @@ Call-ins are not tied to a site. The Discovery page can group them by subnet, wi
 |---|---|---|
 | `GET` | `/ztp_calls` | Call-ins per IP. Filter: `stage` |
 | `POST` | `/ztp_calls/{ip}/retry` | Queue discovery of that IP again; 503 without a broker |
+| `DELETE` | `/ztp_calls/{ip}` | Delete the call-in: its jobs and what they reported. 404 for an IP that never called in; 409 once one of its discoveries was approved |
 
 ## Review API
 

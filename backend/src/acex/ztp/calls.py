@@ -6,11 +6,13 @@ a worker has found out what it is.
 
 from collections import defaultdict
 
+from acex.audit import AuditLog
 from acex.models.job import Job
 from acex.models.ztp_discovery import ZtpDiscovery
 from acex_devkit.models.job import JobState
 from acex_devkit.models.pagination import PaginatedResponse
-from acex_devkit.models.ztp import ZtpCall, ZtpCallAttempt, ZtpCallStage, ZtpDiscoverData
+from acex_devkit.models.ztp import ZtpCall, ZtpCallAttempt, ZtpCallStage, ZtpDiscoverData, ZtpReviewStatus
+from sqlalchemy import delete
 from sqlmodel import select
 
 #: The discovery job type. By name: acex.jobs registers it with a hook from this package.
@@ -29,10 +31,15 @@ class ZtpCallNotFound(LookupError):
     pass
 
 
+class ZtpCallConflict(RuntimeError):
+    """The call-in cannot be deleted: one of its discoveries was approved."""
+
+
 class ZtpCallManager:
     def __init__(self, db_manager, jobs):
         self.db = db_manager
         self.jobs = jobs
+        self.audit = AuditLog(db_manager)
 
     def list_calls(
         self,
@@ -63,6 +70,41 @@ class ZtpCallManager:
         # Raises MessagingNotConfigured or JobPublishError for the caller to answer.
         self.jobs.enqueue(_ZTP_DISCOVER, {"ip": source_ip, "method": call.method}, created_by=created_by)
         return self._call(source_ip)
+
+    def delete(self, source_ip: str, *, actor: str) -> None:
+        """Delete the call-in from `source_ip`: its discovery jobs and what they reported. Not once one was approved."""
+        session = next(self.db.get_session())
+        try:
+            job_ids = [job.id for job in self._jobs_of(session, source_ip)]
+            if not job_ids:
+                raise ZtpCallNotFound(f"No device has called in from {source_ip}.")
+            # Only what is not approved is deleted, so one approved while this runs survives, and what is left is it.
+            session.execute(
+                delete(ZtpDiscovery).where(
+                    ZtpDiscovery.job_id.in_(job_ids), ZtpDiscovery.review_status != ZtpReviewStatus.approved
+                )
+            )
+            approved = session.exec(select(ZtpDiscovery.id).where(ZtpDiscovery.job_id.in_(job_ids))).first()
+            if approved is not None:
+                raise ZtpCallConflict(f"Discovery {approved} from {source_ip} was approved, so it cannot be deleted.")
+            # The discoveries went first, so none outlives its job (SQLite does not enforce ON DELETE SET NULL).
+            session.execute(delete(Job).where(Job.id.in_(job_ids)))
+            self.audit.record(
+                session,
+                actor,
+                "ztp_call.deleted",
+                f"{actor} deleted the ZTP call-in from {source_ip}",
+                subject_type="ztp_call",
+                subject_id=source_ip,
+                subject_label=source_ip,
+            )
+            session.commit()
+        finally:
+            session.close()
+
+    def _jobs_of(self, session, source_ip: str) -> list[Job]:
+        jobs = session.exec(select(Job).where(Job.type == _ZTP_DISCOVER, Job.parent_id.is_(None))).all()
+        return [job for job in jobs if str(ZtpDiscoverData.model_validate(job.data).ip) == source_ip]
 
     def _call(self, source_ip: str) -> ZtpCall:
         session = next(self.db.get_session())

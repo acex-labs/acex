@@ -1,4 +1,4 @@
-from acex.ztp.calls import ZtpCallManager, ZtpCallNotFound
+from acex.ztp.calls import ZtpCallConflict, ZtpCallManager, ZtpCallNotFound
 from acex.ztp.dhcp_scopes import InvalidDhcpScope, ZtpDhcpScopeManager, ZtpDhcpScopeNotFound
 from acex.ztp.discovery import ReviewConflict, ZtpDiscoveryManager, ZtpDiscoveryNotFound, record_discovery
 from acex.ztp.kea import KeaConfigRenderer
@@ -18,6 +18,7 @@ __all__ = [
     "ReviewConflict",
     "UnknownNed",
     "VendorClassExists",
+    "ZtpCallConflict",
     "ZtpCallManager",
     "ZtpCallNotFound",
     "ZtpDhcpScopeManager",
