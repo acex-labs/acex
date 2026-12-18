@@ -22,6 +22,9 @@ log = logging.getLogger(__name__)
 # What a device prints when command authorization refuses a command; scrapli does not count it as failed.
 AUTHORIZATION_REFUSED = ("Command authorization failed", "% Authorization failed")
 
+# The VLANs every switch holds, VLAN 1 and the media VLANs (fddi, token ring); the device refuses to delete them.
+DEFAULT_VLANS = frozenset({1, *range(1002, 1006)})
+
 
 def authorization_refused(output: str) -> bool:
     """Whether the device answered with its refusal and nothing else."""
@@ -151,6 +154,8 @@ class CiscoIOSXETransport(Transport[str]):
         lines = []
         for match in re.finditer(r"^(\d+)\s+(\S+)\s+.*$", output, re.MULTILINE):
             vlan_id, vlan_name = match.groups()
+            if int(vlan_id) in DEFAULT_VLANS:
+                continue
             lines.append(f"vlan {vlan_id}")
             lines.append(f" name {vlan_name}")
         return lines
