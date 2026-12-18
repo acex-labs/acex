@@ -116,6 +116,14 @@ LATER: set[tuple[str, str]] = {
     ("audit_event", "at"),
     ("cve_target", "created_at"),
     ("audit_event", "last_at"),
+    ("kubernetes_cluster", "last_snapshot_at"),
+    ("kubernetes_component_policy", "updated_at"),
+    ("kubernetes_version_check", "latest_released_at"),
+    ("kubernetes_version_check", "checked_at"),
+    ("kubernetes_cluster", "created_at"),
+    ("kubernetes_cluster", "updated_at"),
+    ("kubernetes_component", "created_at"),
+    ("kubernetes_component", "updated_at"),
     # created_at and updated_at of the objects that record who made and changed them (a9d3e7b1c5f2).
     *(
         (table, column)

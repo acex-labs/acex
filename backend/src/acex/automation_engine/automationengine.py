@@ -15,6 +15,9 @@ from acex.device_configs import DeviceConfigManager
 from acex.git_sync import GitSyncManager
 from acex.inventory import Inventory
 from acex.jobs import JobManager
+from acex.kubernetes.cluster_manager import KubernetesAgentManager, KubernetesClusterManager
+from acex.kubernetes.component_manager import KubernetesComponentManager
+from acex.kubernetes.version_checker import KubernetesVersionChecker
 from acex.lldp.lldp_neighbor_manager import LldpNeighborManager
 from acex.logging_config import build_logging_config
 from acex.management_connections import ManagementConnectionManager
@@ -104,6 +107,10 @@ class AutomationEngine:
         self.audit = AuditLog(self.db)
         self.audit_requests = RequestRecorder(self.settings.audit, self.db)
         self.cves = CveManager(self.db)
+        self.kubernetes_components = KubernetesComponentManager(self.db)
+        self.kubernetes = KubernetesClusterManager(self.db, self.kubernetes_components)
+        self.kubernetes_agents = KubernetesAgentManager(self.db)
+        self.kubernetes_version_checker = KubernetesVersionChecker(self.db, self.kubernetes_components)
         self.config_compiler = ConfigCompiler(self.db)
         self.mgmt_con_manager = ManagementConnectionManager(self.db)
         self.software_policies = SoftwarePolicyManager(self.db)
@@ -172,6 +179,7 @@ class AutomationEngine:
         self.git_sync = None
 
         self._run_migrations()
+        self.kubernetes_components.ensure_builtin()
 
     @property
     def dev_mode(self) -> bool:
@@ -210,6 +218,7 @@ class AutomationEngine:
         """
         self.settings.check()
         self._build_credential_manager()
+        self.kubernetes_version_checker.credential_manager = self.credential_manager
         self.inventory.telemetry_registry.credential_manager = self.credential_manager
         self.inventory.credential_manager = self.credential_manager
         # Reads its tokens through the credential manager, so it is built with it.

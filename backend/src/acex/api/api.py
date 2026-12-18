@@ -80,6 +80,9 @@ class Api:
             publisher = getattr(automation_engine, "metrics_publisher", None)
             if publisher is not None:
                 publisher.start()
+            kubernetes_versions = getattr(automation_engine, "kubernetes_version_checker", None)
+            if kubernetes_versions is not None:
+                kubernetes_versions.start()
             if audit_requests.enabled:
                 audit_requests.start()
             yield
@@ -90,6 +93,8 @@ class Api:
                 compliance.stop()
             if publisher is not None:
                 publisher.stop()
+            if kubernetes_versions is not None:
+                kubernetes_versions.stop()
             if git_sync is not None:
                 git_sync.cancel()
 

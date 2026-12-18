@@ -12,6 +12,7 @@ packages = [
     { include = "acex", from = "src" },
     { include = "acex_api", from = "src" }
 ]
+include = [{ path = "src/acex/kubernetes/sources.yaml", format = ["sdist", "wheel"] }]
 
 [tool.poetry.dependencies]
 python = "^3.13"
@@ -30,6 +31,8 @@ ipaddress = ">=1.0.23"
 hvac = {version = ">=2.3.0", optional = true}
 azure-identity = ">=1.19.0"
 httpx = ">=0.28.0"
+packaging = ">=24.0"
+pyyaml = ">=6.0"
 acex-devkit = { path = "../devkit", develop = true }
 alembic = ">=1.19.1"
 pydantic-settings = ">=2.7.0"

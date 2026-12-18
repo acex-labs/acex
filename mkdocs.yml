@@ -75,6 +75,7 @@ nav:
     - CLI: components/cli.md
     - Agents: components/agents.md
     - Drivers (NEDs): components/drivers.md
+    - Kubernetes: components/kubernetes.md
     - MCP Server: components/mcp.md
   - AI Ops: examples/ai_ops.md
   - Contributing: contributing.md

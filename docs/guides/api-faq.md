@@ -132,6 +132,9 @@ A token that holds none of them can still read and write the inventory, so treat
 | `observability.secrets.reveal` | read what telemetry logs in with in the clear: SNMP communities and passwords, and the login to InfluxDB |
 | `oper.read` | read the operational state that drivers last collected from the nodes |
 | `oper.write` | send the operational state a collector read from a node |
+| `kubernetes.read` | read Kubernetes clusters and tracked component versions |
+| `kubernetes.write` | manage Kubernetes clusters, agents, components and version policies |
+| `kubernetes.ingest` | read Kubernetes agent manifests and submit inventory snapshots |
 <!-- permissions:end -->
 
 A guarded route asks for one of them, and its description in the API reference names it. A token holds a permission when
@@ -203,6 +206,7 @@ What the parts of ACEX call, and so what their accounts need once the checks are
 | The collection agent | `credentials.reveal`, and `oper.write` to send the facts it reads |
 | The worker | `credentials.reveal`, `workers.connect`, `workers.report` and `workflows.runs.read` |
 | The web interface | `credentials.reveal` when someone reveals a login, the permissions that begin with `operations.` and `workflows.` for what someone orders and reads under Operations, `audit.read` for the audit log, `vulnerabilities.accept_risk` to accept the risk of a vulnerability, and `observability.metrics.read` and `oper.read` for metrics and operational state |
+| The Kubernetes agent | `kubernetes.ingest` to read its manifest and submit snapshots |
 | The telemetry agent | `observability.secrets.reveal`, to fetch its `telegraf.conf` with the logins in it |
 | The Grafana sync | `observability.secrets.reveal`, to give Grafana its login to InfluxDB |
 

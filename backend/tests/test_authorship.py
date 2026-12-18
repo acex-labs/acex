@@ -29,6 +29,7 @@ FIELDS = {"created_by", "updated_by", "created_at", "updated_at"}
 #: The objects people manage get all four columns. A node keeps its own times, so it gets the two "by" columns.
 FULL_TABLES = set("asset assetcluster site region contact logicalnode credential".split())
 FULL_TABLES |= {"availability_zone", "collectionagent", "telemetryagent", "mgmt_connection"}
+FULL_TABLES |= {"kubernetes_cluster", "kubernetes_component"}
 
 
 def made(by, at):

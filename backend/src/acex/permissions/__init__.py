@@ -27,6 +27,7 @@ VULNERABILITIES = "vulnerabilities"
 #: ACEX_AUTHZ_MODE.
 OBSERVABILITY = "observability"
 OPER = "oper"
+KUBERNETES = "kubernetes"
 MODE_SETTINGS = {
     CREDENTIALS: "ACEX_AUTHZ_MODE",
     OPERATIONS: "ACEX_AUTHZ_OPERATIONS_MODE",
@@ -34,6 +35,7 @@ MODE_SETTINGS = {
     VULNERABILITIES: "ACEX_AUTHZ_MODE",
     OBSERVABILITY: "ACEX_AUTHZ_MODE",
     OPER: "ACEX_AUTHZ_MODE",
+    KUBERNETES: "ACEX_AUTHZ_MODE",
 }
 
 
@@ -95,6 +97,9 @@ _ALL = (
     ),
     Permission("oper.read", "read the operational state that drivers last collected from the nodes", OPER),
     Permission("oper.write", "send the operational state a collector read from a node", OPER),
+    Permission("kubernetes.read", "read Kubernetes clusters and tracked component versions", KUBERNETES),
+    Permission("kubernetes.write", "manage Kubernetes clusters, agents, components and version policies", KUBERNETES),
+    Permission("kubernetes.ingest", "read Kubernetes agent manifests and submit inventory snapshots", KUBERNETES),
 )
 
 PERMISSIONS: dict[str, Permission] = {permission.name: permission for permission in _ALL}

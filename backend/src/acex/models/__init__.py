@@ -14,6 +14,17 @@ from .credential import Credential, CredentialField, NodeCredential, SiteCredent
 from .device_config import DeviceConfig, DeviceConfigResponse, StoredDeviceConfig
 from .lldp_neighbor import LldpNeighbor
 from .logical_node import LogicalNode, LogicalNodeConfigResponse, LogicalNodeListResponse, LogicalNodeResponse
+from .kubernetes import (
+    KubernetesAgent,
+    KubernetesAgentClusterLink,
+    KubernetesCluster,
+    KubernetesComponent,
+    KubernetesComponentPolicy,
+    KubernetesContainer,
+    KubernetesNode,
+    KubernetesVersionCheck,
+    KubernetesWorkload,
+)
 from .management_connections import ManagementConnection, ManagementConnectionBase, ManagementConnectionResponse
 from .node import Node, NodeAdminStatus, NodeInstance, NodeListResponse, NodeProvisionStatus
 from .oper_snapshot import OperSnapshotRow
@@ -38,6 +49,15 @@ system_models = [
     CollectionAgent,
     CollectionAgentNodeLink,
     CollectionAgentMatchRule,
+    KubernetesCluster,
+    KubernetesNode,
+    KubernetesWorkload,
+    KubernetesContainer,
+    KubernetesAgent,
+    KubernetesAgentClusterLink,
+    KubernetesComponent,
+    KubernetesComponentPolicy,
+    KubernetesVersionCheck,
     LldpNeighbor,
     OperSnapshotRow,
     Credential,
@@ -62,6 +82,15 @@ __all__ = [
     "CollectionAgent",
     "CollectionAgentMatchRule",
     "CollectionAgentNodeLink",
+    "KubernetesCluster",
+    "KubernetesNode",
+    "KubernetesWorkload",
+    "KubernetesContainer",
+    "KubernetesAgent",
+    "KubernetesAgentClusterLink",
+    "KubernetesComponent",
+    "KubernetesComponentPolicy",
+    "KubernetesVersionCheck",
     "NodeCollectionState",
     "Contact",
     "ContactAssignment",

@@ -306,6 +306,7 @@ class TestOverview:
             "vulnerabilities": {"setting": "ACEX_AUTHZ_MODE", "mode": "log"},
             "observability": {"setting": "ACEX_AUTHZ_MODE", "mode": "log"},
             "oper": {"setting": "ACEX_AUTHZ_MODE", "mode": "log"},
+            "kubernetes": {"setting": "ACEX_AUTHZ_MODE", "mode": "log"},
         }
         assert overview["roles_claims"] == list(KEYCLOAK_CLAIMS)
 
@@ -369,7 +370,7 @@ class TestForTheIdentityProvider:
 #: A permission, or a pattern of them, as the documentation writes one: in backticks or, in an example of a setting, in
 #: quotes or after an equals sign or a comma.
 _WRITTEN = re.compile(
-    r"(?<=[`\"=,])(?:credentials|operations|workflows|workers|audit|vulnerabilities|observability|oper)\.[a-z.*]+(?=[`\",\n])"
+    r"(?<=[`\"=,])(?:credentials|operations|workflows|workers|audit|vulnerabilities|observability|oper|kubernetes)\.[a-z.*]+(?=[`\",\n])"
 )
 _BUNDLES_AS_JSON = re.compile(r"ACEX_AUTHZ_BUNDLES='(\{.*?\})'")
 

@@ -1,0 +1,64 @@
+- name: envoy-gateway
+  category: app
+  match:
+    image_repository: docker.io/envoyproxy/gateway
+  version_from: image_tag
+  source_type: github_releases
+  source_ref:
+    repo: envoyproxy/gateway
+- name: metallb
+  category: platform
+  match:
+    image_repository: quay.io/metallb/controller
+  version_from: image_tag
+  source_type: github_releases
+  source_ref:
+    repo: metallb/metallb
+- name: ingress-nginx
+  category: platform
+  match:
+    image_repository: registry.k8s.io/ingress-nginx/controller
+  version_from: image_tag
+  source_type: github_releases
+  source_ref:
+    repo: kubernetes/ingress-nginx
+- name: cert-manager
+  category: platform
+  match:
+    image_repository: quay.io/jetstack/cert-manager-controller
+  version_from: image_tag
+  source_type: github_releases
+  source_ref:
+    repo: cert-manager/cert-manager
+- name: coredns
+  category: platform
+  match:
+    image_repository: registry.k8s.io/coredns/coredns
+  version_from: image_tag
+  source_type: github_releases
+  source_ref:
+    repo: coredns/coredns
+- name: cilium
+  category: platform
+  match:
+    image_repository: quay.io/cilium/cilium
+  version_from: image_tag
+  source_type: github_releases
+  source_ref:
+    repo: cilium/cilium
+- name: calico
+  category: platform
+  match:
+    image_repository: docker.io/calico/node
+  version_from: image_tag
+  source_type: github_releases
+  source_ref:
+    repo: projectcalico/calico
+- name: argo-cd
+  category: platform
+  match:
+    image_repository: quay.io/argoproj/argocd
+  version_from: image_tag
+  source_type: github_releases
+  source_ref:
+    repo: argoproj/argo-cd
