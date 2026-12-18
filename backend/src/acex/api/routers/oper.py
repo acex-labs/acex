@@ -18,7 +18,7 @@ class OperRoutes:
         """The kinds of operational state there are."""
         return self.state.kinds()
 
-    async def list(
+    async def list_snapshots(
         self,
         kind: OperKind,
         node_id: list[int] = Query(default=[]),  # noqa: B008
@@ -45,7 +45,9 @@ def create_router(automation_engine):
     router.add_api_route(
         "/snapshots", routes.upload, methods=["POST"], dependencies=[_WRITE], summary="Send a node's snapshot"
     )
-    router.add_api_route("/{kind}", routes.list, methods=["GET"], dependencies=[_READ], summary="List snapshots")
+    router.add_api_route(
+        "/{kind}", routes.list_snapshots, methods=["GET"], dependencies=[_READ], summary="List snapshots"
+    )
     router.add_api_route(
         "/{kind}/{node_id}", routes.get, methods=["GET"], dependencies=[_READ], summary="Get a node's snapshot"
     )
