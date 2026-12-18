@@ -111,6 +111,7 @@ POLICY: dict[tuple[str, str], str] = {
     ("POST", f"{API}/operations/execute"): "operations.execute",
     ("POST", f"{API}/operations/patch/render"): "operations.inspect",
     ("POST", f"{API}/operations/patch/apply"): "operations.apply",
+    ("POST", f"{API}/operations/patch/rollback"): "operations.apply",
     **{("POST", f"{API}/operations/actions/{action.name}"): "operations.inspect" for action in ACTIONS},
     ("GET", f"{API}/operations/runs"): "operations.runs.read",
     ("GET", f"{API}/operations/runs/{{run_id}}"): "operations.runs.read",
@@ -588,6 +589,7 @@ def stack(monkeypatch):
     engine = SimpleNamespace(
         jobs=jobs,
         inventory=SimpleNamespace(node_instances=_Nodes()),
+        device_config_manager=MagicMock(),
         settings=SimpleNamespace(rabbitmq=BROKER),
         workflows=MagicMock(),
         workflow_runs=MagicMock(),

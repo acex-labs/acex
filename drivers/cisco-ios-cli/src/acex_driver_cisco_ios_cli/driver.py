@@ -20,4 +20,6 @@ class CiscoIOSCLIDriver(NetworkElementDriver):
 
     platforms = [Platform(vendor=Vendor.cisco, os=OS.cisco_ios)]
 
+    keeps_omitted_secret = frozenset({"authenticationUser"})  # `username X privilege 1` keeps X's password
+
     interface_version = 2

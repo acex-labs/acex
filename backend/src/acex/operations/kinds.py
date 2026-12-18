@@ -18,6 +18,7 @@ from acex_devkit.models.operations import (
     PatchRenderData,
     PatchRenderRequest,
     PatchRenderResult,
+    PatchRestore,
     PatchScope,
 )
 from pydantic import BaseModel
@@ -131,10 +132,20 @@ class PatchApply(Patching):
             if job.state == JobState.succeeded and job.result and job.result.get("patch_hash")
         }
 
-    def items_from(self, request: PatchApplyRequest, plan: JobResponse, hashes: dict[int, str]) -> list[BaseModel]:
-        scope = PatchScope.model_validate(plan.data or {})
+    def items_from(
+        self, request: PatchApplyRequest, plan: JobResponse, rendered: list[JobResponse], hashes: dict[int, str]
+    ) -> list[BaseModel]:
+        """One job's data per node: the scope and target its own plan job had, as a rollback's differ per node."""
+        plans = {job.subject_id: job.data or {} for job in rendered}
         return [
-            PatchApplyData(node_id=node_id, plan_id=plan.id, patch_hash=hashes[node_id], **scope.model_dump())
+            PatchApplyData(
+                node_id=node_id,
+                plan_id=plan.id,
+                patch_hash=hashes[node_id],
+                rollback_on_failure=request.rollback_on_failure,
+                **PatchScope.model_validate(plans[node_id]).model_dump(),
+                **PatchRestore.model_validate(plans[node_id]).model_dump(),
+            )
             for node_id in request.node_ids
         ]
 

@@ -78,7 +78,7 @@ def test_apply_plans_on_the_api_and_sends_the_plan_when_confirmed(sdk):
     assert "hostname core-1" in result.output and "Applied." in result.output
     assert api.posts == [
         ("/operations/patch/render", {"paths": [], "prune": False, "node_ids": [7]}),
-        ("/operations/patch/apply", {"node_ids": [7], "plan_id": 1}),
+        ("/operations/patch/apply", {"node_ids": [7], "plan_id": 1, "rollback_on_failure": False}),
     ]
 
 
