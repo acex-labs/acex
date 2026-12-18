@@ -20,7 +20,7 @@
       
       
       <link rel="icon" href="../../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -52,7 +52,7 @@
     
       <link rel="stylesheet" href="../../stylesheets/extra.css">
     
-    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -845,10 +845,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#bug-reporting-ado-slack-folder" class="md-nav__link">
+  <a href="#bug-reporting-ado-slack-folder-webhook" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Bug reporting (ADO / Slack / folder)
+        Bug reporting (ADO / Slack / folder / webhook)
       
     </span>
   </a>
@@ -1300,10 +1300,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#bug-reporting-ado-slack-folder" class="md-nav__link">
+  <a href="#bug-reporting-ado-slack-folder-webhook" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Bug reporting (ADO / Slack / folder)
+        Bug reporting (ADO / Slack / folder / webhook)
       
     </span>
   </a>
@@ -1411,9 +1411,9 @@ such as the OIDC provider, is affected by it.</p>
 <a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a><span class="nv">ACEX_AI_OPS_CHAINS__ANALYSIS</span><span class="o">=</span><span class="s2">"groq/deepseek-r1"</span>
 </code></pre></div>
 <p>See <a href="../../examples/ai_ops/">AI Ops</a> for full configuration details.</p>
-<h2 id="bug-reporting-ado-slack-folder">Bug reporting (ADO / Slack / folder)<a class="headerlink" href="#bug-reporting-ado-slack-folder" title="Permanent link">¶</a></h2>
-<p><strong>Direction:</strong> One-way outbound (ACE-X posts to ADO or Slack, or writes a file)</p>
-<p>When a user submits a bug report via the web UI, ACE-X can create an Azure DevOps work item, post a Slack message and write the report to a folder. Each target is off until it is configured, and a report goes to every target that is.</p>
+<h2 id="bug-reporting-ado-slack-folder-webhook">Bug reporting (ADO / Slack / folder / webhook)<a class="headerlink" href="#bug-reporting-ado-slack-folder-webhook" title="Permanent link">¶</a></h2>
+<p><strong>Direction:</strong> One-way outbound (ACE-X posts to ADO, Slack or a webhook, or writes a file)</p>
+<p>When a user submits a bug report or a feature request via the web UI, ACE-X can create an Azure DevOps work item, post a Slack message, send the report to a webhook and write it to a folder. Each target is off until it is configured, and a report goes to every target that is.</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="c1"># Azure DevOps (all four are needed)</span>
 <a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a><span class="nv">ACEX_BUG_REPORT_ADO_SERVICE_PAT</span><span class="o">=</span>...
 <a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a><span class="nv">ACEX_BUG_REPORT_ADO_ORG</span><span class="o">=</span>my-org
@@ -1427,7 +1427,27 @@ such as the OIDC provider, is affected by it.</p>
 <a id="__codelineno-6-11" name="__codelineno-6-11" href="#__codelineno-6-11"></a>
 <a id="__codelineno-6-12" name="__codelineno-6-12" href="#__codelineno-6-12"></a><span class="c1"># A folder: each report as a JSON file, its screenshots next to it</span>
 <a id="__codelineno-6-13" name="__codelineno-6-13" href="#__codelineno-6-13"></a><span class="nv">ACEX_BUG_REPORT_FILE_DIR</span><span class="o">=</span>/var/lib/acex/bug-reports
+<a id="__codelineno-6-14" name="__codelineno-6-14" href="#__codelineno-6-14"></a>
+<a id="__codelineno-6-15" name="__codelineno-6-15" href="#__codelineno-6-15"></a><span class="c1"># A webhook: each report as JSON in a POST. The address may carry a credential, so it is kept secret</span>
+<a id="__codelineno-6-16" name="__codelineno-6-16" href="#__codelineno-6-16"></a><span class="nv">ACEX_BUG_REPORT_WEBHOOK_URL</span><span class="o">=</span>https://receiver.example/hooks/acex
+<a id="__codelineno-6-17" name="__codelineno-6-17" href="#__codelineno-6-17"></a><span class="c1"># Optional: sent as `Authorization: Bearer &lt;token&gt;`</span>
+<a id="__codelineno-6-18" name="__codelineno-6-18" href="#__codelineno-6-18"></a><span class="nv">ACEX_BUG_REPORT_WEBHOOK_TOKEN</span><span class="o">=</span>...
 </code></pre></div>
+<p>The webhook is for any system that can take a POST: a planning tool, a ticket system, a small function of your own. ACE-X sends it the report and nothing more; what card or ticket it becomes is the receiver's to decide. The body is JSON:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="p">{</span>
+<a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a><span class="w">  </span><span class="nt">"reporter_id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"…"</span><span class="p">,</span>
+<a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a><span class="w">  </span><span class="nt">"reporter_email"</span><span class="p">:</span><span class="w"> </span><span class="s2">"…"</span><span class="p">,</span>
+<a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a><span class="w">  </span><span class="nt">"session_id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"…"</span><span class="p">,</span>
+<a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a><span class="w">  </span><span class="nt">"type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"bug"</span><span class="p">,</span>
+<a id="__codelineno-7-6" name="__codelineno-7-6" href="#__codelineno-7-6"></a><span class="w">  </span><span class="nt">"title"</span><span class="p">:</span><span class="w"> </span><span class="s2">"…"</span><span class="p">,</span>
+<a id="__codelineno-7-7" name="__codelineno-7-7" href="#__codelineno-7-7"></a><span class="w">  </span><span class="nt">"description"</span><span class="p">:</span><span class="w"> </span><span class="s2">"…"</span><span class="p">,</span>
+<a id="__codelineno-7-8" name="__codelineno-7-8" href="#__codelineno-7-8"></a><span class="w">  </span><span class="nt">"severity"</span><span class="p">:</span><span class="w"> </span><span class="s2">"medium"</span><span class="p">,</span>
+<a id="__codelineno-7-9" name="__codelineno-7-9" href="#__codelineno-7-9"></a><span class="w">  </span><span class="nt">"steps"</span><span class="p">:</span><span class="w"> </span><span class="kc">null</span><span class="p">,</span>
+<a id="__codelineno-7-10" name="__codelineno-7-10" href="#__codelineno-7-10"></a><span class="w">  </span><span class="nt">"page_url"</span><span class="p">:</span><span class="w"> </span><span class="s2">"https://…"</span><span class="p">,</span>
+<a id="__codelineno-7-11" name="__codelineno-7-11" href="#__codelineno-7-11"></a><span class="w">  </span><span class="nt">"screenshots"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"data:image/png;base64,…"</span><span class="p">]</span>
+<a id="__codelineno-7-12" name="__codelineno-7-12" href="#__codelineno-7-12"></a><span class="p">}</span>
+</code></pre></div>
+<p><code>type</code> is <code>bug</code> or <code>feature_request</code>; <code>severity</code> is <code>low</code>, <code>medium</code>, <code>high</code> or <code>critical</code> for both. <code>reporter_id</code> and <code>reporter_email</code> are left out when <code>ACEX_BUG_REPORT_INCLUDE_REPORTER</code> is <code>false</code>. <code>session_id</code> is <code>null</code> when the web interface did not send one. The screenshots are the images the form sent, up to three, as data URLs. Any 2xx answer means the report was taken; anything else, a redirect included, is a refusal, which the backend log records with the status and without the address or the token. Slack cannot show screenshots: the answer to the web interface says in <code>screenshots_kept</code> whether a target that keeps them took the report.</p>
 <p>A report is accepted (202) when at least one target took it, and the answer names them in <code>dispatched_to</code>. A report that no target took is not saved anywhere, so it is refused and the web UI says that it was not sent: 502 when every configured target failed, 503 when none is configured. Why a target failed is in the backend log.</p>
 <p>A report shows who sent it, by id and email, and the session it was sent from when the web interface sends one (the header <code>X-ACEX-Session</code>; see <a href="../api-faq/">the audit log</a>). The session id is random, one for each browser tab, and with the audit log recording calls it leads to what the person did and ran before the problem. To keep a report from naming the reporter, set <code>ACEX_BUG_REPORT_INCLUDE_REPORTER=false</code>: the report then carries the session id and neither the id nor the email. The default is <code>true</code>.</p>
 <p>The names carry the <code>ACEX_</code> prefix, like every other setting. A variable without it, such as <code>BUG_REPORT_FILE_DIR</code>, is not read.</p>

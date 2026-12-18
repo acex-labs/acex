@@ -20,7 +20,7 @@
       
       
       <link rel="icon" href="../../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -52,7 +52,7 @@
     
       <link rel="stylesheet" href="../../stylesheets/extra.css">
     
-    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -1029,6 +1029,34 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#what-is-read-from-and-written-to-a-fortigate" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What is read from and written to a FortiGate
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="What is read from and written to a FortiGate">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#ipsec-tunnels-on-a-fortigate" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        IPsec tunnels on a FortiGate
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#the-account-a-fortigate-is-read-with" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1335,6 +1363,34 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#what-is-read-from-and-written-to-a-fortigate" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What is read from and written to a FortiGate
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="What is read from and written to a FortiGate">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#ipsec-tunnels-on-a-fortigate" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        IPsec tunnels on a FortiGate
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#the-account-a-fortigate-is-read-with" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1586,6 +1642,122 @@
 </tbody>
 </table>
 <p>One driver per package. <code>tests/integration/test_driver_naming.py</code> fails for an installed driver that breaks the pattern.</p>
+<h3 id="what-is-read-from-and-written-to-a-fortigate">What is read from and written to a FortiGate<a class="headerlink" href="#what-is-read-from-and-written-to-a-fortigate" title="Permanent link">¶</a></h3>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Declared with</th>
+<th>On the FortiGate</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Hostname</td>
+<td><code>HostName</code></td>
+<td><code>config system global</code></td>
+</tr>
+<tr>
+<td>Contact and location</td>
+<td><code>Contact</code>, <code>Location</code></td>
+<td><code>config system snmp sysinfo</code></td>
+</tr>
+<tr>
+<td>NTP servers</td>
+<td><code>NtpServer</code>: <code>address</code>, and <code>version</code> 3 or 4</td>
+<td><code>config system ntp</code></td>
+</tr>
+<tr>
+<td>Syslog servers, at most four</td>
+<td><code>RemoteServer</code>: <code>host</code>, <code>port</code>, <code>transport</code>, <code>source_address</code></td>
+<td><code>config log syslogd setting</code> to <code>syslogd4</code></td>
+</tr>
+<tr>
+<td>SNMP communities</td>
+<td><code>SnmpCommunity</code>: <code>community</code></td>
+<td><code>config system snmp community</code></td>
+</tr>
+<tr>
+<td>SNMPv3 users</td>
+<td><code>SnmpUser</code>: <code>username</code>, <code>security_level</code>, <code>auth_protocol</code>, <code>auth_password</code>, <code>priv_protocol</code>, <code>priv_password</code></td>
+<td><code>config system snmp user</code></td>
+</tr>
+<tr>
+<td>VLAN interfaces</td>
+<td><code>Subinterface</code> with the <code>Vlan</code> it takes its number from, and <code>FortinetFortiOSInterface</code> for its parent: <code>parent</code>, <code>role</code>, <code>allowaccess</code></td>
+<td><code>config system interface</code>, entries of <code>type vlan</code></td>
+</tr>
+<tr>
+<td>Loopbacks</td>
+<td><code>Loopback</code> named <code>loopback&lt;index&gt;</code>, and <code>FortinetFortiOSInterface</code> for <code>role</code> and <code>allowaccess</code></td>
+<td><code>config system interface</code>, entries of <code>type loopback</code></td>
+</tr>
+<tr>
+<td>FortiAnalyzer Cloud</td>
+<td><code>FortinetFortiOSFortiAnalyzerCloud</code> on the logging configuration: <code>enabled</code>, <code>upload_option</code> (<code>realtime</code>, <code>1-minute</code> or <code>5-minute</code>)</td>
+<td><code>config log fortianalyzer-cloud setting</code></td>
+</tr>
+<tr>
+<td>IPsec tunnels</td>
+<td><code>IpsecTunnel</code>: <code>ike</code> (<code>version</code>, <code>local_interface</code>, <code>remote_address</code>, <code>pre_shared_key</code>, <code>proposals</code>, <code>dh_groups</code>) and <code>child</code> (<code>proposals</code>, <code>dh_groups</code>, <code>auto_negotiate</code>), and <code>Tunnel</code> for the interface with the address of each end</td>
+<td><code>config vpn ipsec phase1-interface</code>, <code>config vpn ipsec phase2-interface</code> and <code>config system interface</code>, entries of <code>type tunnel</code></td>
+</tr>
+</tbody>
+</table>
+<p>An account that applies a patch needs write access to these.</p>
+<p>A patch writes what is added or changed. Nothing is removed with <code>unset</code>, which restores a factory default that a read then shows as a value: an unset hostname reads back as the model name. With prune, an NTP server that is not declared is deleted and a syslog server's setting is disabled. Every other removal is listed as not rendered and nothing is sent for it.</p>
+<ul>
+<li>Adding an NTP server moves the FortiGate from FortiGuard to its custom servers (<code>set type custom</code>). FortiOS refuses to delete the last custom server, so it stays.</li>
+<li>A syslog server on another port than 514 is read but not written. FortiOS asks to confirm any change to such a setting, and without a terminal the question cannot be answered; it then puts the port back to 514.</li>
+<li>A community string is masked in what ACEX stores, so ACEX cannot tell communities apart. A declared community counts as present when the FortiGate has any, a changed string is not noticed, and no community is removed.</li>
+<li>A community that ACEX adds answers no one until the hosts that may query it are added on the FortiGate. Those hosts, trap receivers and whether SNMP is enabled are not handled.</li>
+<li>An SNMPv3 user's passwords are masked in what ACEX stores, so a declared user counts as present when the FortiGate has one by that name, and a changed password is not noticed. A user whose protocol FortiOS does not have (3DES, AES-192) is not written at all. The hosts a user may notify are not handled. With prune, a user that is not declared is deleted.</li>
+<li>An interface is written with <code>set vdom "root"</code>. Only the interfaces ACEX has a syntax for are read: a VLAN and a loopback named <code>loopback0</code>, <code>loopback1</code> and so on. Physical ports, hard switches, aggregates, the tunnels FortiOS makes itself (<code>ssl.root</code>) and a loopback with any other name are left alone, and an interface is never removed: FortiOS keeps a firewall address for each interface with the role <code>lan</code> and refuses to delete an interface until it is gone. Removing one is listed as not rendered.</li>
+<li><code>FortinetFortiOSInterface</code> declares an interface's role and services whole. A role it leaves out is <code>undefined</code>, and no service answers on the interface unless it is listed, so what the FortiGate has beyond that is reset. Services are kept in alphabetical order. A VLAN needs its <code>parent</code>, which is not the interface its name suggests, since FortiOS names an interface freely. On a FortiGate, a hard-switch member such as <code>lan1</code> cannot hold a VLAN: the parent is the switch, <code>lan</code>.</li>
+<li>The <code>Vlan</code> a subinterface is made from is only where its number comes from: FortiOS has no table of VLANs, so it is not written. A VLAN is read as the number a VLAN interface carries, so a <code>Vlan</code> with an interface on it matches, and one with none is listed as not written.</li>
+<li>Interfaces are in the default network instance, which is VRF 0 on a FortiGate. An interface in another VRF is not in it, and the <code>set vrf</code> line of one is not read.</li>
+<li>Saved enabled, the FortiAnalyzer Cloud setting makes FortiOS ask "Do you want to try to connect now? (y/n)", and a question takes away what is typed after it. So the setting is written last in a patch, and the question stays unanswered: the setting is saved all the same. The status is sent with the upload option. A setting that is not declared is left as it is, also with prune; declare <code>enabled=False</code> to turn it off. An on-premises FortiAnalyzer, with a server and a serial number, is not handled.</li>
+</ul>
+<h4 id="ipsec-tunnels-on-a-fortigate">IPsec tunnels on a FortiGate<a class="headerlink" href="#ipsec-tunnels-on-a-fortigate" title="Permanent link">¶</a></h4>
+<p>A tunnel is one <code>IpsecTunnel</code> and the <code>Tunnel</code> interface that carries it:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">acex.configuration.components.interfaces</span><span class="w"> </span><span class="kn">import</span> <span class="n">Tunnel</span>
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">acex.configuration.components.ipsec</span><span class="w"> </span><span class="kn">import</span> <span class="n">IpsecTunnel</span>
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="n">tunnel</span> <span class="o">=</span> <span class="n">IpsecTunnel</span><span class="p">(</span>
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>    <span class="n">name</span><span class="o">=</span><span class="s2">"to-hq"</span><span class="p">,</span>
+<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>    <span class="n">ike</span><span class="o">=</span><span class="p">{</span>
+<a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>        <span class="s2">"version"</span><span class="p">:</span> <span class="mi">2</span><span class="p">,</span>
+<a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>        <span class="s2">"local_interface"</span><span class="p">:</span> <span class="s2">"wan"</span><span class="p">,</span>
+<a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>        <span class="s2">"remote_address"</span><span class="p">:</span> <span class="s2">"198.51.100.10"</span><span class="p">,</span>
+<a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a>        <span class="s2">"pre_shared_key"</span><span class="p">:</span> <span class="s2">"example-key-0001"</span><span class="p">,</span>
+<a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a>        <span class="s2">"proposals"</span><span class="p">:</span> <span class="p">[</span><span class="s2">"aes256-sha256"</span><span class="p">,</span> <span class="s2">"aes256gcm-prfsha384"</span><span class="p">],</span>
+<a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a>        <span class="s2">"dh_groups"</span><span class="p">:</span> <span class="p">[</span><span class="mi">20</span><span class="p">,</span> <span class="mi">21</span><span class="p">],</span>
+<a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a>    <span class="p">},</span>
+<a id="__codelineno-0-14" name="__codelineno-0-14" href="#__codelineno-0-14"></a>    <span class="n">child</span><span class="o">=</span><span class="p">{</span><span class="s2">"proposals"</span><span class="p">:</span> <span class="p">[</span><span class="s2">"aes256-sha256"</span><span class="p">,</span> <span class="s2">"aes256gcm"</span><span class="p">],</span> <span class="s2">"dh_groups"</span><span class="p">:</span> <span class="p">[</span><span class="mi">20</span><span class="p">],</span> <span class="s2">"auto_negotiate"</span><span class="p">:</span> <span class="kc">True</span><span class="p">},</span>
+<a id="__codelineno-0-15" name="__codelineno-0-15" href="#__codelineno-0-15"></a><span class="p">)</span>
+<a id="__codelineno-0-16" name="__codelineno-0-16" href="#__codelineno-0-16"></a><span class="n">context</span><span class="o">.</span><span class="n">configuration</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">tunnel</span><span class="p">)</span>
+<a id="__codelineno-0-17" name="__codelineno-0-17" href="#__codelineno-0-17"></a><span class="n">context</span><span class="o">.</span><span class="n">configuration</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">Tunnel</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"to-hq"</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">ipsec_tunnel</span><span class="o">=</span><span class="n">tunnel</span><span class="p">,</span> <span class="n">ipv4</span><span class="o">=</span><span class="s2">"198.18.0.1/32"</span><span class="p">,</span> <span class="n">remote_ipv4</span><span class="o">=</span><span class="s2">"198.18.0.2/30"</span><span class="p">))</span>
+</code></pre></div>
+<p>A proposal is an encryption algorithm and a hash, <code>aes256-sha256</code>. The AEAD algorithms (<code>aes128gcm</code>, <code>aes256gcm</code>, <code>chacha20poly1305</code>) need IKE version 2: in <code>ike</code> they carry the hash of the key exchange, <code>aes256gcm-prfsha384</code>, and in <code>child</code> they stand alone, <code>aes256gcm</code>.</p>
+<p>What is wrong is reported when the ConfigMap runs, all at once: a setting that is missing, an IKE version that is not 1 or 2, a peer that is not an IP address, a key of fewer than 6 characters, a proposal without a hash, an AEAD algorithm with IKE version 1, a Diffie-Hellman group FortiOS does not have, a value listed twice, and an interface address without a prefix length. The driver then checks what is particular to FortiOS before it sends anything, and lists those problems together too:</p>
+<ul>
+<li>A tunnel is named at most 15 characters, since FortiOS takes no more in an interface name, and its interface has the same name. A phase 2 is made as <code>&lt;tunnel&gt;-Phase2</code>.</li>
+<li>Two tunnels cannot go to the same peer from the same interface.</li>
+<li>A tunnel interface has to point at a tunnel that is in the configuration.</li>
+<li>A patch that writes an interface alone, for a tunnel the device does not have, is refused.</li>
+</ul>
+<p>A patch for a new tunnel is sent as phase 1, phase 2 and the interface, in that order. A change sends only the lines that differ. With prune, a tunnel that is not declared is deleted: its phase 2, then its phase 1, which takes the interface with it.</p>
+<p>Limits:</p>
+<ul>
+<li>The pre-shared key is masked in what ACEX stores. A changed key shows no difference and is not sent, in the same way as an SNMP password.</li>
+<li>The driver does not know the physical interfaces of the unit, so <code>local_interface</code> is checked by the FortiGate. A name that does not exist leaves nothing behind, and the apply reports the error.</li>
+<li>A tunnel has one phase 2, named after it. A phase 2 with another name is listed as not read, and a tunnel that already has one by another name would get a second.</li>
+<li><code>peertype</code> and <code>net-device</code> are not written. On FortiOS 7.2 their defaults, <code>any</code> and <code>disable</code>, are what a tunnel normally has. Neither is the case on every version.</li>
+<li>With <code>child.dh_groups</code> left out FortiOS keeps its default (14 and 5). There is no way yet to turn off perfect forward secrecy.</li>
+<li>The web builder shows only the name of a tunnel. Its <code>ike</code> and <code>child</code> settings are set in a ConfigMap.</li>
+<li>Other drivers leave a tunnel and its interface out and write the rest.</li>
+</ul>
+<p>On FortiOS 7.2.6 a hostname takes letters, digits, <code>-</code> and <code>_</code>, at most 35 characters. The contact refuses <code>" \' &lt; &gt; # ( )</code>. Contact and location take at most 255 characters. The apply of anything else fails with the unit's refusal; the other lines of the patch are still applied.</p>
 <h3 id="the-account-a-fortigate-is-read-with">The account a FortiGate is read with<a class="headerlink" href="#the-account-a-fortigate-is-read-with" title="Permanent link">¶</a></h3>
 <p>The FortiOS driver reads with <code>get system status</code> and <code>show full-configuration</code> and changes nothing in the device: a long output is paged with <code>--More--</code>, and the driver answers the pager with a key for every page instead of switching the pager off.</p>
 <ul>
@@ -1670,16 +1842,16 @@
 <li><code>metadata</code> is information about the parsing. It holds <code>spans</code>, which lines made which component, and <code>unmatched</code>, a list of the lines the driver could not translate.</li>
 </ul>
 <p>In the Cisco IOS driver <code>parse</code> is one line: it normalizes the text and hands it to the mapper (see below). Take this configuration:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>interface GigabitEthernet1/0/1
-<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a> description Uplink
-<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a> no shutdown
-<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a> mls qos trust dscp
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>interface GigabitEthernet1/0/1
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a> description Uplink
+<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a> no shutdown
+<a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a> mls qos trust dscp
 </code></pre></div>
 <p>If the driver has a declaration for <code>description</code> and <code>no shutdown</code> but none for <code>mls qos trust</code>, the first two end up in the model and the third is kept as an unmatched line:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>UnmatchedLine(
-<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>    line=" mls qos trust dscp",
-<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>    parents=["interface GigabitEthernet1/0/1"],
-<a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a>)
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>UnmatchedLine(
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>    line=" mls qos trust dscp",
+<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>    parents=["interface GigabitEthernet1/0/1"],
+<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a>)
 </code></pre></div>
 <p><code>line</code> is the line as the device wrote it, and <code>parents</code> are the header lines it sat under, outermost first.</p>
 <p>An unmatched line is kept, not dropped, for two reasons. The comparison of desired and observed state would otherwise look clean while the device has settings ACE-X does not know about, so the lines travel with the node's diff and their number is part of the compliance result. And the list is a to-do list for the driver author: the most common unmatched lines are the ones to teach the driver next.</p>
@@ -1696,9 +1868,9 @@
 <p>Which lines to drop and which to mask are separate rules, written as <code>LineRule</code>, <code>BlockRule</code> and <code>RewriteRule</code> on a <code>BaseNormalizer</code> subclass (<code>acex_devkit.normalizer</code>).</p>
 <h2 id="how-a-driver-is-found-and-delivered">How a driver is found and delivered<a class="headerlink" href="#how-a-driver-is-found-and-delivered" title="Permanent link">¶</a></h2>
 <p>A driver registers itself with the <code>acex.neds</code> entry point in its <code>pyproject.toml</code>:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="c1"># In a driver's pyproject.toml</span>
-<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="k">[project.entry-points.</span><span class="s2">"acex.neds"</span><span class="k">]</span>
-<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="n">cisco-iosxe-cli</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"acex_driver_cisco_iosxe_cli.driver:CiscoIOSXECLIDriver"</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="c1"># In a driver's pyproject.toml</span>
+<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="k">[project.entry-points.</span><span class="s2">"acex.neds"</span><span class="k">]</span>
+<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="n">cisco-iosxe-cli</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"acex_driver_cisco_iosxe_cli.driver:CiscoIOSXECLIDriver"</span>
 </code></pre></div>
 <ul>
 <li>The driver's NED id is the name of its entry point, not its class name. It is stored as <code>ned_id</code> on an asset and as the NED of a ZTP method, and the backend's <code>NEDManager</code> finds the driver by it.</li>
@@ -1708,8 +1880,8 @@
 <h3 id="keeping-a-driver-and-the-process-that-runs-it-in-step">Keeping a driver and the process that runs it in step<a class="headerlink" href="#keeping-a-driver-and-the-process-that-runs-it-in-step" title="Permanent link">¶</a></h3>
 <p>Agents and workers install their drivers from the backend, so they can meet a driver that was written for another version of the contract between a driver and the process that runs it. That contract is the <strong>NED interface</strong>: a number that devkit defines (<code>acex_devkit.drivers.NED_INTERFACE</code>) and raises only when the contract changes in a way that breaks either side.</p>
 <p>A driver declares the interface it was written for as a number in its class body:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="k">class</span><span class="w"> </span><span class="nc">CiscoIOSXECLIDriver</span><span class="p">(</span><span class="n">NetworkElementDriver</span><span class="p">):</span>
-<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>    <span class="n">interface_version</span> <span class="o">=</span> <span class="mi">2</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="k">class</span><span class="w"> </span><span class="nc">CiscoIOSXECLIDriver</span><span class="p">(</span><span class="n">NetworkElementDriver</span><span class="p">):</span>
+<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>    <span class="n">interface_version</span> <span class="o">=</span> <span class="mi">2</span>
 </code></pre></div>
 <p>Write the number, not <code>NED_INTERFACE</code>. The declaration says what the driver was written for, and a reference would follow whichever devkit the driver happens to be loaded under. The backend lists the declared number for each driver as <code>interface_version</code> in <code>GET /api/v1/neds</code>. A driver that declares none is listed with <code>null</code> and is not checked.</p>
 <p>The interfaces so far:</p>
@@ -1736,7 +1908,7 @@
 </table>
 <p>A process of interface 3 runs a driver written for 2 as it is, so a driver moves to 3 only when it uses what 3 added. A process of interface 2 cannot load such a driver, because the models it imports are not there. A test fails for a driver in this repository that declares an interface the collection agent does not run.</p>
 <p>An agent or worker names the interfaces it can run. A driver that declares another one is not installed and not used. The process says why in its log, and what needs the driver fails with the reason, for example:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>NED 'cisco-iosxe-cli' not loaded: cisco-iosxe-cli v0.0.1 implements NED interface 3, this process runs 2: update this agent or worker
+<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>NED 'cisco-iosxe-cli' not loaded: cisco-iosxe-cli v0.0.1 implements NED interface 3, this process runs 2: update this agent or worker
 </code></pre></div>
 <p>If an agent already has a driver for that NED it keeps using it and only logs the reason. If it has none, every node that needs the NED reports the reason, and the agent tries those nodes again every five minutes, so a driver that is fixed from the outside is picked up without waiting for the next full collection. A worker, which must render what the backend publishes, fails the job with the reason. When the backend serves a driver that is older than the process runs, the message says to update the API instead. A driver whose code cannot be loaded in the process, for example because a dependency is missing, is not used either, and the reason is reported the same way.</p>
 <p>Nothing is held against a driver that declares no interface, which is what every driver served by a backend from before the number looks like, or against a process that names no interfaces. When devkit raises <code>NED_INTERFACE</code>, the collection agent and the worker have to be changed to run the new interface (<code>SUPPORTED_NED_INTERFACES</code>). Their tests fail until they are.</p>

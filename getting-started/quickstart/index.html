@@ -20,7 +20,7 @@
       
       
       <link rel="icon" href="../../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -52,7 +52,7 @@
     
       <link rel="stylesheet" href="../../stylesheets/extra.css">
     
-    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -669,10 +669,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#3-compile" class="md-nav__link">
+  <a href="#3-point-the-cli-at-the-stack" class="md-nav__link">
     <span class="md-ellipsis">
       
-        3. Compile
+        3. Point the CLI at the stack
       
     </span>
   </a>
@@ -1278,10 +1278,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#3-compile" class="md-nav__link">
+  <a href="#3-point-the-cli-at-the-stack" class="md-nav__link">
     <span class="md-ellipsis">
       
-        3. Compile
+        3. Point the CLI at the stack
       
     </span>
   </a>
@@ -1358,7 +1358,7 @@
 
 
 <h1 id="quick-start">Quick Start<a class="headerlink" href="#quick-start" title="Permanent link">¶</a></h1>
-<p>This guide walks through the core workflow: write a ConfigMap, compile it, and inspect the rendered output against a mock device.</p>
+<p>This guide walks through the core workflow: write a ConfigMap, load it into the backend, and inspect the rendered output against a mock device.</p>
 <h2 id="prerequisites">Prerequisites<a class="headerlink" href="#prerequisites" title="Permanent link">¶</a></h2>
 <p>A running ACE-X stack. See <a href="../installation/">Installation</a> — the <code>task setup</code> command starts everything including five mock SSH devices.</p>
 <h2 id="1-write-a-configmap">1. Write a ConfigMap<a class="headerlink" href="#1-write-a-configmap" title="Permanent link">¶</a></h2>
@@ -1391,14 +1391,13 @@
 <a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a><span class="n">ae</span><span class="o">.</span><span class="n">add_configmap_dir</span><span class="p">(</span><span class="s2">"./config_maps"</span><span class="p">)</span>
 <a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a><span class="n">app</span> <span class="o">=</span> <span class="n">ae</span><span class="o">.</span><span class="n">create_app</span><span class="p">()</span>
 </code></pre></div>
-<h2 id="3-compile">3. Compile<a class="headerlink" href="#3-compile" title="Permanent link">¶</a></h2>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="c1"># Trigger a compile for all logical nodes</span>
-<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>acex<span class="w"> </span>logical-node<span class="w"> </span>compile<span class="w"> </span>--all
-<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>
-<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="c1"># Or compile a specific node</span>
-<a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a>acex<span class="w"> </span>logical-node<span class="w"> </span>compile<span class="w"> </span>--hostname<span class="w"> </span>core-rtr-01
+<h2 id="3-point-the-cli-at-the-stack">3. Point the CLI at the stack<a class="headerlink" href="#3-point-the-cli-at-the-stack" title="Permanent link">¶</a></h2>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>acex<span class="w"> </span>context<span class="w"> </span>add<span class="w"> </span>--name<span class="w"> </span><span class="nb">local</span><span class="w"> </span>--url<span class="w"> </span>http://localhost:8080
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>acex<span class="w"> </span>node<span class="w"> </span>list
 </code></pre></div>
+<p>The development stack has sign-in turned on, so the first command opens a browser to sign in. See <a href="../../components/cli/">CLI</a> for contexts and for signing in from scripts.</p>
 <h2 id="4-inspect-the-desired-config">4. Inspect the desired config<a class="headerlink" href="#4-inspect-the-desired-config" title="Permanent link">¶</a></h2>
+<p>The backend compiles the ConfigMaps for a node whenever its desired config is asked for, so there is no separate compile step.</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="c1"># Show the vendor-agnostic configuration model</span>
 <a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>acex<span class="w"> </span>node<span class="w"> </span>config<span class="w"> </span>show<span class="w"> </span>desired<span class="w"> </span>core-rtr-01
 <a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>

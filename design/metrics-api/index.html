@@ -16,7 +16,7 @@
       
       
       <link rel="icon" href="../../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -48,7 +48,7 @@
     
       <link rel="stylesheet" href="../../stylesheets/extra.css">
     
-    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -1415,6 +1415,13 @@ places are for. Keeping two agents from collecting the same node otherwise is fo
 <td><code>pool</code></td>
 </tr>
 <tr>
+<td></td>
+<td><code>memory_utilization</code></td>
+<td>percent</td>
+<td>gauge</td>
+<td></td>
+</tr>
+<tr>
 <td>hardware</td>
 <td><code>fan_status</code>, <code>psu_status</code></td>
 <td></td>
@@ -1556,7 +1563,8 @@ and the keys that give labels). The shipped bindings read reachability (ping), <
 metric (IF-MIB and EtherLike-MIB, any vendor); CPU, memory, fans and power supplies for Cisco (NX-OS from
 CISCO-PROCESS-MIB and CISCO-ENTITY-FRU-CONTROL-MIB, as it has neither CISCO-MEMORY-POOL-MIB nor CISCO-ENVMON-MIB);
 and CPU per processor for FortiGate. The interface columns of ifTable, ifXTable and dot3StatsTable, all indexed by
-ifIndex, are one table (<code>joined</code>), each row named by <code>ifDescr</code>, the full name the drivers read back to a port.</p>
+ifIndex, are one table (<code>joined</code>), each row named by <code>ifDescr</code>, the full name the drivers read back to a port;
+a FortiGate leaves <code>ifDescr</code> empty, so its rows are named by <code>ifName</code> (<code>wan</code>, <code>lan1</code>).</p>
 <ul>
 <li><code>match</code> takes <code>vendor</code>, <code>os</code>, <code>version</code> and <code>model</code>; the most specific rule wins (model, OS version, OS, vendor,
   none). Values are checked against devkit's <code>Vendor</code> and <code>OS</code> and the <code>DeviceType</code> registry. <code>version</code> is a range in

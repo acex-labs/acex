@@ -16,7 +16,7 @@
       
       
       <link rel="icon" href="../../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -48,7 +48,7 @@
     
       <link rel="stylesheet" href="../../stylesheets/extra.css">
     
-    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -1119,6 +1119,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="ZTP methods">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#waystream-ibos" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Waystream iBOS
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
         
           <li class="md-nav__item">
@@ -1338,8 +1355,18 @@
 <td>DHCP option 67 points to a <code>ztp.py</code> script that the switch downloads over HTTP and runs</td>
 <td>SSH with the temporary credentials from the init config</td>
 </tr>
+<tr>
+<td><code>waystream-ibos-bootp</code></td>
+<td>Waystream iBOS (e.g. ASR7348)</td>
+<td>The switch boots from the network and downloads a plain iBOS configuration over HTTP from the file name in the DHCP reply</td>
+<td>SSH with the temporary credentials from the init config</td>
+</tr>
 </tbody>
 </table>
+<h4 id="waystream-ibos">Waystream iBOS<a class="headerlink" href="#waystream-ibos" title="Permanent link">¶</a></h4>
+<p>iBOS has its own network boot, controlled by <code>config-register net-boot</code>, which is on by default. At boot the switch asks for an address with BOOTP and DHCP on its uplink interfaces (<code>ethernet0/1</code> to <code>0/4</code> on an ASR7348), and takes the system image and configuration the reply points to; <code>show ip bootp</code> shows the state. Waystream's own system for this is BECS, which speaks the CSAR protocol. ACE-X does not, so this method uses the plain file download instead.</p>
+<p>The init config is four lines of iBOS CLI: a hostname, the temporary login with <code>privilege admin</code>, so the worker lands in admin mode without <code>enable</code>, and the SSH daemon. Provisioning then pushes the full configuration over SSH with the iBOS driver.</p>
+<p>Not verified on a switch: that the boot file name in the reply may be an HTTP URL, and the vendor class (option 60) the switch sends. Until it is, map the vendor class by hand on the ZTP page.</p>
 <h3 id="1-init">1. Init<a class="headerlink" href="#1-init" title="Permanent link">¶</a></h3>
 <p>The switch boots with no configuration and requests an IP address over DHCP. The lease includes boot parameters that depend on the vendor class and point the device to the init endpoint for its ZTP method.</p>
 <p>The init config is the smallest possible configuration that makes the switch reachable from ACE-X. With <code>cisco-iosxe-python</code> it generates a certificate for SSH and configures a temporary username and password.</p>
