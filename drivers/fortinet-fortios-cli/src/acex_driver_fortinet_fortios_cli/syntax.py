@@ -17,7 +17,9 @@ from acex_devkit.models.composed_configuration import (
     SoftwareLoopbackInterface,
     SubInterface,
     SystemConfig,
+    TunnelInterface,
 )
+from acex_devkit.models.ipsec import Ipsec, IpsecChild, IpsecIke, IpsecTunnelAttributes
 from acex_devkit.models.logging import RemoteServer
 from acex_devkit.models.node_response import NodeInstance
 
@@ -97,6 +99,33 @@ class VrfId(Token):
         if value == NetworkInstance.DEFAULT:
             return "0"
         return str(value) if str(value).isdigit() else None
+
+
+class Numbers(Token):
+    """Space-separated numbers: `20 21` <-> [20, 21]."""
+
+    regex = r"\d+(?: \d+)*"
+
+    def parse(self, text: str) -> list[int]:
+        return [int(word) for word in text.split(" ")]
+
+    def render(self, value: Any) -> str | None:
+        return " ".join(str(number) for number in value) if isinstance(value, list) and value else None
+
+
+class ChildName(Quoted):
+    """What FortiOS has a tunnel's child as its phase 2 is called: the name of the tunnel and `-Phase2`. A phase 2
+    named otherwise is not one ACEX has a tunnel for, and is left alone."""
+
+    SUFFIX = "-Phase2"
+    regex = r'(?:[^"\\]|\\.)+' + SUFFIX
+
+    def parse(self, text: str) -> str:
+        return super().parse(text).removesuffix(self.SUFFIX)
+
+    def render(self, value: Any) -> str | None:
+        name = super().render(value)
+        return None if name is None else name + self.SUFFIX
 
 
 class SyslogMode(Token):
@@ -359,6 +388,89 @@ class LoopbackSyntax(Block):
         return {"index": int(fields["name"].removeprefix("loopback")), **fields}
 
 
+class IkeSyntax(Block):
+    """What FortiOS holds of a tunnel's IKE in its phase 1. The version comes before the proposals, which an AEAD
+    proposal needs it for."""
+
+    path = "ike"
+    component = IpsecIke
+    body = (
+        Line('set interface "{local_interface}"', local_interface=Quoted()),
+        Line("set ike-version {version:int}"),
+        Line("set proposal {proposals:words}"),
+        Line("set dhgrp {dh_groups}", dh_groups=Numbers()),
+        Line("set remote-gw {remote_address}"),
+        Line("set psksecret {pre_shared_key}", pre_shared_key=Secret()),
+    )
+
+
+class Phase1Syntax(Block):
+    path = "tunnels"
+    component = IpsecTunnelAttributes
+    header = Line('edit "{name}"', name=Quoted())
+    body = (IkeSyntax(),)
+
+
+class Phase1TableSyntax(Block):
+    path = "ipsec"
+    component = Ipsec
+    header = Line("config vpn ipsec phase1-interface")
+    single = True
+    body = (Phase1Syntax(),)
+
+    def derive(self, values: dict[str, Any], context: Any) -> dict[str, Any] | None:
+        return values if values.get("tunnels") else None
+
+
+class ChildSyntax(Block):
+    """What FortiOS holds of a tunnel's child in its phase 2."""
+
+    path = "child"
+    component = IpsecChild
+    body = (
+        Line("set proposal {proposals:words}"),
+        Line("set dhgrp {dh_groups}", dh_groups=Numbers()),
+        Line("set auto-negotiate {auto_negotiate}", auto_negotiate=Choice({True: "enable", False: "disable"})),
+    )
+
+
+class Phase2Syntax(Block):
+    """The phase 2 of a tunnel: named after it, and says which phase 1 it belongs to. No child, no phase 2."""
+
+    path = "tunnels"
+    component = IpsecTunnelAttributes
+    header = Line('edit "{name}"', name=ChildName())
+    body = (Line('set phase1name "{name}"', name=Quoted()), ChildSyntax())
+
+    def includes(self, key: str | None, component: IpsecTunnelAttributes) -> bool:
+        return component.child is not None and any(value is not None for _, value in component.child)
+
+
+class Phase2TableSyntax(Block):
+    path = "ipsec"
+    component = Ipsec
+    header = Line("config vpn ipsec phase2-interface")
+    single = True
+    body = (Phase2Syntax(),)
+
+    def derive(self, values: dict[str, Any], context: Any) -> dict[str, Any] | None:
+        tunnels = values.get("tunnels") or {}
+        return values if any(Phase2Syntax().includes(key, tunnel) for key, tunnel in tunnels.items()) else None
+
+
+class TunnelSyntax(Block):
+    """What FortiOS keeps an IPsec tunnel's interface as: an entry of `type tunnel` that has the interface it sits on.
+    FortiOS makes it with the tunnel's phase 1, and names it for it. Its other end, `remote-ip`, comes after `ip`."""
+
+    path = "interfaces"
+    component = TunnelInterface
+    header = Line('config system interface edit "{name}" tunnel', name=Quoted())
+    body = (*interface_lines(), Line("set remote-ip {remote_ipv4:ipv4_mask}"))
+
+    def complete(self, fields: dict[str, Any], position: int, context: Any) -> dict[str, Any]:
+        return {"index": position, **fields}
+
+
 BLOCKS = [
     SystemGlobalSyntax(),
     SnmpSysinfoSyntax(),
@@ -368,5 +480,8 @@ BLOCKS = [
     SnmpUsersSyntax(),
     VlanSyntax(),
     LoopbackSyntax(),
+    Phase1TableSyntax(),
+    Phase2TableSyntax(),
+    TunnelSyntax(),
     FortiAnalyzerCloudSyntax(),
 ]

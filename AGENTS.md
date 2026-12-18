@@ -26,6 +26,7 @@ ACEX is a declarative IaC (Infrastructure as Code) and service orchestration fra
 - A nested Pydantic BaseModel defining the full configuration tree:
   - `system.*` — hostname, contact, location, ssh, logging, ntp, snmp, aaa, dhcp, vtp
   - `interfaces` — dict of interface objects keyed by name
+  - `ipsec` — dict of IPsec tunnels keyed by name (`ike` and `child` settings); a `Tunnel` interface points at its tunnel
   - `network_instances` — dict of VRFs/network instances, each containing `vlans` and `protocols.static_routes`
   - `stp`, `lacp`, `lldp`, `cdp`, `acl`
 
@@ -55,7 +56,7 @@ This is declarative in the same way as Terraform — the integrator describes *w
 | SNMP | SnmpGlobal, SnmpUser, SnmpServer, SnmpTrap, SnmpCommunity | `system.snmp.*` |
 | AAA | aaaGlobal, aaaServerGroup, aaaTacacs, aaaRadius, aaaAuthentication/Authorization/AccountingMethods/Events | `system.aaa.*` |
 | DHCP | DHCPSnooping, DhcpRelayServer | `system.dhcp.*` |
-| Interfaces | FrontpanelPort, ManagementPort, LagInterface, Loopback, Subinterface, Svi | `interfaces` |
+| Interfaces | FrontpanelPort, ManagementPort, LagInterface, Loopback, Subinterface, Svi, Tunnel | `interfaces` |
 | Network Instances | NetworkInstance, L3Vrf | `network_instances` |
 | VLAN | Vlan | `network_instances.${ni}.vlans` |
 | Routing | StaticRoute, StaticRouteNextHop | `network_instances.${ni}.protocols.static_routes` |
@@ -65,6 +66,7 @@ This is declarative in the same way as Terraform — the integrator describes *w
 | LLDP | LldpConfig | `lldp` |
 | CDP | CdpConfig | `cdp` |
 | VTP | Vtp | `system.vtp.config` |
+| IPsec | IpsecTunnel | `ipsec.tunnels` |
 
 ## Project Structure
 

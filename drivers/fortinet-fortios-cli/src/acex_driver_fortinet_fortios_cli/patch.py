@@ -4,7 +4,7 @@ from acex_devkit.configdiffer import ComponentChange, ComponentDiffOp, Diff
 from acex_devkit.drivers.mapper.patch import Patch, Rendered
 from acex_devkit.drivers.mapper.syntax import Tree
 from acex_devkit.models.codec_result import RenderMetadata, RenderResult
-from acex_devkit.models.composed_configuration import NetworkInstance
+from acex_devkit.models.composed_configuration import NetworkInstance, TunnelInterface
 
 from acex_driver_fortinet_fortios_cli.framing import untyped
 from acex_driver_fortinet_fortios_cli.syntax import FORTIANALYZER_CLOUD, SYSLOG_SLOTS, Quoted
@@ -14,6 +14,7 @@ SYSLOG_SERVERS = ["system", "logging", "remote_servers", "servers"]
 COMMUNITIES = ["system", "snmp", "communities"]
 SNMP_USERS = ["system", "snmp", "users"]
 INTERFACES = ["interfaces"]
+IPSEC_TUNNELS = ["ipsec", "tunnels"]
 AUGMENTS = "augments"
 DEFAULT_INSTANCE = ["network_instances", NetworkInstance.DEFAULT]
 
@@ -42,6 +43,10 @@ class FortinetFortiOSPatch(Patch):
         self.new_ntp_servers = 0
 
     def render(self) -> RenderResult[str]:
+        # A tunnel that goes is deleted before any is added, since FortiOS takes one tunnel to a peer on an interface.
+        if self.observed is not None:
+            for change in sorted(self.removed_tunnels(), key=lambda c: self.observed.span(c.path)):
+                self.remove_tunnel(change)
         # Additions first: FortiOS refuses to delete the last custom NTP server, so a new one has to be there already.
         if self.desired is not None:
             changes = self.diff.added + self.diff.changed
@@ -64,8 +69,66 @@ class FortinetFortiOSPatch(Patch):
         is, and so is the place of an interface or a VLAN in the default network instance."""
         if rendered is self.desired:
             written = self.written_interfaces(changes)
-            changes = [c for c in changes if not self.augmented(c) and not self.implied(c, written)]
+            changes = [
+                c for c in changes if not self.augmented(c) and not self.implied(c, written) and not self.empty_part(c)
+            ]
+        else:
+            changes = [c for c in changes if not self.tunnel_removal(c)]
         return super().expressed(changes, rendered)
+
+    @staticmethod
+    def part_of_tunnel(change: ComponentChange) -> str | None:
+        """`ike` or `child` when the change is of that part of an IPsec tunnel."""
+        path = change.path
+        return path[3] if path[:2] == IPSEC_TUNNELS and len(path) == 4 and path[3] in ("ike", "child") else None
+
+    def empty_part(self, change: ComponentChange) -> bool:
+        """An added part of a tunnel that states nothing, such as the child of a tunnel that has none."""
+        return (
+            self.part_of_tunnel(change) is not None
+            and change.op == ComponentDiffOp.ADD
+            and all(Tree.value(change.after, name) is None for name in type(change.after).model_fields)
+        )
+
+    def removed_tunnels(self) -> list[ComponentChange]:
+        """The IPsec tunnels, and the children of those that stay, that are removed."""
+        removed = [
+            c
+            for c in self.diff.removed
+            if (c.path[:2] == IPSEC_TUNNELS and len(c.path) == 3 or self.part_of_tunnel(c) == "child")
+            and self.observed.has(c.path)
+        ]
+        names = {c.path[2] for c in removed if len(c.path) == 3}
+        return [c for c in removed if len(c.path) == 3 or c.path[2] not in names]
+
+    def tunnel_removal(self, change: ComponentChange) -> bool:
+        """Whether the removal is part of removing a tunnel, which takes its interface, and its place in the network
+        instance, along."""
+        path = change.path
+        gone = {c.path[2] for c in self.diff.removed if c.path[:2] == IPSEC_TUNNELS and len(c.path) == 3}
+        if path[:2] == IPSEC_TUNNELS:
+            return len(path) >= 3 and (len(path) == 3 or path[2] in gone or self.part_of_tunnel(change) == "child")
+        if path[:1] == INTERFACES and len(path) in (2, 3, 4):
+            name = path[1]
+        elif path[:3] == [*DEFAULT_INSTANCE, "interfaces"] and len(path) in (4, 5):
+            name = path[3]
+        else:
+            return False
+        return name in gone and isinstance(self.observed_entries(INTERFACES).get(name), TunnelInterface)
+
+    def remove_tunnel(self, change: ComponentChange) -> None:
+        """A tunnel is deleted by deleting its phase 2, then its phase 1, which takes its interface along."""
+        name = change.path[2]
+        tunnel = self.observed_entries(IPSEC_TUNNELS).get(name)
+        has_child = tunnel is not None and any(value is not None for _, value in (tunnel.child or []))
+        deletes = []
+        if has_child:
+            deletes.append(
+                (["config vpn ipsec phase2-interface"], [f'{self.indent}delete "{Quoted().render(name)}-Phase2"'])
+            )
+        if len(change.path) == 3:
+            deletes.append((["config vpn ipsec phase1-interface"], [f'{self.indent}delete "{Quoted().render(name)}"']))
+        self.blocks += deletes
 
     def augment_holders(self, changes: list[ComponentChange]) -> list[ComponentChange]:
         """The changes of a component that has no lines of its own and holds augments that have, such as the logging
@@ -97,6 +160,8 @@ class FortinetFortiOSPatch(Patch):
         """Whether the change is the interface being in the default network instance, which a FortiGate always has,
         or the VLAN it is on, which FortiOS holds as the number the interface carries and has no line for."""
         path = change.path
+        if path[:1] == INTERFACES and len(path) in (3, 4) and path[2] == "ipsec_tunnel":
+            return any(path[1] == interface.path[1] for interface in interfaces)
         if path == DEFAULT_INSTANCE:
             return change.op == ComponentDiffOp.ADD and bool(interfaces)
         if path[:3] == [*DEFAULT_INSTANCE, "interfaces"] and len(path) in (4, 5):
@@ -123,7 +188,11 @@ class FortinetFortiOSPatch(Patch):
 
     def write(self, change: ComponentChange) -> None:
         parent = change.path[:-1]
+        if change.path[:2] == IPSEC_TUNNELS and len(change.path) == 3:
+            return  # a tunnel has its lines in its IKE and its child
         fields = self.field_lines(change)
+        if self.part_of_tunnel(change) == "child" and change.op == ComponentDiffOp.ADD:
+            fields["phase1name"] = self.desired.spans[(*parent, "name")][0]
         if parent == SYSLOG_SERVERS:
             self.write_syslog(change, fields)
             return

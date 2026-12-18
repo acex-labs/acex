@@ -14,9 +14,12 @@ STEP = "    "
 # line of its own, `config system interface edit "x" vlan`, which here is two, and is written as such between the
 # `config` and its `end`, shared by the interfaces that follow each other. What kind of interface it is, FortiOS says
 # in a line of its body, `set type loopback`; that line moves into the header, where the mapper can tell the kinds
-# apart.
+# apart. A tunnel is only one of ACEX's when it is the interface of an IPsec phase 1, which FortiOS names it for: the
+# tunnels FortiOS keeps for itself (`ssl.root`) are the interface of none.
+PHASE1_TABLE = "config vpn ipsec phase1-interface"
+EDIT = re.compile(r'^edit (?P<name>"(?:[^"\\]|\\.)*")$')
 INTERFACE_TABLE = "config system interface"
-INTERFACE_TYPES = ("loopback", "vlan")
+INTERFACE_TYPES = ("loopback", "vlan", "tunnel")
 ENTRY = re.compile(
     rf'^(?P<table>{re.escape(INTERFACE_TABLE)}) (?P<edit>edit "(?:[^"\\]|\\.)*")'
     rf"(?: (?P<type>{'|'.join(INTERFACE_TYPES)}))?$"
@@ -106,8 +109,24 @@ def insert(text: str) -> Layout:
     return Layout("\n".join(out) + ("\n" if text.endswith("\n") else ""), numbers, closers_after)
 
 
-def entry_type(lines: list[str], index: int) -> tuple[str, int] | None:
-    """The type an entry gives itself with `set type`, and the line it does so on."""
+def phase1_names(lines: list[str]) -> set[str]:
+    """The quoted names of the IPsec phase 1 entries."""
+    names: set[str] = set()
+    inside = False
+    for line in lines:
+        body = line.strip()
+        if line == PHASE1_TABLE:
+            inside = True
+        elif inside and line == "end":
+            inside = False
+        elif inside and line.startswith(STEP) and not line.startswith(STEP * 2) and (entry := EDIT.match(body)):
+            names.add(entry["name"])
+    return names
+
+
+def entry_type(lines: list[str], index: int, tunnels: set[str] = frozenset()) -> tuple[str, int] | None:
+    """The type an entry gives itself with `set type`, and the line it does so on. A tunnel that is no phase 1's has
+    none."""
     indent = len(lines[index]) - len(lines[index].lstrip(" "))
     for later in range(index + 1, len(lines)):
         body = lines[later].lstrip(" ")
@@ -115,7 +134,11 @@ def entry_type(lines: list[str], index: int) -> tuple[str, int] | None:
         if depth <= indent:
             return None
         if depth == indent + len(STEP) and body.startswith("set type "):
-            return body.removeprefix("set type ").strip(), later
+            kind = body.removeprefix("set type ").strip()
+            entry = EDIT.match(lines[index].strip())
+            if kind == "tunnel" and not (entry and entry["name"] in tunnels):
+                return None
+            return kind, later
     return None
 
 
@@ -123,6 +146,7 @@ def remove(text: str) -> Layout:
     """FortiOS `text` as the mapper reads it: without closing lines, one space a level, and an interface on a line of
     its own."""
     lines = text.splitlines()
+    tunnels = phase1_names(lines)
     kept: list[str] = []
     numbers: dict[int, int] = {}
     closers_after: dict[int, list[int]] = {}
@@ -148,7 +172,7 @@ def remove(text: str) -> Layout:
             continue
         level = (len(line) - len(body)) // len(STEP) - in_table
         if in_table and level == 0 and first_word(body) == "edit":
-            found = entry_type(lines, index)
+            found = entry_type(lines, index, tunnels)
             kind = found[0] if found and found[0] in INTERFACE_TYPES else None
             if kind:
                 moved.add(found[1])
