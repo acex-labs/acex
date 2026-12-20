@@ -163,6 +163,16 @@
             "included.custom.audience": "acex",
             "access.token.claim": "true"
           }
+        },
+        {
+          "name": "acex-aiops-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.client.audience": "acex-aiops",
+            "access.token.claim": "true"
+          }
         }
       ]
     },
@@ -176,6 +186,60 @@
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": true,
       "secret": "acex-agents-secret",
+      "protocolMappers": [
+        {
+          "name": "acex-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "acex",
+            "access.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "acex-aiops",
+      "name": "ACEX AI Ops",
+      "description": "The ACEX assistant: exchanges a user's token for one that acts for the same user as AI, so the API puts its AI limits on it. No logins of its own.",
+      "enabled": true,
+      "publicClient": false,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "secret": "acex-aiops-secret",
+      "attributes": {
+        "standard.token.exchange.enabled": "true"
+      },
+      "protocolMappers": [
+        {
+          "name": "acex-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "acex",
+            "access.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "acex-mcp",
+      "name": "ACEX MCP clients",
+      "description": "AI clients (Claude Desktop, Cursor, ...) that a person logs in to the ACEX MCP server with. The API puts its AI limits on their tokens.",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": ["http://localhost/*", "http://127.0.0.1/*", "*"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      },
       "protocolMappers": [
         {
           "name": "acex-audience",
