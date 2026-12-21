@@ -401,8 +401,13 @@ ACEX_MCP_PUBLIC_URL=https://mcp.example.com
 ```
 
 The client needs the client id `acex-mcp`, since Keycloak does not register clients by itself unless you turn that on,
-and the issuer must be reachable from where the client runs. The redirect URIs of `acex-mcp` must allow the client's:
-`http://localhost/*` and `http://127.0.0.1/*` for desktop clients and Claude Code, and the callback of a web client.
+and the issuer must be reachable from where the client runs. Keycloak compares redirect URIs as written, so give
+`acex-mcp` the exact callback of each client:
+
+- Claude Code: `claude mcp add --transport http --client-id acex-mcp --callback-port 8080 acex https://mcp.example.com/mcp`,
+  with `http://localhost:8080/callback` as a redirect URI. Log in with `/mcp` or `claude mcp login acex`.
+- claude.ai, Claude Desktop and mobile: a custom connector with "your own OAuth client" `acex-mcp` and no secret, with
+  `https://claude.ai/api/mcp/auth_callback` as a redirect URI.
 
 **Limiting them.** Turn **Full scope allowed** off on `acex-aiops` and `acex-mcp`, and give each a scope mapping of
 the client roles of `acex` it may have, for example `*.read` for an AI that only reads. The realm of the Docker Compose

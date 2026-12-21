@@ -417,7 +417,7 @@
       "implicitFlowEnabled": false,
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": false,
-      "redirectUris": ["http://localhost/*", "http://127.0.0.1/*", "*"],
+      "redirectUris": ["http://localhost:8080/callback", "https://claude.ai/api/mcp/auth_callback", "http://localhost/*", "http://127.0.0.1/*", "*"],
       "attributes": {
         "pkce.code.challenge.method": "S256"
       },
