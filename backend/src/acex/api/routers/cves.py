@@ -12,11 +12,11 @@ from acex_devkit.models.cve import (
     CveAssessment,
     CveCreate,
     CveEventResponse,
+    CveHandling,
     CveList,
     CveListItem,
     CveResponse,
     CveStateUpdate,
-    CveStatus,
     CveSyncData,
     CveTarget,
     CveTargetCreate,
@@ -27,8 +27,6 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy.exc import IntegrityError
 
 _NVD_CREDENTIAL_NAME = "acex.cve.nvd"
-#: Decisions to live with a vulnerability, which need the permission to accept risk.
-_ACCEPTING = (CveAssessment.risk_accepted, CveAssessment.exception)
 
 
 def create_router(automation_engine):
@@ -151,7 +149,7 @@ def create_router(automation_engine):
     @router.get("", response_model=CveList)
     def query(
         applicability: list[CveApplicability] | None = Query(default=None),  # noqa: B008
-        status: list[CveStatus] | None = Query(default=None),  # noqa: B008
+        handling: list[CveHandling] | None = Query(default=None),  # noqa: B008
         assessment: list[CveAssessment] | None = Query(default=None),  # noqa: B008
         resolved: bool | None = None,
         kev: bool | None = None,
@@ -162,13 +160,14 @@ def create_router(automation_engine):
         limit: int = Query(default=100, ge=1, le=1000),
         offset: int = Query(default=0, ge=0),
     ):
-        """CVEs filtered, searched and sorted, a page of them. `applicability`, `status` and `assessment` may be
-        given more than once. `backlog` keeps what is to be fixed: acknowledged for remediation, and risks accepted or
-        exceptions whose review date has passed while the CVE still applies. Without a `sort` the affected come first,
-        the most severe first; sort `backlog` puts the overdue first, then CISA's due dates."""
+        """CVEs filtered, searched and sorted, a page of them. `applicability`, `handling` and `assessment` may be
+        given more than once; `handling` untriaged and updated are what is to be triaged. `backlog` keeps what is to
+        be fixed: CVEs to be remediated, and exceptions that have expired while the CVE still applies. Without a
+        `sort` the affected come first, the most severe first; sort `backlog` puts the expired first, then CISA's due
+        dates."""
         return cves.query(
             applicability=applicability,
-            status=status,
+            handling=handling,
             assessment=assessment,
             resolved=resolved,
             kev=kev,
@@ -194,9 +193,9 @@ def create_router(automation_engine):
         user: dict = Depends(_auth.get_current_user),  # noqa: B008
         may_accept: bool = Depends(_auth.holds_permission("vulnerabilities.accept_risk")),  # noqa: B008
     ):
-        """Set what was decided about the CVE; the change is written to the audit log. Accepting the risk, or granting
-        an exception, needs the permission `vulnerabilities.accept_risk`."""
-        if payload.assessment in _ACCEPTING and not may_accept:
+        """Set what was decided about the CVE; the change is written to the audit log. Granting an exception needs the
+        permission `vulnerabilities.accept_risk`."""
+        if payload.assessment == CveAssessment.exception and not may_accept:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=f"Assessing a CVE as {payload.assessment} needs the permission vulnerabilities.accept_risk",

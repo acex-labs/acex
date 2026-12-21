@@ -1,21 +1,21 @@
 from datetime import UTC, date, datetime
 
 from acex.audit import SYSTEM, AuditLog
-from acex.cve.applicability import Applicability, CveInventory
+from acex.cve.applicability import Applicability, CveInventory, CveMatches, InventoryAsset
 from acex.cve.store import CveStore
-from acex.models.cve import Cve, CveManualTarget, CveState, CveSyncState
+from acex.models.cve import Cve, CveCpeMatch, CveManualTarget, CveState, CveSyncState
 from acex_devkit.models.cpe import Cpe
 from acex_devkit.models.cve import (
     CveApplicability,
     CveAssessment,
     CveCreate,
     CveEventResponse,
+    CveHandling,
     CveList,
     CveListItem,
     CveResponse,
     CveStateResponse,
     CveStateUpdate,
-    CveStatus,
     CveTarget,
     CveTargetCreate,
     CveTargetSynced,
@@ -34,17 +34,20 @@ class TargetConflict(Exception):
 class CveManager:
     """CVEs as scans bring them in, worked out against the inventory, and handled by people.
 
-    Applicability is kept on each CVE and worked out again for every CVE when the set of platforms in the inventory
-    changes, which is noticed whenever CVEs are read or brought in; nothing else needs to tell this manager that an
-    asset was upgraded. Decisions people made are reopened when more assets are affected than when they were made,
-    and when their review date has passed.
+    What a CVE's content means for each platform is kept by hashes (see CveMatches), and the applicability worked out
+    from it is kept on each CVE: for every CVE when the inventory changes, which is noticed whenever CVEs are read or
+    brought in; nothing else needs to tell this manager that an asset was upgraded. Decisions people made are
+    reopened when more assets are affected than when they were made, and when one that the CVE does not apply
+    expires; they are flagged as updated when NVD has changed the CVE since.
     """
 
     #: NVD fields whose change is worth a line in the CVE's history.
-    NOTED_FIELDS = ("vuln_status", "cvss_score", "base_severity", "kev_added")
+    NOTED_FIELDS = ("vuln_status", "description", "cvss_score", "base_severity", "kev_added")
+    #: Noted fields the message names without their values, which are long.
+    NOTED_BY_NAME = ("description",)
     #: Decisions that hold for the assets affected when they were made, and only while the CVE is not known to be
     #: exploited.
-    BOUNDED = (CveAssessment.not_applicable, CveAssessment.risk_accepted, CveAssessment.exception)
+    BOUNDED = (CveAssessment.not_applicable, CveAssessment.exception)
     APPLICABILITY_RANK = {CveApplicability.affected: 0, CveApplicability.unknown: 1, CveApplicability.not_applicable: 2}
     SORTS = {
         "applicability": case(APPLICABILITY_RANK, value=Cve.applicability),
@@ -55,13 +58,11 @@ class CveManager:
         "cve_id": Cve.cve_id,
         "kev_due": Cve.kev_due,
     }
-    #: The order of the backlog, given as sort "backlog": what is overdue first, then what CISA wants fixed soonest,
+    #: The order of the backlog, given as sort "backlog": what has expired first, then what CISA wants fixed soonest,
     #: then the most severe and the most widespread.
     BACKLOG_SORT = "backlog"
-    #: Decisions not to act, which land in the backlog once their review date has passed.
-    LIVING_WITH = (CveAssessment.risk_accepted, CveAssessment.exception)
-    #: The kind of observation that a decision's review date passed.
-    REVIEW_PASSED = "review_passed"
+    #: The kind of observation that a decision expired.
+    EXPIRED = "expired"
     #: Prefix of the sync state key of a CPE product.
     SYNCED = "nvd:"
     #: CVEs worked out together when all are: their configurations are read a batch at a time.
@@ -71,13 +72,14 @@ class CveManager:
         self.db = db_manager
         self.inventory = CveInventory(db_manager)
         self.store = CveStore()
+        self.matches = CveMatches(self.store)
         self.audit = AuditLog(db_manager)
 
     # --- reading --------------------------------------------------------
     def query(
         self,
         applicability: list[CveApplicability] | None = None,
-        status: list[CveStatus] | None = None,
+        handling: list[CveHandling] | None = None,
         assessment: list[CveAssessment] | None = None,
         resolved: bool | None = None,
         kev: bool | None = None,
@@ -89,8 +91,8 @@ class CveManager:
         offset: int = 0,
     ) -> CveList:
         """A page of CVEs. Every filter narrows the result together with the others; `q` is a case-insensitive
-        contains on the CVE ID and description. `backlog` keeps what is to be fixed: CVEs acknowledged for remediation,
-        and decisions to live with one whose review date has passed while it still applies. Ties in the sort go by
+        contains on the CVE ID and description. `backlog` keeps what is to be fixed: CVEs to be remediated, and
+        exceptions that have expired while the CVE still applies. Ties in the sort go by
         severity, the most severe first; sort "backlog" orders the backlog."""
         if sort not in self.SORTS and sort != self.BACKLOG_SORT:
             valid = sorted([*self.SORTS, self.BACKLOG_SORT])
@@ -99,10 +101,10 @@ class CveManager:
         today = datetime.now(UTC).date()
         shared = self.conditions(assessment=assessment, resolved=resolved, kev=kev, q=q, backlog=backlog, today=today)
         by_applicability = self.conditions(applicability=applicability)
-        by_status = self.conditions(status=status)
+        by_handling = self.conditions(handling=handling)
         if sort == self.BACKLOG_SORT:
             ordering = [
-                case((self.is_overdue(today), 0), else_=1),
+                case((self.is_expired(today), 0), else_=1),
                 case((Cve.kev_due.is_(None), 1), else_=0),
                 Cve.kev_due.asc(),
                 self.SORTS["cvss_score"].desc(),
@@ -116,7 +118,7 @@ class CveManager:
                 self.SORTS["cvss_score"].desc(),
                 Cve.cve_id.desc(),
             ]
-        where = [*shared, *by_applicability, *by_status]
+        where = [*shared, *by_applicability, *by_handling]
         session = next(self.db.get_session())
         try:
             total = session.exec(self.joined(func.count()).where(*where)).one()
@@ -125,14 +127,15 @@ class CveManager:
             ).all()
             per_applicability = dict(
                 session.exec(
-                    self.joined(Cve.applicability, func.count()).where(*shared, *by_status).group_by(Cve.applicability)
+                    self.joined(Cve.applicability, func.count())
+                    .where(*shared, *by_handling)
+                    .group_by(Cve.applicability)
                 ).all()
             )
-            per_status = dict(
+            handling_of = self.handling_of()
+            per_handling = dict(
                 session.exec(
-                    self.joined(CveState.status, func.count())
-                    .where(*shared, *by_applicability)
-                    .group_by(CveState.status)
+                    self.joined(handling_of, func.count()).where(*shared, *by_applicability).group_by(handling_of)
                 ).all()
             )
             return CveList(
@@ -141,7 +144,7 @@ class CveManager:
                 limit=limit,
                 offset=offset,
                 applicability_counts={a: per_applicability.get(a, 0) for a in CveApplicability},
-                status_counts={s: per_status.get(s, 0) for s in CveStatus},
+                handling_counts={h: per_handling.get(h, 0) for h in CveHandling},
             )
         finally:
             session.close()
@@ -151,11 +154,10 @@ class CveManager:
 
     def exposure(self) -> dict[int, dict[str, int]]:
         """Per node, the CVEs that affect one of its assets and are not resolved, by severity, and how many of them
-        nobody has triaged yet. A CVE assessed as not concerning us does not count; one whose risk is accepted still
+        nobody has triaged yet. A CVE assessed as not concerning us does not count; one with an exception still
         does, since the node still runs it."""
         assets = self.inventory.read()
         self.reconcile(assets)
-        applicability = Applicability(assets)
         exposure: dict[int, dict[str, int]] = {}
         session = next(self.db.get_session())
         try:
@@ -166,16 +168,16 @@ class CveManager:
                     or_(CveState.assessment.is_(None), CveState.assessment != CveAssessment.not_applicable.value),
                 )
             ).all()
+            verdicts = self.matches.read(session, [cve.content_hash for cve, _ in rows])
             for cve, state in rows:
-                configurations = self.store.lists(session, cve.id)["configurations"]
-                affected = applicability.assets_of(configurations)
-                nodes = {a.node_id for a in affected if a.applicability == CveApplicability.affected}
+                of_cve = verdicts[cve.content_hash]
+                nodes = {a.node_id for a in assets if of_cve.get(a.platform_hash) == CveApplicability.affected}
                 severity = (cve.base_severity or "").lower()
                 for node_id in nodes:
                     counts = exposure.setdefault(node_id, {s: 0 for s in (*self.EXPOSED_SEVERITIES, "untriaged")})
                     if severity in self.EXPOSED_SEVERITIES:
                         counts[severity] += 1
-                    if state.status == CveStatus.new.value:
+                    if state.assessment is None:
                         counts["untriaged"] += 1
         finally:
             session.close()
@@ -190,16 +192,13 @@ class CveManager:
             cve, state = session.get(Cve, id), session.get(CveState, id)
             if cve is None:
                 return None
-            lists = self.store.lists(session, id)
+            verdicts = self.matches.read(session, [cve.content_hash])[cve.content_hash]
             return CveResponse.model_validate(
                 {
+                    **self.list_item(cve, state).model_dump(),
                     **cve.model_dump(),
-                    **lists,
-                    "state": CveStateResponse.model_validate(state),
-                    "resolved": self.resolved(cve, state),
-                    "overdue": self.overdue(state, datetime.now(UTC).date()),
-                    "backlog": self.in_backlog(cve, state, datetime.now(UTC).date()),
-                    "assets": Applicability(assets).assets_of(lists["configurations"]),
+                    **self.store.lists(session, id),
+                    "assets": Applicability(assets).assets_of(verdicts),
                 }
             )
         finally:
@@ -351,9 +350,9 @@ class CveManager:
             pairs = [(cves[cve_id], states[cves[cve_id].id]) for cve_id in records]
             for cve_id in exploited:
                 state = states[cves[cve_id].id]
-                if state.status == CveStatus.acknowledged and state.assessment in self.BOUNDED:
+                if state.assessment in self.BOUNDED:
                     self.reopen(session, state, "listed by CISA as exploited in the wild")
-            self.settle(session, Applicability(assets), now, pairs)
+            self.settle(session, assets, now, wait=True)
             session.flush()
             # Read before the commit, which expires the rows.
             items = [self.list_item(cve, state) for cve, state in pairs]
@@ -375,16 +374,17 @@ class CveManager:
             before = {name: getattr(state, name) for name in CveStateUpdate.model_fields}
             for name in CveStateUpdate.model_fields:
                 setattr(state, name, getattr(update, name))
-            acknowledged = update.status == CveStatus.acknowledged
-            state.assessed_assets = cve.affected_assets if acknowledged else None
+            assessed = update.assessment is not None
+            state.assessed_assets = cve.affected_assets if assessed else None
+            state.assessed_hash = cve.content_hash if assessed else None
             state.updated_by, state.updated_at = actor, datetime.now(UTC)
             changes = {k: (old, getattr(update, k)) for k, old in before.items() if old != getattr(update, k)}
-            decided = f" ({update.assessment})" if acknowledged else ""
+            summary = f"assessed {cve.cve_id} as {update.assessment}" if assessed else f"set {cve.cve_id} untriaged"
             self.audit.record(
                 session,
                 actor,
                 "cve.state.set",
-                f"{actor} set {cve.cve_id} {update.status}{decided}",
+                f"{actor} {summary}",
                 subject_type="cve",
                 subject_id=id,
                 subject_label=cve.cve_id,
@@ -412,13 +412,11 @@ class CveManager:
             session.close()
 
     # --- applicability --------------------------------------------------
-    def reconcile(self, assets=None) -> None:
-        """Work applicability out again for every CVE if the inventory's platforms changed since it last was, and
-        reopen decisions whose review date has passed."""
-        applicability = Applicability(self.inventory.read() if assets is None else assets)
+    def reconcile(self, assets: list[InventoryAsset] | None = None) -> None:
+        """Bring applicability up to date with the CVEs and the inventory, and handle decisions that expired."""
         session = next(self.db.get_session())
         try:
-            self.settle(session, applicability, datetime.now(UTC))
+            self.settle(session, self.inventory.read() if assets is None else assets, datetime.now(UTC))
             session.commit()
         except Exception:
             session.rollback()
@@ -426,28 +424,42 @@ class CveManager:
         finally:
             session.close()
 
-    def settle(self, session, applicability: Applicability, now: datetime, pairs=()) -> None:
-        """Work out what the given CVEs affect; every CVE if the inventory's platforms changed since that was last
-        done. Then reopen decisions whose review date has passed."""
+    def settle(self, session, assets: list[InventoryAsset], now: datetime, wait: bool = False) -> None:
+        """Match what is new, then work out what the CVEs matched anew affect; every CVE if the inventory changed
+        since that was last done. Then handle decisions that expired. One session at a time: without `wait`, nothing
+        is done while another session is doing it."""
+        if not self.matches.lock(session, wait):
+            return
+        self.hash_unhashed(session)
+        changed = self.matches.refresh(session, assets)
+        applicability = Applicability(assets)
         stored = session.get(CveSyncState, "inventory")
         if stored is None or stored.value != applicability.fingerprint:
             ids = session.exec(select(Cve.id).order_by(Cve.id)).all()
-            for start in range(0, len(ids), self.BATCH):
-                batch = ids[start : start + self.BATCH]
-                self.evaluate(session, applicability, self.joined(Cve, CveState).where(Cve.id.in_(batch)), now)
             session.merge(CveSyncState(key="inventory", value=applicability.fingerprint, updated_at=now))
-        elif pairs:
-            ids = [cve.id for cve, _ in pairs]
-            self.evaluate(session, applicability, self.joined(Cve, CveState).where(Cve.id.in_(ids)), now)
-        self.expire_reviews(session, now)
+        else:
+            ids = sorted(changed)
+        for start in range(0, len(ids), self.BATCH):
+            self.evaluate(session, applicability, ids[start : start + self.BATCH], now)
+        self.expire(session, now)
 
-    def evaluate(self, session, applicability: Applicability, query, now: datetime) -> None:
-        """Work out what each CVE the query reads affects, note what changed, and reopen decisions that no longer
-        cover it."""
-        pairs = session.exec(query).all()
-        configurations = self.store.configurations(session, [cve.id for cve, _ in pairs])
+    def hash_unhashed(self, session) -> None:
+        """Give a CVE stored without a content hash one from what is stored, and take its decision as made
+        against it."""
+        for cve in session.exec(select(Cve).where(Cve.content_hash.is_(None))).all():
+            cve.content_hash = self.store.digest(self.store.stored(session, cve))
+            state = session.get(CveState, cve.id)
+            if state is not None and state.assessment is not None and state.assessed_hash is None:
+                state.assessed_hash = cve.content_hash
+        session.flush()
+
+    def evaluate(self, session, applicability: Applicability, ids: list[int], now: datetime) -> None:
+        """Work out what each CVE affects, note what changed, and reopen decisions that no longer cover it."""
+        pairs = session.exec(self.joined(Cve, CveState).where(Cve.id.in_(ids))).all()
+        verdicts = self.matches.read(session, [cve.content_hash for cve, _ in pairs])
+        configured = set(session.exec(select(CveCpeMatch.cve_id).where(CveCpeMatch.cve_id.in_(ids)).distinct()))
         for cve, state in pairs:
-            verdict, affected = applicability.evaluate(configurations.get(cve.id, []))
+            verdict, affected = applicability.evaluate(verdicts[cve.content_hash], cve.id in configured)
             if cve.evaluated_at is not None and (verdict, affected) != (cve.applicability, cve.affected_assets):
                 self.store.event(
                     session,
@@ -459,38 +471,32 @@ class CveManager:
                     {"applicability": (cve.applicability, verdict), "affected_assets": (cve.affected_assets, affected)},
                 )
             cve.applicability, cve.affected_assets, cve.evaluated_at = verdict.value, affected, now
-            if (
-                state.status == CveStatus.acknowledged
-                and state.assessment in self.BOUNDED
-                and affected > (state.assessed_assets or 0)
-            ):
+            if state.assessment in self.BOUNDED and affected > (state.assessed_assets or 0):
                 self.reopen(session, state, f"{affected} assets affected, {state.assessed_assets} when decided")
 
-    def expire_reviews(self, session, now: datetime) -> None:
-        """Decisions whose review date has passed. A decision that the CVE does not apply goes back to triage, to
-        check whether it still does not. Any other is kept, and is overdue: a risk accepted until a date, or
-        an exception, lands in the backlog. That is noted once in the CVE's history, as an observation, since no one
-        decided anything."""
-        due = session.exec(
-            select(CveState).where(CveState.status == CveStatus.acknowledged, CveState.review_by < now.date())
-        ).all()
+    def expire(self, session, now: datetime) -> None:
+        """Decisions valid until a date that has passed. A decision that the CVE does not apply goes back to triage,
+        to check whether it still does not. An exception is kept, and has expired: it lands in the backlog. That is
+        noted once in the CVE's history, as an observation, since no one decided anything."""
+        due = session.exec(select(CveState).where(CveState.valid_until < now.date())).all()
         # Noted once for each date: saving the decision again with the same date does not note it again.
-        noted = self.store.noted(session, [s.cve_id for s in due], self.REVIEW_PASSED, "review_by")
+        noted = self.store.noted(session, [s.cve_id for s in due], self.EXPIRED, "valid_until")
         for state in due:
             if state.assessment == CveAssessment.not_applicable:
-                self.reopen(session, state, f"review date {state.review_by} passed")
-            elif (state.cve_id, state.review_by.isoformat()) not in noted:
-                message = f"Review date {state.review_by} passed; the decision ({state.assessment}) is overdue"
-                changes = {"review_by": (state.review_by, state.review_by)}
-                self.store.event(session, state.cve_id, SYSTEM, self.REVIEW_PASSED, message, changes)
+                self.reopen(session, state, f"the decision expired {state.valid_until}")
+            elif (state.cve_id, state.valid_until.isoformat()) not in noted:
+                message = f"The {state.assessment} expired {state.valid_until}"
+                changes = {"valid_until": (state.valid_until, state.valid_until)}
+                self.store.event(session, state.cve_id, SYSTEM, self.EXPIRED, message, changes)
 
     def reopen(self, session, state: CveState, reason: str) -> None:
-        """Take a decision back to new; the CVE's history keeps what was decided."""
-        changes = {"status": (state.status, CveStatus.new)}
-        for name in ("assessment", "review_by", "assessed_assets"):
+        """Take a decision back to untriaged; the CVE's history keeps what was decided. The rationale is kept, to start
+        the next decision from."""
+        changes = {}
+        for name in ("assessment", "valid_until", "assessed_assets", "assessed_hash"):
             changes[name] = (getattr(state, name), None)
             setattr(state, name, None)
-        state.status, state.updated_by, state.updated_at = CveStatus.new.value, SYSTEM, datetime.now(UTC)
+        state.updated_by, state.updated_at = SYSTEM, datetime.now(UTC)
         label = session.get(Cve, state.cve_id).cve_id
         self.audit.record(
             session,
@@ -511,15 +517,21 @@ class CveManager:
             for name in self.NOTED_FIELDS
             if getattr(cve, name) != getattr(item, name)
         }
-        if changes:
-            message = "NVD changed " + ", ".join(f"{k} {old} → {new}" for k, (old, new) in changes.items())
-            self.store.event(session, cve.id, SYSTEM, "nvd", message, changes)
+        parts = [k if k in self.NOTED_BY_NAME else f"{k} {old} → {new}" for k, (old, new) in changes.items()]
+        if cve.content_hash not in (None, self.store.digest(item)):
+            before = self.store.stored(session, cve)
+            if sorted(set(before.cwes)) != sorted(set(item.cwes)):
+                parts.append("the weaknesses")
+            if before.configurations != item.configurations:
+                parts.append("the vulnerable configurations")
+        if parts:
+            self.store.event(session, cve.id, SYSTEM, "nvd", "NVD changed " + ", ".join(parts), changes)
         return cve.kev_added is None and item.kev_added is not None
 
     def conditions(
         self,
         applicability=None,
-        status=None,
+        handling=None,
         assessment=None,
         resolved=None,
         kev=None,
@@ -530,8 +542,8 @@ class CveManager:
         where = []
         if applicability:
             where.append(Cve.applicability.in_([str(a) for a in applicability]))
-        if status:
-            where.append(CveState.status.in_([str(s) for s in status]))
+        if handling:
+            where.append(self.handling_of().in_([str(h) for h in handling]))
         if assessment:
             where.append(CveState.assessment.in_([str(a) for a in assessment]))
         if resolved is not None:
@@ -552,69 +564,75 @@ class CveManager:
         return select(*columns).select_from(Cve).join(CveState, CveState.cve_id == Cve.id)
 
     @staticmethod
-    def resolved(cve: Cve, state: CveState) -> bool:
-        """Acknowledged for remediation, and no asset runs what it describes any more."""
-        return (
-            state.status == CveStatus.acknowledged
-            and state.assessment == CveAssessment.remediate
-            and cve.applicability == CveApplicability.not_applicable
+    def handling(cve: Cve, state: CveState) -> CveHandling:
+        if state.assessment is None:
+            return CveHandling.untriaged
+        if state.assessed_hash is not None and state.assessed_hash != cve.content_hash:
+            return CveHandling.updated
+        return CveHandling(state.assessment)
+
+    @staticmethod
+    def handling_of():
+        """The handling, as SQL. A decision without the hash it was made against is not flagged."""
+        return case(
+            (CveState.assessment.is_(None), CveHandling.untriaged.value),
+            (CveState.assessed_hash != Cve.content_hash, CveHandling.updated.value),
+            else_=CveState.assessment,
         )
+
+    @staticmethod
+    def resolved(cve: Cve, state: CveState) -> bool:
+        """To be remediated, and no asset runs what it describes any more."""
+        return state.assessment == CveAssessment.remediate and cve.applicability == CveApplicability.not_applicable
 
     @staticmethod
     def is_resolved():
         return and_(
-            CveState.status == CveStatus.acknowledged,
             CveState.assessment == CveAssessment.remediate,
             Cve.applicability == CveApplicability.not_applicable,
         )
 
     @classmethod
     def is_in_backlog(cls, today: date):
-        return and_(
-            CveState.status == CveStatus.acknowledged,
-            or_(
-                CveState.assessment == CveAssessment.remediate,
-                and_(
-                    CveState.assessment.in_([str(a) for a in cls.LIVING_WITH]),
-                    cls.is_overdue(today),
-                    Cve.applicability != CveApplicability.not_applicable,
-                ),
+        return or_(
+            CveState.assessment == CveAssessment.remediate,
+            and_(
+                CveState.assessment == CveAssessment.exception,
+                cls.is_expired(today),
+                Cve.applicability != CveApplicability.not_applicable,
             ),
         )
 
     @classmethod
     def in_backlog(cls, cve: Cve, state: CveState, today: date) -> bool:
-        """As the backlog filter has it: acknowledged for remediation, or a decision to live with it that is
-        overdue while the CVE still applies."""
-        if state.status != CveStatus.acknowledged:
-            return False
+        """As the backlog filter has it: to be remediated, or an exception that has expired while the CVE still
+        applies."""
         if state.assessment == CveAssessment.remediate:
             return True
         return (
-            state.assessment in cls.LIVING_WITH
-            and cls.overdue(state, today)
+            state.assessment == CveAssessment.exception
+            and cls.expired(state, today)
             and cve.applicability != CveApplicability.not_applicable
         )
 
     @staticmethod
-    def overdue(state: CveState, today: date) -> bool:
-        """Acknowledged with a review date that has passed."""
-        return state.status == CveStatus.acknowledged and state.review_by is not None and state.review_by < today
+    def expired(state: CveState, today: date) -> bool:
+        """Valid until a date that has passed."""
+        return state.valid_until is not None and state.valid_until < today
 
     @staticmethod
-    def is_overdue(today: date):
-        """Never NULL, so that its negation is the rest: a decision without a review date is not overdue."""
-        return and_(
-            CveState.status == CveStatus.acknowledged, CveState.review_by.is_not(None), CveState.review_by < today
-        )
+    def is_expired(today: date):
+        """Never NULL, so that its negation is the rest: a decision without a date has not expired."""
+        return and_(CveState.valid_until.is_not(None), CveState.valid_until < today)
 
     def list_item(self, cve: Cve, state: CveState) -> CveListItem:
         return CveListItem.model_validate(
             {
                 **cve.model_dump(),
                 "state": CveStateResponse.model_validate(state),
+                "handling": self.handling(cve, state),
                 "resolved": self.resolved(cve, state),
-                "overdue": self.overdue(state, datetime.now(UTC).date()),
+                "expired": self.expired(state, datetime.now(UTC).date()),
                 "backlog": self.in_backlog(cve, state, datetime.now(UTC).date()),
             }
         )

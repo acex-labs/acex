@@ -115,6 +115,7 @@ LATER: set[tuple[str, str]] = {
     ("cve_sync_state", "updated_at"),
     ("audit_event", "at"),
     ("cve_target", "created_at"),
+    ("cve_platform", "matched_at"),
     ("audit_event", "last_at"),
     # created_at and updated_at of the objects that record who made and changed them (a9d3e7b1c5f2).
     *(

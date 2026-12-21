@@ -78,11 +78,12 @@ def test_every_os_has_a_cpe_product_but_mist_firmware_which_nvd_does_not_list():
 @pytest.mark.parametrize(
     "data",
     [
-        {"status": "acknowledged"},
-        {"status": "acknowledged", "assessment": "exception"},
-        {"status": "seen", "assessment": "remediate"},
-        {"status": "new", "review_by": "2027-01-01"},
-        {"status": "closed"},
+        {"assessment": "remediate"},
+        {"assessment": "remediate", "rationale": "  "},
+        {"assessment": "exception", "rationale": "lab only"},
+        {"assessment": "remediate", "rationale": "upgrade", "valid_until": "2027-01-01"},
+        {"valid_until": "2027-01-01"},
+        {"assessment": "risk_accepted", "rationale": "lab only"},
     ],
 )
 def test_state_updates_must_be_consistent(data):
@@ -90,9 +91,12 @@ def test_state_updates_must_be_consistent(data):
         CveStateUpdate.model_validate(data)
 
 
-def test_an_exception_has_a_review_date():
-    update = CveStateUpdate(status="acknowledged", assessment="exception", review_by=date(2027, 1, 1))
-    assert json.loads(json.dumps(update.model_dump()))["review_by"] == "2027-01-01"
+def test_an_exception_is_valid_until_a_date_and_untriaged_needs_nothing():
+    update = CveStateUpdate(assessment="exception", rationale=" lab only ", valid_until=date(2027, 1, 1))
+    assert json.loads(json.dumps(update.model_dump()))["valid_until"] == "2027-01-01"
+    assert update.rationale == "lab only"
+    assert CveStateUpdate(assessment="not_applicable", rationale="feature off").valid_until is None
+    assert CveStateUpdate().assessment is None
 
 
 @pytest.mark.parametrize(

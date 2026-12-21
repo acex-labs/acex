@@ -1,3 +1,5 @@
+import hashlib
+import json
 from collections import defaultdict
 from datetime import date
 
@@ -18,6 +20,18 @@ class CveStore:
     #: The fields of a CVE kept in its own row; the rest of CveCreate is kept in the tables here.
     LISTS = {"cwes", "references", "configurations"}
     BOUNDS = ("version_start_including", "version_start_excluding", "version_end_including", "version_end_excluding")
+    #: What the content hash is made of: what NVD says about the CVE and which configurations are vulnerable. A
+    #: change of any of it flags a decision made before; new links or NVD's analysis status do not.
+    HASHED = {
+        "cve_id",
+        "description",
+        "cvss_version",
+        "cvss_score",
+        "base_severity",
+        "cvss_vector",
+        "cwes",
+        "configurations",
+    }
 
     # --- writing --------------------------------------------------------
     def write(self, session, cves: list[tuple[Cve, CveCreate]]) -> None:
@@ -28,6 +42,7 @@ class CveStore:
         for cve, item in cves:
             for name in CveCreate.model_fields.keys() - self.LISTS:
                 setattr(cve, name, getattr(item, name))
+            cve.content_hash = self.digest(item)
             session.add_all(CveCwe(cve_id=cve.id, cwe=cwe) for cwe in dict.fromkeys(item.cwes))
             session.add_all(CveReference(cve_id=cve.id, url=r.url, tags=", ".join(r.tags)) for r in item.references)
             session.add_all(self.matches(cve.id, item.configurations))
@@ -70,7 +85,17 @@ class CveStore:
             )
         )
 
+    def digest(self, item: CveCreate) -> str:
+        """The content hash of a CVE; the same for the CVE as sent and as read back."""
+        content = item.model_dump(mode="json", include=self.HASHED)
+        content["cwes"] = sorted(set(content["cwes"]))
+        return hashlib.sha256(json.dumps(content, sort_keys=True).encode()).hexdigest()
+
     # --- reading --------------------------------------------------------
+    def stored(self, session, cve: Cve) -> CveCreate:
+        """A CVE as it was sent, read back."""
+        return CveCreate.model_validate({**cve.model_dump(), **self.lists(session, cve.id)})
+
     def configurations(self, session, ids: list[int]) -> dict[int, list[CpeConfiguration]]:
         """The vulnerable configurations of each CVE, rebuilt in NVD's order. A CVE with none is left out."""
         rows = session.exec(

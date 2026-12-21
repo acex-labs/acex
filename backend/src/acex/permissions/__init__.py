@@ -83,7 +83,7 @@ _ALL = (
     Permission("audit.sessions.read", "read what one session did, given its id, without who it was", AUDIT),
     Permission(
         "vulnerabilities.accept_risk",
-        "accept the risk of a vulnerability, or grant it an exception until a review date",
+        "grant a vulnerability an exception: no action needed until a date",
         VULNERABILITIES,
     ),
     Permission("observability.metrics.read", "read metrics, the time series that telemetry collects", OBSERVABILITY),

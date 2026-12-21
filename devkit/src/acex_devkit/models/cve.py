@@ -1,9 +1,9 @@
 """CVEs: what NVD says about a vulnerability, whether the inventory is affected, and how it is being handled.
 
 Three things are kept apart. The NVD data is refreshed on every scan. Applicability is worked out by ACEX against the
-inventory, and changes by itself when a device is upgraded or added. The state is what people decided, and only
-people change it, except that a decision is reopened when it no longer covers what is affected or its review date
-has passed.
+inventory, and changes by itself when a device is upgraded or added. The assessment is what people decided, and only
+people change it, except that a decision is reopened when it no longer covers what is affected or it has expired. A
+decision is flagged when NVD has changed the CVE since it was made.
 """
 
 import re
@@ -34,21 +34,22 @@ class CveApplicability(StrEnum):
     not_applicable = "not_applicable"  # the CVE is for a platform in the inventory, but no asset's version or model
 
 
-class CveStatus(StrEnum):
-    """Where people are with the CVE."""
-
-    new = "new"
-    seen = "seen"
-    acknowledged = "acknowledged"
-
-
 class CveAssessment(StrEnum):
-    """What was decided when the CVE was acknowledged."""
+    """What people decided about the CVE. A CVE without one is untriaged."""
 
-    remediate = "remediate"  # to be fixed; resolved once nothing is affected any more
-    not_applicable = "not_applicable"  # matches on paper but does not concern us, e.g. the feature is not used
-    risk_accepted = "risk_accepted"  # a lasting decision to live with it
-    exception = "exception"  # knowingly left as it is for a limited time; has a review date
+    remediate = "remediate"  # to be fixed, the rationale saying how; resolved once nothing is affected any more
+    not_applicable = "not_applicable"  # affected on paper but not of concern, e.g. the feature is off or shielded
+    exception = "exception"  # no action needed until a date, the rationale saying why it is acceptable
+
+
+class CveHandling(StrEnum):
+    """Where a CVE is in its handling. Every CVE has exactly one, so the counts of a list add up."""
+
+    untriaged = "untriaged"  # nothing decided yet
+    updated = "updated"  # decided, but NVD has changed the CVE since: the decision is to be looked at again
+    remediate = "remediate"
+    not_applicable = "not_applicable"
+    exception = "exception"
 
 
 class CveApiKeyUpdate(BaseModel):
@@ -94,25 +95,25 @@ class CveCreate(CveBase):
 
 
 class CveStateUpdate(BaseModel):
-    """The whole state of a CVE as a person sets it. An assessment belongs to an acknowledgement, and an exception
-    always has a review date."""
+    """The whole state of a CVE as a person sets it; no assessment takes it back to untriaged. Every assessment has a
+    rationale: the action planned, or why the CVE does not concern us or needs no action. An exception holds until
+    `valid_until`; a decision that the CVE does not apply may, and a remediation does not."""
 
-    status: CveStatus
     assessment: CveAssessment | None = None
-    comment: str | None = None
-    review_by: date | None = None
+    rationale: Annotated[str, StringConstraints(strip_whitespace=True)] | None = None
+    valid_until: date | None = None
 
     @model_validator(mode="after")
     def _consistent(self):
-        if self.status == CveStatus.acknowledged and self.assessment is None:
-            raise ValueError("an acknowledged CVE needs an assessment")
-        if self.status != CveStatus.acknowledged and (self.assessment is not None or self.review_by is not None):
-            raise ValueError("assessment and review_by are set when acknowledging")
-        if self.assessment == CveAssessment.exception and self.review_by is None:
-            raise ValueError("an exception needs a review_by date")
+        if self.assessment is not None and not self.rationale:
+            raise ValueError("an assessment needs a rationale")
+        if self.assessment == CveAssessment.exception and self.valid_until is None:
+            raise ValueError("an exception needs a valid_until date")
+        if self.valid_until is not None and self.assessment in (None, CveAssessment.remediate):
+            raise ValueError("valid_until is set on an exception or a decision that the CVE does not apply")
         return self
 
-    @field_serializer("review_by")
+    @field_serializer("valid_until")
     def serialize_date(self, value: date | None) -> str | None:
         return value.isoformat() if value is not None else None
 
@@ -120,10 +121,9 @@ class CveStateUpdate(BaseModel):
 class CveStateResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
-    status: CveStatus = CveStatus.new
     assessment: CveAssessment | None = None
-    comment: str | None = None
-    review_by: date | None = None
+    rationale: str | None = None
+    valid_until: date | None = None
     #: Assets affected when the assessment was made. More than this reopens it.
     assessed_assets: int | None = None
     updated_by: str | None = None
@@ -145,12 +145,12 @@ class CveListItem(PersistedResponse):
     applicability: CveApplicability
     affected_assets: int = 0
     state: CveStateResponse
-    #: Acknowledged for remediation, and no asset runs what it describes any more.
+    handling: CveHandling = CveHandling.untriaged
+    #: To be remediated, and no asset runs what it describes any more.
     resolved: bool = False
-    #: Acknowledged with a review date that has passed. A risk accepted until then, or an exception, is in the
-    #: backlog once it is.
-    overdue: bool = False
-    #: In the backlog: acknowledged for remediation, or a decision to live with it that is overdue while it applies.
+    #: Assessed with a valid_until date that has passed. An expired exception is in the backlog.
+    expired: bool = False
+    #: In the backlog: to be remediated, or an exception that has expired while the CVE applies.
     backlog: bool = False
 
 
@@ -175,8 +175,9 @@ class CveResponse(PersistedResponse, CveBase):
     affected_assets: int = 0
     evaluated_at: datetime | None = None
     state: CveStateResponse
+    handling: CveHandling = CveHandling.untriaged
     resolved: bool = False
-    overdue: bool = False
+    expired: bool = False
     backlog: bool = False
     #: Every asset whose platform the CVE names, affected or not.
     assets: list[CveAffectedAsset] = Field(default_factory=list)
@@ -189,8 +190,8 @@ class CveList(PaginatedResponse[CveListItem]):
 
     #: CVEs per applicability among those matching every filter except applicability. Every value is present.
     applicability_counts: dict[CveApplicability, int] = {}
-    #: CVEs per status among those matching every filter except status. Every value is present.
-    status_counts: dict[CveStatus, int] = {}
+    #: CVEs per handling among those matching every filter except handling. Every value is present.
+    handling_counts: dict[CveHandling, int] = {}
 
 
 class CveEventResponse(BaseModel):
