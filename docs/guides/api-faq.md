@@ -138,8 +138,8 @@ A guarded route asks for one of them, and its description in the API reference n
 it lists it among its roles. A role with any other name counts for nothing in the API, also one called `admin`.
 `GET /api/v1/auth/permissions` lists the permissions and how the checks of this installation are set.
 `GET /api/v1/auth/me` shows what your own token holds: its roles, also those that give nothing, and each permission
-with the roles that give it. A role made of permissions in Keycloak reaches the token as the permissions themselves,
-so they are listed as given by their own names.
+with its grants, the roles that give it and where (`scope`, null for everywhere). A role made of permissions in
+Keycloak reaches the token as the permissions themselves, so they are listed as given by their own names.
 
 `operations.jobs` lets a person list, read, queue again, cancel and delete the jobs they started. To do the same with
 the jobs other people started, they also need `operations.jobs.all`. Without it, the job list holds only their own jobs,

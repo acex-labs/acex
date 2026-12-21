@@ -383,13 +383,17 @@ def grants_of(claims: dict) -> dict[str, list[str]]:
 
 def caller_overview(claims: dict) -> dict:
     """Who the caller is and what their token holds, for `GET /auth/me`: every role the token lists, also those that
-    give nothing, and each permission with the roles that give it. Whether a permission is checked at all is in
-    `authorization_overview`."""
+    give nothing, and each permission with its grants, the roles that give it and where. A grant's scope is None for
+    everywhere; a role limited to some devices (`<permission>@<scope>`) gives nothing yet. Whether a permission is
+    checked at all is in `authorization_overview`."""
     return {
         "name": actor_of(claims),
         "subject": claims.get("sub"),
         "roles": sorted(roles_of(claims)),
-        "permissions": [{"name": name, "granted_by": roles} for name, roles in grants_of(claims).items()],
+        "permissions": [
+            {"name": name, "grants": [{"role": role, "scope": None} for role in roles]}
+            for name, roles in grants_of(claims).items()
+        ],
     }
 
 

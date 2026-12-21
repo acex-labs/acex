@@ -212,9 +212,10 @@ class TestTheCaller:
         body = answer.json()
         assert (body["name"], body["subject"]) == ("alice", "someone")
         assert body["roles"] == ["inspector", "offline_access", "operations.*"]
-        granted = {p["name"]: p["granted_by"] for p in body["permissions"]}
+        granted = {p["name"]: [g["role"] for g in p["grants"]] for p in body["permissions"]}
         assert granted["operations.inspect"] == ["inspector", "operations.*"]
         assert granted["operations.execute"] == ["operations.*"]
+        assert all(g["scope"] is None for p in body["permissions"] for g in p["grants"])
         assert set(granted) == {name for name in PERMISSIONS if name.startswith("operations.")}
         assert [p["name"] for p in body["permissions"]] == [name for name in PERMISSIONS if name in granted]
 
@@ -226,7 +227,11 @@ class TestTheCaller:
         }
         body = self.me(claims).json()
         assert body["roles"] == ["network-operator", "workflows.run"]
-        assert body["permissions"] == [{"name": "workflows.run", "granted_by": ["workflows.run"]}]
+        assert body["permissions"] == [{"name": "workflows.run", "grants": [{"role": "workflows.run", "scope": None}]}]
+
+    def should_list_a_role_limited_to_some_devices_but_give_nothing_by_it_yet(self):
+        body = self.me(_claims("operations.apply@region:north")).json()
+        assert (body["roles"], body["permissions"]) == (["operations.apply@region:north"], [])
 
     def should_hold_nothing_without_a_role_that_gives_something(self):
         body = self.me({"sub": "someone"}).json()
