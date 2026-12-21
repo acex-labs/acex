@@ -3,7 +3,7 @@ from datetime import UTC, date, datetime
 from acex.audit import SYSTEM, AuditLog
 from acex.cve.applicability import Applicability, CveInventory, CveMatches, InventoryAsset
 from acex.cve.store import CveStore
-from acex.models.cve import Cve, CveCpeMatch, CveManualTarget, CveState, CveSyncState
+from acex.models.cve import Cve, CveCpeMatch, CveManualTarget, CveMatch, CveState, CveSyncState
 from acex_devkit.models.cpe import Cpe
 from acex_devkit.models.cve import (
     CveApplicability,
@@ -151,36 +151,43 @@ class CveManager:
 
     #: The severities a node's exposure is counted in.
     EXPOSED_SEVERITIES = ("critical", "high")
+    #: The handlings that are to be triaged: nothing decided, or NVD changed the CVE since it was.
+    TO_TRIAGE = (CveHandling.untriaged, CveHandling.updated)
 
     def exposure(self) -> dict[int, dict[str, int]]:
         """Per node, the CVEs that affect one of its assets and are not resolved, by severity, and how many of them
-        nobody has triaged yet. A CVE assessed as not concerning us does not count; one with an exception still
-        does, since the node still runs it."""
+        are to be triaged (counted as `untriaged`). A CVE assessed as not concerning us does not count; one with an
+        exception still does, since the node still runs it."""
         assets = self.inventory.read()
         self.reconcile(assets)
-        exposure: dict[int, dict[str, int]] = {}
+        applicability = Applicability(assets)
         session = next(self.db.get_session())
         try:
             rows = session.exec(
-                self.joined(Cve, CveState).where(
+                self.joined(Cve.id, Cve.base_severity, self.handling_of(), CveMatch.platform_hash)
+                .join(CveMatch, CveMatch.cve_hash == Cve.content_hash)
+                .where(
+                    CveMatch.verdict == CveApplicability.affected.value,
                     Cve.applicability == CveApplicability.affected.value,
                     not_(self.is_resolved()),
                     or_(CveState.assessment.is_(None), CveState.assessment != CveAssessment.not_applicable.value),
                 )
             ).all()
-            verdicts = self.matches.read(session, [cve.content_hash for cve, _ in rows])
-            for cve, state in rows:
-                of_cve = verdicts[cve.content_hash]
-                nodes = {a.node_id for a in assets if of_cve.get(a.platform_hash) == CveApplicability.affected}
-                severity = (cve.base_severity or "").lower()
-                for node_id in nodes:
-                    counts = exposure.setdefault(node_id, {s: 0 for s in (*self.EXPOSED_SEVERITIES, "untriaged")})
-                    if severity in self.EXPOSED_SEVERITIES:
-                        counts[severity] += 1
-                    if state.assessment is None:
-                        counts["untriaged"] += 1
         finally:
             session.close()
+        nodes: dict[int, set[int]] = {}
+        facts: dict[int, tuple[str, bool]] = {}
+        for cve_id, severity, handling, platform_hash in rows:
+            nodes.setdefault(cve_id, set()).update(applicability.nodes.get(platform_hash, ()))
+            facts[cve_id] = ((severity or "").lower(), handling in self.TO_TRIAGE)
+        exposure: dict[int, dict[str, int]] = {}
+        for cve_id, (severity, to_triage) in facts.items():
+            for node_id in nodes[cve_id]:
+                counts = exposure.setdefault(node_id, {s: 0 for s in (*self.EXPOSED_SEVERITIES, "untriaged")})
+                if severity in self.EXPOSED_SEVERITIES:
+                    counts[severity] += 1
+                if to_triage:
+                    counts["untriaged"] += 1
         return exposure
 
     def get(self, id: int) -> CveResponse | None:

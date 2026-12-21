@@ -460,6 +460,79 @@ def test_a_cve_stored_without_a_hash_gets_one_and_its_decision_is_not_flagged():
         assert session.get(Cve, item.id).content_hash == content
 
 
+# --- exposure ---------------------------------------------------------------
+
+
+def node_of(db, hostname):
+    with Session(db.engine) as session:
+        logical = session.exec(select(LogicalNode).where(LogicalNode.hostname == hostname)).one()
+        return session.exec(select(Node).where(Node.logical_node_id == logical.id)).one().id
+
+
+def test_exposure_counts_per_node_what_affects_it_by_severity_and_what_is_to_be_triaged():
+    db = _Db()
+    db.add_asset("cisco", "cisco_iosxe", "17.9.4a", hostname="sw1")
+    db.add_asset("cisco", "cisco_iosxe", "17.12.3a", hostname="sw2")
+    manager = CveManager(db)
+    critical, high, medium = manager.bulk_create(
+        [
+            cve("CVE-2026-0001", nvd_configuration(IOSXE_1794A), base_severity="CRITICAL"),
+            cve("CVE-2026-0002", nvd_configuration(IOSXE_BEFORE_17_12), base_severity="HIGH"),
+            cve("CVE-2026-0003", nvd_configuration(IOSXE_1794A), base_severity="MEDIUM"),
+        ]
+    )
+    manager.set_state(high.id, rationale("remediate"), "alice")
+
+    assert manager.exposure() == {node_of(db, "sw1"): {"critical": 1, "high": 1, "untriaged": 2}}
+
+
+def test_exposure_leaves_out_what_does_not_concern_us_and_what_is_resolved_but_counts_exceptions():
+    db = _Db()
+    asset_id = db.add_asset("cisco", "cisco_iosxe", "17.9.4a", hostname="sw1")
+    manager = CveManager(db)
+    excepted, not_concerned, remediated = manager.bulk_create(
+        [
+            cve("CVE-2026-0001", nvd_configuration(IOSXE_1794A), base_severity="CRITICAL"),
+            cve("CVE-2026-0002", nvd_configuration(IOSXE_1794A), base_severity="CRITICAL"),
+            cve("CVE-2026-0003", nvd_configuration(IOSXE_1794A), base_severity="HIGH"),
+        ]
+    )
+    tomorrow = datetime.now(UTC).date() + timedelta(days=1)
+    manager.set_state(excepted.id, rationale("exception", tomorrow), "bob")
+    manager.set_state(not_concerned.id, rationale("not_applicable"), "bob")
+    manager.set_state(remediated.id, rationale("remediate"), "bob")
+    sw1 = node_of(db, "sw1")
+    assert manager.exposure() == {sw1: {"critical": 1, "high": 1, "untriaged": 0}}
+
+    db.upgrade(asset_id, "17.12.3a")  # remediated: none of them applies any more
+
+    assert manager.exposure() == {}
+
+
+def test_exposure_counts_a_cve_changed_since_it_was_assessed_as_to_be_triaged():
+    db = _Db()
+    db.add_asset("cisco", "cisco_iosxe", "17.9.4a", hostname="sw1")
+    manager = CveManager(db)
+    [item] = manager.bulk_create([cve("CVE-2026-0001", nvd_configuration(IOSXE_1794A), description="A flaw.")])
+    manager.set_state(item.id, rationale("remediate"), "alice")
+    assert manager.exposure()[node_of(db, "sw1")]["untriaged"] == 0
+
+    manager.bulk_create([cve("CVE-2026-0001", nvd_configuration(IOSXE_1794A), description="A worse flaw.")])
+
+    assert manager.exposure()[node_of(db, "sw1")]["untriaged"] == 1
+
+
+def test_exposure_counts_a_cve_once_for_a_cluster_whatever_members_it_affects():
+    db = _Db()
+    first = db.add_asset("cisco", "cisco_iosxe", "17.9.4a")
+    second = db.add_asset("cisco", "cisco_iosxe", "17.9.5")
+    db.add_cluster("core1", first, second)
+    manager = CveManager(db)
+    manager.bulk_create([cve("CVE-2026-0001", nvd_configuration(IOSXE_BEFORE_17_12), base_severity="CRITICAL")])
+
+    assert manager.exposure() == {node_of(db, "core1"): {"critical": 1, "high": 0, "untriaged": 1}}
+
+
 # --- API --------------------------------------------------------------------
 
 

@@ -15,7 +15,7 @@ changes it and an asset only when it comes to run another platform.
 import hashlib
 import operator
 import re
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 
 from acex.cve.store import CveStore
@@ -288,6 +288,10 @@ class Applicability:
     def __init__(self, assets: list[InventoryAsset]):
         self.assets = assets
         self.platforms = Counter(a.platform_hash for a in assets)
+        #: The nodes running each platform; a cluster's node once, whichever of its members run it.
+        self.nodes: dict[str, set[int]] = defaultdict(set)
+        for asset in assets:
+            self.nodes[asset.platform_hash].add(asset.node_id)
 
     @property
     def fingerprint(self) -> str:
