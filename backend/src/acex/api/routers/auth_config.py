@@ -1,6 +1,6 @@
 from acex.api import auth as _auth
 from acex.constants import BASE_URL
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 
 
 def create_router(automation_engine):
@@ -22,5 +22,12 @@ def create_router(automation_engine):
         of the checks, where in the token the roles are read and, when the settings name roles, what each holds. For
         whoever makes the roles in the identity provider."""
         return _auth.authorization_overview()
+
+    @router.get("/auth/me")
+    def get_me(user: dict = Depends(_auth.get_current_user)):  # noqa: B008
+        """Who the caller is, every role their token lists, also those that give nothing, and the permissions the
+        roles give, each with the roles that give it. Whether a permission is checked at all is in
+        `GET /auth/permissions`."""
+        return _auth.caller_overview(user)
 
     return router

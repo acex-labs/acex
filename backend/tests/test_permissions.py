@@ -13,8 +13,11 @@ from pathlib import Path
 import pytest
 from acex import permissions
 from acex.api import auth
+from acex.api.routers import auth_config
 from acex.permissions import PERMISSIONS, expand, keycloak_roles, matches, resolve_bundles
 from acex.settings import AuthorizationSettings, Settings
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
 ISSUER = "https://keycloak.example/realms/acex"
 KEYCLOAK_CLAIMS = ("realm_access.roles", "resource_access.{audience}.roles")
@@ -184,6 +187,58 @@ class TestPermissionsOfAToken:
     def should_know_the_roles_of_an_installation_after_it_is_configured_again(self):
         auth.configure_authorization("enforce", KEYCLOAK_CLAIMS)
         assert auth.permissions_of(_claims("inspector")) == set()
+
+
+class TestTheCaller:
+    """`GET /auth/me`: who the caller is, the roles of their token and what each permission they hold comes from."""
+
+    @pytest.fixture(autouse=True)
+    def _configured(self):
+        auth.configure(ISSUER, "acex")
+        auth.configure_authorization("enforce", KEYCLOAK_CLAIMS, "enforce", {"inspector": ["operations.inspect"]})
+
+    @staticmethod
+    def me(claims: dict | None = None):
+        app = FastAPI()
+        app.include_router(auth_config.create_router(None))
+        if claims is not None:
+            app.dependency_overrides[auth.get_current_user] = lambda: claims
+        return TestClient(app).get("/api/v1/auth/me")
+
+    def should_name_the_caller_and_say_which_roles_give_each_permission(self):
+        claims = {**_claims("inspector", "operations.*", "offline_access"), "preferred_username": "alice"}
+        answer = self.me(claims)
+        assert answer.status_code == 200
+        body = answer.json()
+        assert (body["name"], body["subject"]) == ("alice", "someone")
+        assert body["roles"] == ["inspector", "offline_access", "operations.*"]
+        granted = {p["name"]: [g["role"] for g in p["grants"]] for p in body["permissions"]}
+        assert granted["operations.inspect"] == ["inspector", "operations.*"]
+        assert granted["operations.execute"] == ["operations.*"]
+        assert all(g["scope"] is None for p in body["permissions"] for g in p["grants"])
+        assert set(granted) == {name for name in PERMISSIONS if name.startswith("operations.")}
+        assert [p["name"] for p in body["permissions"]] == [name for name in PERMISSIONS if name in granted]
+
+    def should_list_what_keycloak_gives_as_the_permissions_themselves(self):
+        claims = {
+            "sub": "someone",
+            "realm_access": {"roles": ["network-operator"]},
+            "resource_access": {"acex": {"roles": ["workflows.run"]}},
+        }
+        body = self.me(claims).json()
+        assert body["roles"] == ["network-operator", "workflows.run"]
+        assert body["permissions"] == [{"name": "workflows.run", "grants": [{"role": "workflows.run", "scope": None}]}]
+
+    def should_list_a_role_limited_to_some_devices_but_give_nothing_by_it_yet(self):
+        body = self.me(_claims("operations.apply@region:north")).json()
+        assert (body["roles"], body["permissions"]) == (["operations.apply@region:north"], [])
+
+    def should_hold_nothing_without_a_role_that_gives_something(self):
+        body = self.me({"sub": "someone"}).json()
+        assert (body["roles"], body["permissions"]) == ([], [])
+
+    def should_need_a_token(self):
+        assert self.me().status_code == 401
 
 
 class TestSettings:
