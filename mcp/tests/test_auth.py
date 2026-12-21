@@ -44,7 +44,7 @@ def test_stdio_has_no_inbound_auth():
     """Over a pipe from a process the user launched there is no request to
     authenticate; the client authenticates as the user itself instead."""
     assert auth_module.settings.is_stdio
-    assert auth_module.build_verifier() is None
+    assert auth_module.build_auth() is None
 
 
 def test_unreachable_backend_refuses_to_start(monkeypatch):
@@ -53,7 +53,7 @@ def test_unreachable_backend_refuses_to_start(monkeypatch):
     monkeypatch.setattr(auth_module.settings, "transport", "http")
     monkeypatch.setattr(auth_module.settings, "api_url", "http://127.0.0.1:1")
     with pytest.raises(auth_module.AuthUnavailableError):
-        auth_module.build_verifier()
+        auth_module.build_auth()
 
 
 def test_auth_disabled_backend_serves_without_auth(monkeypatch):
@@ -63,7 +63,7 @@ def test_auth_disabled_backend_serves_without_auth(monkeypatch):
         return httpx.Response(200, json={"enabled": False}, request=httpx.Request("GET", url))
 
     monkeypatch.setattr(auth_module.httpx, "get", fake_get)
-    assert auth_module.build_verifier() is None
+    assert auth_module.build_auth() is None
 
 
 def _session_sent_for(session_id: str | None) -> str | None:
@@ -111,3 +111,44 @@ def test_the_session_comes_from_the_header_the_caller_sent_or_from_the_mcp_sessi
 
     monkeypatch.setattr(middleware, "get_http_headers", lambda include_all=False: headers)
     assert middleware.session_of_request() == expected
+
+
+ISSUER = "https://keycloak.example/realms/acex"
+
+
+@pytest.fixture
+def backend_with_auth(monkeypatch):
+    """A backend that reports OIDC on, and an issuer whose keys are not fetched."""
+    monkeypatch.setattr(auth_module.settings, "transport", "http")
+
+    def fake_get(url, **kwargs):
+        body = {"enabled": True, "authority": ISSUER, "client_id": "acex"}
+        return httpx.Response(200, json=body, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(auth_module.httpx, "get", fake_get)
+    monkeypatch.setattr(auth_module, "_discover", lambda authority: f"{authority}/protocol/openid-connect/certs")
+
+
+def test_without_a_public_url_clients_bring_their_own_token(backend_with_auth, monkeypatch):
+    monkeypatch.setattr(auth_module.settings, "public_url", None)
+    built = auth_module.build_auth()
+    assert isinstance(built, auth_module.JWTVerifier)
+
+
+def test_with_a_public_url_clients_are_told_where_to_log_in(backend_with_auth, monkeypatch):
+    from fastmcp import FastMCP
+    from starlette.testclient import TestClient
+
+    monkeypatch.setattr(auth_module.settings, "public_url", "https://mcp.example.com")
+    built = auth_module.build_auth()
+    assert isinstance(built, auth_module.RemoteAuthProvider)
+
+    app = FastMCP("ACE-X", auth=built).http_app(path="/mcp")
+    with TestClient(app) as client:
+        metadata = client.get("/.well-known/oauth-protected-resource/mcp")
+        assert metadata.status_code == 200
+        assert metadata.json()["resource"] == "https://mcp.example.com/mcp"
+        assert metadata.json()["authorization_servers"] == [f"{ISSUER}"]
+        refused = client.post("/mcp", json={})
+        assert refused.status_code == 401
+        assert "oauth-protected-resource" in refused.headers["www-authenticate"]

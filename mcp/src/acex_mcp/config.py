@@ -43,6 +43,10 @@ class Settings:
     host: str = field(default_factory=lambda: os.environ.get("ACEX_MCP_HOST", "0.0.0.0"))
     port: int = field(default_factory=lambda: _int("ACEX_MCP_PORT", 8000))
     path: str = field(default_factory=lambda: os.environ.get("ACEX_MCP_PATH", "/mcp"))
+    #: Where MCP clients reach this server, without the path (https://mcp.example.com). With it, the server tells a
+    #: client that has no token where to log in (OAuth protected resource metadata, RFC 9728), so that a client such
+    #: as Claude can start the login itself. Without it, a client has to bring its own token.
+    public_url: str | None = field(default_factory=lambda: os.environ.get("ACEX_MCP_PUBLIC_URL") or None)
 
     #: Per-request timeout against the backend. Some endpoints compile a whole
     #: config tree, so this is generous — but never unbounded, which is what
