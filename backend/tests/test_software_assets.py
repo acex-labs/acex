@@ -5,6 +5,7 @@ import random
 from types import SimpleNamespace
 
 import pytest
+from acex.api import auth
 from acex.api.routers.compliance import create_router
 from acex.compliance import ComplianceService, SoftwareAssets
 from acex.compliance.software import ApprovedVersions, SoftwareCheck
@@ -396,6 +397,7 @@ def api(db, inventory):
         db=db,
     )
     app = FastAPI()
+    app.dependency_overrides[auth.get_current_user] = lambda: {}  # the routes' permissions are tested elsewhere
     app.include_router(create_router(engine))
     return TestClient(app)
 

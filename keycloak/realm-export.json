@@ -13,24 +13,60 @@
         "composites": {
           "client": {
             "acex": [
+              "nodes.read",
+              "nodes.write",
+              "sites.read",
+              "sites.edit",
+              "contacts.read",
+              "contacts.write",
+              "topology.read",
+              "topology.write",
+              "platforms.read",
+              "platforms.write",
+              "policies.read",
+              "policies.write",
+              "compliance.read",
+              "drivers.read",
+              "configurations.read",
+              "configurations.observed.write",
+              "credentials.read",
+              "credentials.write",
               "credentials.reveal",
+              "operations.read",
               "operations.execute",
               "operations.apply",
               "operations.inspect",
               "operations.runs.read",
               "operations.jobs",
               "operations.jobs.all",
+              "workflows.read",
               "workflows.edit",
               "workflows.run",
               "workflows.runs.read",
               "workflows.runs.browse",
               "audit.read",
               "audit.sessions.read",
+              "audit.trail.write",
+              "vulnerabilities.read",
+              "vulnerabilities.write",
               "vulnerabilities.accept_risk",
+              "observability.read",
+              "observability.write",
+              "observability.report",
               "observability.metrics.read",
               "observability.secrets.reveal",
               "oper.read",
-              "oper.write"
+              "oper.write",
+              "collection.read",
+              "collection.write",
+              "collection.report",
+              "git.read",
+              "git.write",
+              "ztp.read",
+              "ztp.write",
+              "ai.read",
+              "ai.use",
+              "bug_reports.write"
             ]
           }
         }
@@ -42,12 +78,22 @@
         "composites": {
           "client": {
             "acex": [
+              "nodes.read",
+              "drivers.read",
+              "configurations.observed.write",
               "credentials.reveal",
-              "observability.secrets.reveal",
               "workflows.runs.read",
               "workers.connect",
               "workers.report",
-              "oper.write"
+              "vulnerabilities.read",
+              "vulnerabilities.write",
+              "observability.read",
+              "observability.report",
+              "observability.secrets.reveal",
+              "oper.write",
+              "collection.read",
+              "collection.report",
+              "ztp.read"
             ]
           }
         }
@@ -56,8 +102,84 @@
     "client": {
       "acex": [
         {
+          "name": "nodes.read",
+          "description": "Allows to read the nodes, their assets, clusters and management connections, and their configurations."
+        },
+        {
+          "name": "nodes.write",
+          "description": "Allows to create, change and delete nodes, assets, clusters and management connections."
+        },
+        {
+          "name": "sites.read",
+          "description": "Allows to read the sites, regions and availability zones."
+        },
+        {
+          "name": "sites.edit",
+          "description": "Allows to create, change and delete regions, availability zones and sites, and decide where a site is."
+        },
+        {
+          "name": "contacts.read",
+          "description": "Allows to read the contacts and what they are assigned to."
+        },
+        {
+          "name": "contacts.write",
+          "description": "Allows to create, change, assign and delete contacts."
+        },
+        {
+          "name": "topology.read",
+          "description": "Allows to read the topology and where its nodes are drawn."
+        },
+        {
+          "name": "topology.write",
+          "description": "Allows to move and reset where the nodes of the topology are drawn."
+        },
+        {
+          "name": "platforms.read",
+          "description": "Allows to read the hardware platforms and which models are enabled."
+        },
+        {
+          "name": "platforms.write",
+          "description": "Allows to enable and disable hardware models."
+        },
+        {
+          "name": "policies.read",
+          "description": "Allows to read the software policies."
+        },
+        {
+          "name": "policies.write",
+          "description": "Allows to create, change and delete software policies."
+        },
+        {
+          "name": "compliance.read",
+          "description": "Allows to read how compliant the nodes are with their configuration and software."
+        },
+        {
+          "name": "drivers.read",
+          "description": "Allows to list the installed drivers and download their packages."
+        },
+        {
+          "name": "configurations.read",
+          "description": "Allows to read the configuration components and compute configuration from them, which changes nothing."
+        },
+        {
+          "name": "configurations.observed.write",
+          "description": "Allows to send the configuration a collector read from a node."
+        },
+        {
+          "name": "credentials.read",
+          "description": "Allows to read the stored logins without their secrets, and which nodes and sites use them."
+        },
+        {
+          "name": "credentials.write",
+          "description": "Allows to create, change and delete stored logins, and give them to nodes and sites."
+        },
+        {
           "name": "credentials.reveal",
           "description": "Allows to read the stored login of a device in the clear."
+        },
+        {
+          "name": "operations.read",
+          "description": "Allows to list the actions, the kinds of jobs, the changes of configuration and the tree of a patch."
         },
         {
           "name": "operations.execute",
@@ -82,6 +204,10 @@
         {
           "name": "operations.jobs.all",
           "description": "Allows to list, read, queue again, cancel, delete and purge the jobs other people started."
+        },
+        {
+          "name": "workflows.read",
+          "description": "Allows to list and read workflow definitions, and check a graph."
         },
         {
           "name": "workflows.edit",
@@ -116,8 +242,32 @@
           "description": "Allows to read what one session did, given its id, without who it was."
         },
         {
+          "name": "audit.trail.write",
+          "description": "Allows to send the click trail of the web interface for one's own session."
+        },
+        {
+          "name": "vulnerabilities.read",
+          "description": "Allows to read the vulnerabilities, what they apply to and what was decided about them."
+        },
+        {
+          "name": "vulnerabilities.write",
+          "description": "Allows to sync and triage vulnerabilities, choose what they are looked up for, and set the key of the lookup."
+        },
+        {
           "name": "vulnerabilities.accept_risk",
           "description": "Allows to grant a vulnerability an exception: no action needed until a date."
+        },
+        {
+          "name": "observability.read",
+          "description": "Allows to read the telemetry agents, the outputs and the Grafana dashboards and data sources."
+        },
+        {
+          "name": "observability.write",
+          "description": "Allows to create, change and delete telemetry agents, their nodes and their rules."
+        },
+        {
+          "name": "observability.report",
+          "description": "Allows to acknowledge, as a telemetry agent, the configuration it runs."
         },
         {
           "name": "observability.metrics.read",
@@ -134,6 +284,46 @@
         {
           "name": "oper.write",
           "description": "Allows to send the operational state a collector read from a node."
+        },
+        {
+          "name": "collection.read",
+          "description": "Allows to read the collection agents and what each of them collects."
+        },
+        {
+          "name": "collection.write",
+          "description": "Allows to create, change and delete collection agents, their nodes and their rules."
+        },
+        {
+          "name": "collection.report",
+          "description": "Allows to acknowledge and send, as a collection agent, what it collected."
+        },
+        {
+          "name": "git.read",
+          "description": "Allows to read the git repositories, their files and their open merge requests."
+        },
+        {
+          "name": "git.write",
+          "description": "Allows to add, change, sync and remove git repositories, and send merge requests."
+        },
+        {
+          "name": "ztp.read",
+          "description": "Allows to read the zero-touch settings, the discovered devices, the calls and the DHCP configuration."
+        },
+        {
+          "name": "ztp.write",
+          "description": "Allows to change the zero-touch settings, approve or reject discovered devices, and enroll, provision, reset or cancel them."
+        },
+        {
+          "name": "ai.read",
+          "description": "Allows to list the AI providers and their models."
+        },
+        {
+          "name": "ai.use",
+          "description": "Allows to ask the AI assistant, and have it analyse a configuration."
+        },
+        {
+          "name": "bug_reports.write",
+          "description": "Allows to send a bug report or a feature request."
         }
       ]
     }

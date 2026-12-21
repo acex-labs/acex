@@ -1,5 +1,8 @@
+from acex.api import auth as _auth
 from acex.constants import BASE_URL
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
+
+_READ = Depends(_auth.require_permission("operations.read"))
 
 
 def create_router(automation_engine):
@@ -8,6 +11,6 @@ def create_router(automation_engine):
 
     dcm = automation_engine.device_config_manager
 
-    router.add_api_route("/configuration/changes", dcm.list_changes, methods=["GET"], tags=tags)
+    router.add_api_route("/configuration/changes", dcm.list_changes, methods=["GET"], tags=tags, dependencies=[_READ])
 
     return router

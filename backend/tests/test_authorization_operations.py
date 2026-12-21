@@ -40,36 +40,27 @@ DEV_REALM = Path(__file__).resolve().parents[2] / "keycloak" / "realm-export.jso
 #: Two roles as an installation can make them in its identity provider, and as the realm of the Docker Compose setup
 #: does: `acex-admin` for people and `acex-service` for the agents and workers. What each is made of is spelled out
 #: here, so that the tests say who gets past what.
-PERSON_HOLDS = frozenset(
-    {
-        "credentials.reveal",
-        "operations.execute",
-        "operations.apply",
-        "operations.inspect",
-        "operations.runs.read",
-        "operations.jobs",
-        "operations.jobs.all",
-        "workflows.edit",
-        "workflows.run",
-        "workflows.runs.read",
-        "workflows.runs.browse",
-        "audit.read",
-        "audit.sessions.read",
-        "vulnerabilities.accept_risk",
-        "observability.metrics.read",
-        "observability.secrets.reveal",
-        "oper.read",
-        "oper.write",
-    }
-)
+#: What the two roles of the realm of the docker-compose setup are made of: a person gets every permission but the two
+#: of a worker, and the agents and workers get what they call.
+PERSON_HOLDS = frozenset(set(PERMISSIONS) - {"workers.connect", "workers.report"})
 SERVICE_HOLDS = frozenset(
     {
+        "nodes.read",
+        "configurations.observed.write",
+        "drivers.read",
         "credentials.reveal",
-        "observability.secrets.reveal",
         "workflows.runs.read",
         "workers.connect",
         "workers.report",
+        "vulnerabilities.read",
+        "vulnerabilities.write",
+        "observability.read",
+        "observability.report",
+        "observability.secrets.reveal",
         "oper.write",
+        "collection.read",
+        "collection.report",
+        "ztp.read",
     }
 )
 
@@ -129,6 +120,13 @@ POLICY: dict[tuple[str, str], str] = {
     ("GET", f"{API}/operations/workflows/runs/{{run_id}}"): "workflows.runs.read",
     ("GET", f"{API}/operations/workflows/runs/{{run_id}}/steps/{{job_id}}"): "workflows.runs.browse",
     ("GET", f"{API}/operations/workflows/runs/{{run_id}}/artifacts"): "workflows.runs.read",
+    # Reading what there is to order and how a workflow is built changes and shows nothing of the devices.
+    ("GET", f"{API}/operations/patch/tree"): "operations.read",
+    ("GET", f"{API}/operations/actions"): "operations.read",
+    ("GET", f"{API}/workers/job_types"): "operations.read",
+    ("POST", f"{API}/operations/workflows/check"): "workflows.read",
+    ("GET", f"{API}/operations/workflows"): "workflows.read",
+    ("GET", f"{API}/operations/workflows/{{workflow_id}}"): "workflows.read",
     # What a worker does.
     ("POST", f"{API}/workers/connect"): "workers.connect",
     ("PATCH", f"{API}/workers/jobs/{{job_id}}"): "workers.report",
@@ -143,14 +141,8 @@ POLICY: dict[tuple[str, str], str] = {
 
 #: Routes of the same routers that stay open to every valid token: they answer from the code or from saved
 #: definitions and reach no device.
-OPEN = {
-    ("GET", f"{API}/operations/patch/tree"),
-    ("GET", f"{API}/operations/actions"),
-    ("GET", f"{API}/workers/job_types"),
-    ("POST", f"{API}/operations/workflows/check"),
-    ("GET", f"{API}/operations/workflows"),
-    ("GET", f"{API}/operations/workflows/{{workflow_id}}"),
-}
+#: Routes of these routers that need no permission: none, since every route names one.
+OPEN: set[tuple[str, str]] = set()
 
 
 @pytest.fixture(autouse=True)
@@ -392,11 +384,8 @@ class TestLog:
             "'bob' does not hold the permission workers.connect (held by the roles night-shift); its roles are "
             "acex-admin, acex-service, acex-viewer. Set"
         ) in named
-        assert (
-            "'acex-worker' does not hold the permission operations.execute; its roles are acex-service, "
-            "credentials.reveal, observability.secrets.reveal, offline_access, oper.write, workers.connect, "
-            "workers.report, workflows.runs.read. Set"
-        ) in worker
+        roles = ", ".join(sorted({"acex-service", "offline_access", *SERVICE_HOLDS}))
+        assert f"'acex-worker' does not hold the permission operations.execute; its roles are {roles}. Set" in worker
 
     def should_say_it_once_per_caller_and_route(self, stub_app, caplog):
         _configure("log")

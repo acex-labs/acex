@@ -142,8 +142,10 @@ class TestEnforce:
         assert response.json()["detail"] == "Requires the permission credentials.reveal"
         assert "password" not in response.text
 
-    def should_leave_the_other_credential_routes_as_they_are(self):
-        assert _client("enforce", NO_ROLES).get("/api/v1/inventory/credentials").status_code == 200
+    def should_ask_the_other_credential_routes_for_permissions_of_their_own(self):
+        reader = {"sub": "r", "resource_access": {"acex": {"roles": ["credentials.read"]}}}
+        assert _client("enforce", NO_ROLES).get("/api/v1/inventory/credentials").status_code == 403
+        assert _client("enforce", reader).get("/api/v1/inventory/credentials").status_code == 200
 
     def should_read_the_permission_from_the_scope_of_a_token_when_the_settings_say_so(self):
         scoped, other = {"sub": "x", "scope": "openid credentials.reveal"}, {"sub": "x", "scope": "openid profile"}
@@ -290,10 +292,11 @@ class TestThroughTheApp:
     def should_give_the_secret_only_to_a_token_that_holds_the_permission(self, tokens):
         client, token = tokens
         plain = {"Authorization": f"Bearer {token()}"}
+        writer = {"Authorization": f"Bearer {token(resource_access={'acex': {'roles': ['credentials.write']}})}"}
         created = client.post(
             "/api/v1/inventory/credentials",
             json={"name": "lab", "credential_type": "userpass", "fields": {"username": "u", "password": "hunter2"}},
-            headers=plain,
+            headers=writer,
         )
         assert created.status_code in (200, 201), created.text
         url = f"/api/v1/inventory/credentials/{created.json()['id']}/secret"

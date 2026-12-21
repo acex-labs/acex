@@ -2,6 +2,7 @@ import os
 import platform
 from importlib.metadata import distributions, entry_points, version
 
+from acex.api import auth as _auth
 from acex.constants import BASE_URL
 from fastapi import APIRouter
 
@@ -11,7 +12,7 @@ def hello():
 
 
 def create_router(automation_engine):
-    router = APIRouter(prefix=f"{BASE_URL}/health")
+    router = APIRouter(prefix=f"{BASE_URL}/health", dependencies=[_auth.ANY_TOKEN])
     tags = ["Health"]
 
     def health():

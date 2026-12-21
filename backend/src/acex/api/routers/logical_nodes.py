@@ -1,7 +1,11 @@
 import inspect
 
+from acex.api import auth as _auth
 from acex.constants import BASE_URL
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
+
+_READ = Depends(_auth.require_permission("nodes.read"))
+_WRITE = Depends(_auth.require_permission("nodes.write"))
 
 
 def get_response_model(func):
@@ -24,6 +28,7 @@ def create_router(automation_engine):
         methods=["GET"],
         response_model=get_response_model(plug.filter_options),
         tags=tags,
+        dependencies=[_READ],
     )
 
     for cap in plug.capabilities:
@@ -32,7 +37,14 @@ def create_router(automation_engine):
         method = plug.http_verb(cap)
         response_model = get_response_model(func)
 
-        router.add_api_route(f"/logical_nodes{path}", func, methods=[method], response_model=response_model, tags=tags)
+        router.add_api_route(
+            f"/logical_nodes{path}",
+            func,
+            methods=[method],
+            response_model=response_model,
+            tags=tags,
+            dependencies=[_READ if method == "GET" else _WRITE],
+        )
 
     router.add_api_route(
         "/logical_nodes/{id}/configuration",
@@ -40,6 +52,7 @@ def create_router(automation_engine):
         methods=["GET"],
         response_model=get_response_model(plug.get_configuration),
         tags=tags,
+        dependencies=[_READ],
     )
 
     return router

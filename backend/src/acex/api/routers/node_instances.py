@@ -1,6 +1,7 @@
 import base64
 from datetime import datetime
 
+from acex.api import auth as _auth
 from acex.config_diff import DiffLogicalNode
 from acex.constants import BASE_URL
 from acex.device_configs.device_config_manager import ConfigOutput
@@ -8,8 +9,12 @@ from acex.inventory.node_service import NodeFilterOptions
 from acex.models.device_config import DeviceConfig
 from acex_devkit.models.config_origin import AnnotatedConfigResponse
 from acex_devkit.models.config_snapshot import DeviceConfigUpload
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from fastapi.responses import PlainTextResponse
+
+_READ = Depends(_auth.require_permission("nodes.read"))
+_WRITE = Depends(_auth.require_permission("nodes.write"))
+_UPLOAD = Depends(_auth.require_permission("configurations.observed.write"))
 
 
 def get_response_model(func):
@@ -37,6 +42,7 @@ def create_router(automation_engine):
         methods=["GET"],
         response_model=NodeFilterOptions,
         tags=tags,
+        dependencies=[_READ],
     )
 
     # CRUD
@@ -52,6 +58,7 @@ def create_router(automation_engine):
             response_model=response_model,
             response_model_exclude_none=True,
             tags=tags,
+            dependencies=[_READ if method == "GET" else _WRITE],
         )
 
     # Configuration — desired (rendered text via NED)
@@ -61,6 +68,7 @@ def create_router(automation_engine):
         methods=["GET"],
         response_class=PlainTextResponse,
         tags=tags,
+        dependencies=[_READ],
     )
 
     # Configuration — desired, with each block of text tied to the config component behind it
@@ -70,6 +78,7 @@ def create_router(automation_engine):
         methods=["GET"],
         response_model=AnnotatedConfigResponse,
         tags=tags,
+        dependencies=[_READ],
     )
 
     # Configuration — observed snapshots
@@ -99,15 +108,39 @@ def create_router(automation_engine):
     async def intent_diff(id: str):
         return await differ.diff(node_instance_id=id)
 
-    router.add_api_route("/node_instances/{id}/configuration/observed", list_observed, methods=["GET"], tags=tags)
-    router.add_api_route("/node_instances/{id}/configuration/observed", upload_observed, methods=["POST"], tags=tags)
     router.add_api_route(
-        "/node_instances/{id}/configuration/observed/latest", get_observed_latest, methods=["GET"], tags=tags
+        "/node_instances/{id}/configuration/observed", list_observed, methods=["GET"], tags=tags, dependencies=[_READ]
     )
-    router.add_api_route("/node_instances/{id}/configuration/observed/diff", diff_observed, methods=["GET"], tags=tags)
     router.add_api_route(
-        "/node_instances/{id}/configuration/observed/{config_id}", get_observed_by_id, methods=["GET"], tags=tags
+        "/node_instances/{id}/configuration/observed",
+        upload_observed,
+        methods=["POST"],
+        tags=tags,
+        dependencies=[_UPLOAD],
     )
-    router.add_api_route("/node_instances/{id}/configuration/intent_diff", intent_diff, methods=["GET"], tags=tags)
+    router.add_api_route(
+        "/node_instances/{id}/configuration/observed/latest",
+        get_observed_latest,
+        methods=["GET"],
+        tags=tags,
+        dependencies=[_READ],
+    )
+    router.add_api_route(
+        "/node_instances/{id}/configuration/observed/diff",
+        diff_observed,
+        methods=["GET"],
+        tags=tags,
+        dependencies=[_READ],
+    )
+    router.add_api_route(
+        "/node_instances/{id}/configuration/observed/{config_id}",
+        get_observed_by_id,
+        methods=["GET"],
+        tags=tags,
+        dependencies=[_READ],
+    )
+    router.add_api_route(
+        "/node_instances/{id}/configuration/intent_diff", intent_diff, methods=["GET"], tags=tags, dependencies=[_READ]
+    )
 
     return router

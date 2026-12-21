@@ -2,6 +2,7 @@ import warnings
 from types import SimpleNamespace
 
 import pytest
+from acex.api import auth
 from acex.api.routers.management_connections import create_router
 from acex.constants import BASE_URL
 from acex.management_connections import ManagementConnectionManager
@@ -132,6 +133,7 @@ def test_the_api_accepts_a_patch_of_a_connection(manager):
     first = add(manager, 1, "10.0.0.1", primary=True)
     second = add(manager, 1, "10.0.0.2")
     app = FastAPI()
+    app.dependency_overrides[auth.get_current_user] = lambda: {}  # the routes' permissions are tested elsewhere
     app.include_router(create_router(SimpleNamespace(mgmt_con_manager=manager)))
     client = TestClient(app)
 

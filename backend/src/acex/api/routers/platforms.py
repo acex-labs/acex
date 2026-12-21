@@ -6,6 +6,9 @@ from acex.platforms import PlatformCatalogBuilder, UnknownHardwareModel
 from acex_devkit.models.platform_catalog import PlatformCatalog
 from fastapi import APIRouter, Depends, HTTPException, status
 
+_READ = Depends(_auth.require_permission("platforms.read"))
+_WRITE = Depends(_auth.require_permission("platforms.write"))
+
 
 def _editor(user: dict) -> str:
     """Who changed it: a readable name if the token has one, else its subject."""
@@ -17,14 +20,14 @@ def create_router(automation_engine):
     hardware_models = automation_engine.hardware_models
     builder = PlatformCatalogBuilder(hardware_models)
 
-    @router.get("", response_model=PlatformCatalog)
+    @router.get("", response_model=PlatformCatalog, dependencies=[_READ])
     def list_platforms():
         """Vendors, hardware models and operating systems we have declarations for; per model, the operating
         systems an installed NED supports on it and whether the installation has it enabled."""
         return builder.build()
 
     # A model name may hold a slash (CISCO1941/K9), so it is the rest of the path.
-    @router.put("/enabled_models/{hardware_model:path}", status_code=status.HTTP_204_NO_CONTENT)
+    @router.put("/enabled_models/{hardware_model:path}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[_WRITE])
     def enable_hardware_model(
         hardware_model: str,
         user: dict = Depends(_auth.get_current_user),  # noqa: B008
@@ -34,7 +37,9 @@ def create_router(automation_engine):
         except UnknownHardwareModel as exc:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
 
-    @router.delete("/enabled_models/{hardware_model:path}", status_code=status.HTTP_204_NO_CONTENT)
+    @router.delete(
+        "/enabled_models/{hardware_model:path}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[_WRITE]
+    )
     def disable_hardware_model(hardware_model: str):
         hardware_models.disable(hardware_model)
 

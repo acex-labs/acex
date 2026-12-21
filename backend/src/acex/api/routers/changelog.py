@@ -4,6 +4,7 @@ import gzip
 import hashlib
 from pathlib import Path
 
+from acex.api import auth as _auth
 from acex.changelog import ChangelogResponse, ChangelogService
 from acex.constants import BASE_URL
 from fastapi import APIRouter, Request, Response
@@ -30,7 +31,7 @@ def _matches(header: str | None, etag: str) -> bool:
 
 
 def create_router(automation_engine):
-    router = APIRouter(prefix=BASE_URL, tags=["System"])
+    router = APIRouter(prefix=BASE_URL, tags=["System"], dependencies=[_auth.ANY_TOKEN])
     settings = automation_engine.settings
     service = ChangelogService(
         extra_dir=Path(settings.changelog.extra_dir) if settings.changelog.extra_dir else None,

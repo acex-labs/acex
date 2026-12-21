@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
+from acex.api import auth
 from acex.api.routers.node_instances import create_router
 from acex.device_configs import device_config_manager as module
 from acex.device_configs.device_config_manager import DeviceConfigManager
@@ -157,6 +158,7 @@ class _NodeInstances:
 def test_the_observed_endpoints_return_last_collected_at(manager, clock):
     engine = SimpleNamespace(inventory=SimpleNamespace(node_instances=_NodeInstances()), device_config_manager=manager)
     app = FastAPI()
+    app.dependency_overrides[auth.get_current_user] = lambda: {}  # the routes' permissions are tested elsewhere
     app.include_router(create_router(engine))
     client = TestClient(app)
     url = "/api/v1/inventory/node_instances/1/configuration/observed"

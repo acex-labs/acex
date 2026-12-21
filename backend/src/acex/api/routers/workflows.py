@@ -19,6 +19,8 @@ from acex_devkit.models.workflows import (
 from acex_devkit.workflows.check import WorkflowChecker
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
+_READ = Depends(_auth.require_permission("workflows.read"))
+
 
 def _who(user: dict) -> str:
     return user.get("preferred_username") or user.get("sub") or "anonymous"
@@ -52,7 +54,7 @@ def create_router(automation_engine):
     library = automation_engine.workflows
     runs = automation_engine.workflow_runs
 
-    @router.post("/check", response_model=WorkflowCheck)
+    @router.post("/check", response_model=WorkflowCheck, dependencies=[_READ])
     def check_graph(graph: WorkflowGraph):
         """What keeps a graph from running, what in it is worth a second look, and what each step can read;
         for the builder, as it is drawn."""
@@ -121,7 +123,7 @@ def create_router(automation_engine):
 
     # Workflows
 
-    @router.get("", response_model=list[WorkflowResponse])
+    @router.get("", response_model=list[WorkflowResponse], dependencies=[_READ])
     def list_workflows():
         """Every saved workflow, by name."""
         return library.workflows()
@@ -133,7 +135,7 @@ def create_router(automation_engine):
         except _EXPECTED as exc:
             raise _http(exc) from exc
 
-    @router.get("/{workflow_id}", response_model=WorkflowResponse)
+    @router.get("/{workflow_id}", response_model=WorkflowResponse, dependencies=[_READ])
     def get_workflow(workflow_id: int):
         try:
             return library.workflow(workflow_id)

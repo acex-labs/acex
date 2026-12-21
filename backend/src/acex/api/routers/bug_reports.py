@@ -10,6 +10,8 @@ from acex.constants import BASE_URL
 from acex.models.bug_report import BugReportCreate, BugReportResponse
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 
+_WRITE = Depends(_auth.require_permission("bug_reports.write"))
+
 logger = logging.getLogger("acex.api.bug_reports")
 
 # Slack cannot carry a screenshot; the others keep them.
@@ -33,6 +35,7 @@ def create_router(automation_engine):
             status.HTTP_502_BAD_GATEWAY: {"description": "Every configured target failed: the report was not saved."},
             status.HTTP_503_SERVICE_UNAVAILABLE: {"description": "No target is configured: the report was not saved."},
         },
+        dependencies=[_WRITE],
     )
     async def submit_bug_report(
         payload: BugReportCreate,
