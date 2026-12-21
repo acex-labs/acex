@@ -4,6 +4,21 @@
   "name": "ACEX devkit",
   "releases": [
     {
+      "version": "7.0.0",
+      "date": "2026-12-21",
+      "entries": [
+        {
+          "id": "20261221-cve-assessments",
+          "kind": "changed",
+          "title": "CVE state models have an assessment, a rationale and valid_until",
+          "description": "`CveStatus` is removed and `CveAssessment.risk_accepted` with it.\n`CveStateUpdate` takes `assessment`, `rationale` and `valid_until`; a CVE\nwithout an assessment is untriaged. `CveHandling` says where a CVE is in its\nhandling, `CveListItem.handling` and `CveList.handling_counts` carry it, and\n`overdue` is `expired`.",
+          "breaking": true,
+          "audience": "developer",
+          "refs": []
+        }
+      ]
+    },
+    {
       "version": "6.1.0",
       "date": "2026-12-18",
       "entries": [
