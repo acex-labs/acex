@@ -54,6 +54,8 @@ class RequestRecord:
     path_params: dict[str, str] = field(default_factory=dict)
     status: int | None = 0
     session_id: str | None = None
+    #: The client the call came through, as the token's `azp` names it.
+    client: str | None = None
     #: The last of the calls this one stands for, and how many they were: more than one only for reads that were joined.
     last_at: datetime | None = None
     count: int = 1
@@ -99,6 +101,7 @@ class DatabaseTarget:
                     path_params=json.dumps(r.path_params) if r.path_params else None,
                     status=r.status,
                     session_id=r.session_id,
+                    client=r.client,
                     last_at=r.last_at,
                     count=r.count,
                 )
@@ -142,7 +145,7 @@ class ReadCollapser:
 
     @staticmethod
     def _key(r: RequestRecord) -> tuple:
-        return (r.user_id, r.session_id, r.method, r.route, tuple(sorted(r.path_params.items())), r.status)
+        return (r.user_id, r.client, r.session_id, r.method, r.route, tuple(sorted(r.path_params.items())), r.status)
 
     def add(self, record: RequestRecord) -> list[RequestRecord]:
         """Take a record. Returns what is ready to be written: the record itself when it cannot be joined, and what has
@@ -248,6 +251,7 @@ class RequestRecorder:
             path_params={k: str(v) for k, v in (scope.get("path_params") or {}).items()},
             status=status,
             session_id=session,
+            client=user.get("azp"),
             collapsible=as_read,
         )
         self._enqueue(record)
@@ -267,6 +271,7 @@ class RequestRecorder:
                     route=event.path,
                     status=None,
                     session_id=session_id,
+                    client=claims.get("azp"),
                     kind=event.kind,
                     label=event.label,
                 )

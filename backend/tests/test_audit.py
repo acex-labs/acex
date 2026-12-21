@@ -1,13 +1,16 @@
 """The audit log: who did what. Jobs people start and handle are audited where the job manager carries them out."""
 
+import asyncio
 from types import SimpleNamespace
 
 import pytest
 from acex.api import auth as _auth
+from acex.api.actor import bind_actor
 from acex.api.routers.audit import create_router
 from acex.audit import AuditLog
 from acex.jobs import JobManager
 from acex.jobs.registry import JobType, JobTypeRegistry
+from acex.models.authorship import CLIENT
 from acex_devkit.models.job import JobState
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -92,6 +95,29 @@ def test_the_log_is_filtered_by_actor_action_and_subject():
     assert len(actions(db, action="cve.")) == 0
     assert len(actions(db, subject_type="job", subject_id=str(job.id))) == 1
     assert len(actions(db, q="#")) == 2
+
+
+def test_a_decision_names_the_client_it_was_made_through():
+    db = _Db()
+    jobs = _manager(db)
+    jobs.enqueue("acex.ztp.ping", {"node_id": 1}, created_by="alice")
+    bound = CLIENT.set("acex-aiops")
+    try:
+        jobs.enqueue("acex.ztp.ping", {"node_id": 2}, created_by="alice")
+    finally:
+        CLIENT.reset(bound)
+
+    assert [e.client for e in AuditLog(db).query(actor="alice").items] == ["acex-aiops", None]
+    assert len(AuditLog(db).query(client="acex-aiops").items) == 1
+
+
+def test_the_client_of_a_request_is_the_azp_of_its_token():
+    async def bound(user):
+        await bind_actor(user)
+        return CLIENT.get()
+
+    assert asyncio.run(bound({"sub": "alice", "azp": "acex-aiops"})) == "acex-aiops"
+    assert asyncio.run(bound({})) is None
 
 
 @pytest.mark.parametrize(("roles", "expected"), [([], 403), (["audit.read"], 200)])

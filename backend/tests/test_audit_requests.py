@@ -170,6 +170,15 @@ def test_the_calls_of_a_client_named_in_the_settings_are_not_recorded(make):
     assert len(calls(engine)) == 1
 
 
+def test_a_call_names_the_client_it_came_through(make):
+    build, headers, calls = make
+    engine = build(ON)
+    with TestClient(engine.create_app()) as client:
+        client.post(CREDENTIALS, json=NEW_CREDENTIAL, headers=headers(azp="acex-aiops"))
+        client.post(CREDENTIALS, json=another("by a person"), headers=headers())
+    assert [row.client for row in calls(engine)] == ["acex-aiops", None]
+
+
 def test_a_session_id_that_is_not_one_is_dropped(make):
     build, headers, calls = make
     engine = build(ON)
@@ -273,6 +282,15 @@ def test_identical_reads_are_one_row_with_how_many_they_were_and_when_the_first_
     assert sorted((r.session_id, r.count) for r in rows) == [("tab-1", 1), ("tab-1", 5), ("tab-2", 1)]
     five = next(r for r in rows if r.count == 5)
     assert five.last_at >= five.at
+
+
+def test_reads_through_another_client_are_not_joined(make):
+    build, headers, calls = make
+    engine = build(READS)
+    with TestClient(engine.create_app()) as client:
+        for azp in ("acex", "acex", "acex-aiops"):
+            client.get(CREDENTIALS, headers={**headers(sub="alice", azp=azp), "X-ACEX-Session": "tab-1"})
+    assert sorted((r.client, r.count) for r in calls(engine)) == [("acex", 2), ("acex-aiops", 1)]
 
 
 def test_a_row_for_every_read_when_joining_is_off(make):

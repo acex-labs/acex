@@ -30,6 +30,9 @@ SYSTEM = "system"
 #: The user acting in the request being served, as `acex.api.auth.actor_of` names them. None outside a request:
 #: background loops and startup.
 ACTOR: ContextVar[str | None] = ContextVar("acex_actor", default=None)
+#: The client the request came through, as the token's `azp` names it: the web interface, an agent, the AI assistant or
+#: an AI client over MCP. None outside a request.
+CLIENT: ContextVar[str | None] = ContextVar("acex_client", default=None)
 
 AUDIT_FIELDS = ("created_by", "updated_by", "created_at", "updated_at")
 
