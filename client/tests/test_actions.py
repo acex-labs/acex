@@ -170,7 +170,7 @@ def test_cve_query_returns_a_paginated_result(rest):
 
 @respx.mock
 def test_cve_state_targets_and_events_actions(rest):
-    response = {**LIST_ITEM, "created_at": "2026-01-01T00:00:00Z", "state": {"status": "acknowledged"}}
+    response = {**LIST_ITEM, "created_at": "2026-01-01T00:00:00Z", "state": {"assessment": "exception"}}
     state = respx.put("http://test/api/v1/cves/3/state").mock(return_value=Response(200, json=response))
     respx.get("http://test/api/v1/cves/targets").mock(
         return_value=Response(200, json=[{"cpe": "cpe:2.3:o:cisco:ios_xe", "vendor": "cisco", "os": "cisco_iosxe"}])
@@ -192,13 +192,13 @@ def test_cve_state_targets_and_events_actions(rest):
     )
     cves = Cves(rest)
 
-    update = CveStateUpdate(status="acknowledged", assessment="exception", review_by=date(2027, 1, 1))
+    update = CveStateUpdate(assessment="exception", rationale="lab only", valid_until=date(2027, 1, 1))
     updated = cves.set_state(cve_id=3, payload=update)
 
     assert json.loads(state.calls.last.request.content) == {
-        "status": "acknowledged",
         "assessment": "exception",
-        "review_by": "2027-01-01",
+        "rationale": "lab only",
+        "valid_until": "2027-01-01",
     }
     assert isinstance(updated, CveResponse)
     assert [t.cpe for t in cves.targets()] == ["cpe:2.3:o:cisco:ios_xe"]

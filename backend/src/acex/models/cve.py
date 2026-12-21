@@ -1,6 +1,6 @@
 from datetime import UTC, date, datetime
 
-from acex_devkit.models.cve import CveApplicability, CveStatus
+from acex_devkit.models.cve import CveApplicability
 from sqlalchemy import Column, ForeignKey, Integer
 from sqlmodel import Field, Relationship, SQLModel
 
@@ -19,7 +19,10 @@ def cve_fk(primary_key: bool = False):
 
 
 class Cve(SQLModel, table=True):
-    """A CVE as a scan keeps it, with its applicability to the inventory as last worked out."""
+    """A CVE as a scan keeps it, with its applicability to the inventory as last worked out.
+
+    `content_hash` changes when NVD changes what the CVE says or which configurations are vulnerable; `matched_hash`
+    is the content its rows in `cve_match` were worked out from."""
 
     __tablename__ = "cve"
 
@@ -36,6 +39,8 @@ class Cve(SQLModel, table=True):
     kev_added: date | None = None
     kev_due: date | None = None
     kev_action: str | None = None
+    content_hash: str | None = Field(default=None, index=True)
+    matched_hash: str | None = None
     #: A CveApplicability, kept as text so a new value needs no change of a database type.
     applicability: str = Field(default=CveApplicability.unknown.value, index=True)
     affected_assets: int = 0
@@ -97,19 +102,42 @@ class CveCpeMatch(SQLModel, table=True):
 
 
 class CveState(SQLModel, table=True):
-    """What people decided about a CVE. One row for every CVE, created with it; a scan never writes it."""
+    """What people decided about a CVE. One row for every CVE, created with it; a scan never writes it. Without an
+    assessment the CVE is untriaged."""
 
     __tablename__ = "cve_state"
 
     cve_id: int = cve_fk(primary_key=True)
-    #: A CveStatus and a CveAssessment, kept as text like applicability.
-    status: str = Field(default=CveStatus.new.value, index=True)
+    #: A CveAssessment, kept as text like applicability.
     assessment: str | None = Field(default=None, index=True)
-    comment: str | None = None
-    review_by: date | None = None
+    rationale: str | None = None
+    valid_until: date | None = None
     assessed_assets: int | None = None
+    #: The CVE's content_hash when it was assessed: another one means NVD changed it since.
+    assessed_hash: str | None = None
     updated_by: str | None = None
     updated_at: datetime | None = None
+
+
+class CveMatch(SQLModel, table=True):
+    """Whether a platform runs what a CVE's content describes, for every platform the content names: a
+    CveApplicability. Keyed by hashes, so a row holds for every asset of the platform and is not used once the CVE
+    or the asset changes."""
+
+    __tablename__ = "cve_match"
+
+    cve_hash: str = Field(primary_key=True)
+    platform_hash: str = Field(primary_key=True, index=True)
+    verdict: str
+
+
+class CvePlatform(SQLModel, table=True):
+    """A platform the inventory runs that every CVE has been matched against."""
+
+    __tablename__ = "cve_platform"
+
+    platform_hash: str = Field(primary_key=True)
+    matched_at: datetime = Field(default_factory=utcnow)
 
 
 class CveEvent(SQLModel, table=True):

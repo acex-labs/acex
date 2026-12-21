@@ -127,7 +127,7 @@ A token that holds none of them can still read and write the inventory, so treat
 | `workers.report` | report the state and the result of a job |
 | `audit.read` | read the audit log: who did what, and when |
 | `audit.sessions.read` | read what one session did, given its id, without who it was |
-| `vulnerabilities.accept_risk` | accept the risk of a vulnerability, or grant it an exception until a review date |
+| `vulnerabilities.accept_risk` | grant a vulnerability an exception: no action needed until a date |
 | `observability.metrics.read` | read metrics, the time series that telemetry collects |
 | `observability.secrets.reveal` | read what telemetry logs in with in the clear: SNMP communities and passwords, and the login to InfluxDB |
 | `oper.read` | read the operational state that drivers last collected from the nodes |
@@ -148,9 +148,9 @@ name does not, so add `operations.jobs.all` to the roles whose people should kee
 enforce. The runs under Operations and Workflows have permissions of their own, which this does not change.
 
 `audit.read` lets a person read the audit log under Activity, which records who started, queued again, cancelled and
-deleted jobs, and who decided what about a vulnerability. `vulnerabilities.accept_risk` lets a person assess a
-vulnerability as an accepted risk, or grant it an exception until a review date; anyone may mark one seen, or
-acknowledge it for remediation or as not applicable. Both follow `ACEX_AUTHZ_MODE`.
+deleted jobs, and who decided what about a vulnerability. `vulnerabilities.accept_risk` lets a person grant a
+vulnerability an exception, no action needed until a date; anyone may assess one for remediation or as not
+applicable. Both follow `ACEX_AUTHZ_MODE`.
 
 The audit log can also record the calls made to the API. Nothing is recorded until you ask for it, and each part is a
 setting of its own:
@@ -202,7 +202,7 @@ What the parts of ACEX call, and so what their accounts need once the checks are
 |---|---|
 | The collection agent | `credentials.reveal`, and `oper.write` to send the facts it reads |
 | The worker | `credentials.reveal`, `workers.connect`, `workers.report` and `workflows.runs.read` |
-| The web interface | `credentials.reveal` when someone reveals a login, the permissions that begin with `operations.` and `workflows.` for what someone orders and reads under Operations, `audit.read` for the audit log, `vulnerabilities.accept_risk` to accept the risk of a vulnerability, and `observability.metrics.read` and `oper.read` for metrics and operational state |
+| The web interface | `credentials.reveal` when someone reveals a login, the permissions that begin with `operations.` and `workflows.` for what someone orders and reads under Operations, `audit.read` for the audit log, `vulnerabilities.accept_risk` to grant a vulnerability an exception, and `observability.metrics.read` and `oper.read` for metrics and operational state |
 | The telemetry agent | `observability.secrets.reveal`, to fetch its `telegraf.conf` with the logins in it |
 | The Grafana sync | `observability.secrets.reveal`, to give Grafana its login to InfluxDB |
 

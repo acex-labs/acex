@@ -1,3 +1,5 @@
+import hashlib
+
 from acex.models.authorship import Authored
 from acex.utils.identity import key_expr
 from acex_devkit.models.asset import (
@@ -37,7 +39,20 @@ class Asset(AssetBase, Authored, table=True):
     # Unique serial number, ignoring case and padding. Created by a migration only when the data is clean.
     __table_args__ = (Index("uq_asset_serial_number_norm", key_expr(column("serial_number")), unique=True),)
 
+    #: What CVEs are matched against, as a hash: changes with the vendor, OS, OS version or hardware model.
+    platform_hash: str | None = Field(default=None, index=True)
+
     clusters: list["AssetCluster"] = Relationship(back_populates="assets", link_model=AssetClusterLink)
+
+    @staticmethod
+    def platform_digest(vendor, os, os_version, hardware_model) -> str:
+        """The hash of a platform. A migration that fills in `platform_hash` hashes the same way."""
+        text = "\n".join(str(value) if value is not None else "" for value in (vendor, os, os_version, hardware_model))
+        return hashlib.sha256(text.encode()).hexdigest()
+
+    @classmethod
+    def hash_platform(cls, mapper, connection, target) -> None:
+        target.platform_hash = cls.platform_digest(target.vendor, target.os, target.os_version, target.hardware_model)
 
 
 class AssetClusterBase(AssetClusterSchema, SQLModel):
@@ -59,6 +74,8 @@ def _trim_ned_id(mapper, connection, target) -> None:
 for _model in (Asset, AssetCluster):
     for _write in ("before_insert", "before_update"):
         event.listen(_model, _write, _trim_ned_id)
+for _write in ("before_insert", "before_update"):
+    event.listen(Asset, _write, Asset.hash_platform)
 
 
 __all__ = [

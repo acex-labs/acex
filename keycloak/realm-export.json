@@ -117,7 +117,7 @@
         },
         {
           "name": "vulnerabilities.accept_risk",
-          "description": "Allows to accept the risk of a vulnerability, or grant it an exception until a review date."
+          "description": "Allows to grant a vulnerability an exception: no action needed until a date."
         },
         {
           "name": "observability.metrics.read",
