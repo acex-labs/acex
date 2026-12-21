@@ -584,6 +584,7 @@ def authorization_overview() -> dict:
                 "summary": p.summary,
                 "group": p.group,
                 "sensitive": p.sensitive,
+                "machine": p.machine,
                 "roles": _held_by(p.name),
             }
             for p in _permissions.PERMISSIONS.values()

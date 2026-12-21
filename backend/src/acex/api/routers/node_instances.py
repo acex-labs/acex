@@ -14,7 +14,7 @@ from fastapi.responses import PlainTextResponse
 
 _READ = Depends(_auth.require_permission("nodes.read"))
 _WRITE = Depends(_auth.require_permission("nodes.write"))
-_UPLOAD = Depends(_auth.require_permission("configurations.observed.write"))
+_UPLOAD = Depends(_auth.require_permission("configurations.report"))
 
 
 def get_response_model(func):

@@ -3,7 +3,7 @@ from acex.constants import BASE_URL
 from fastapi import APIRouter, Depends
 
 _READ = Depends(_auth.require_permission("oper.read"))
-_WRITE = Depends(_auth.require_permission("oper.write"))
+_WRITE = Depends(_auth.require_permission("oper.report"))
 
 
 def create_router(automation_engine):

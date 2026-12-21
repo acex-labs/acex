@@ -9,6 +9,11 @@ A token holds a permission when one of its roles is the permission, or a pattern
 `operations.*`, or an ending as `*.read`. Where the identity provider cannot make a role of permissions,
 `ACEX_AUTHZ_BUNDLES` names roles and what each holds, and such a role counts as what the settings list for it.
 
+A permission ends in its verb. People read and write (`.read`, `.write`) and do what an area has more to allow
+(`.reveal`, `.apply`, `.use`). What only machines do has verbs of its own, so that no pattern a person's role holds
+(`*.read`, `*.write`) covers it: `.report`, to send in what a machine observed or the state of its work, whichever
+machine collects it, and `.connect`, to get a login to the infrastructure.
+
     python -m acex.permissions table      the permissions as a table for the documentation
     python -m acex.permissions keycloak   the permissions as client roles, to import into a realm
 """
@@ -48,6 +53,11 @@ MODE_SETTINGS = {
 }
 
 
+#: The verbs of what only machines do: send in what they observed or the state of their work, and get a login to the
+#: infrastructure.
+MACHINE_VERBS = ("report", "connect")
+
+
 @dataclass(frozen=True)
 class Permission:
     name: str
@@ -56,6 +66,11 @@ class Permission:
     group: str
     #: Hands out a login, or puts commands or configuration on devices.
     sensitive: bool = False
+
+    @property
+    def machine(self) -> bool:
+        """For what only machines do, by its verb."""
+        return self.name.rsplit(".", 1)[-1] in MACHINE_VERBS
 
 
 _ALL = (
@@ -70,7 +85,7 @@ _ALL = (
     ),
     Permission("sites.read", "read the sites, regions and availability zones", INVENTORY),
     Permission(
-        "sites.edit",
+        "sites.write",
         "create, change and delete regions, availability zones and sites, and decide where a site is",
         INVENTORY,
     ),
@@ -89,7 +104,7 @@ _ALL = (
         "read the configuration components and compute configuration from them, which changes nothing",
         INVENTORY,
     ),
-    Permission("configurations.observed.write", "send the configuration a collector read from a node", INVENTORY),
+    Permission("configurations.report", "send the configuration a collector read from a node", INVENTORY),
     # Logins
     Permission(
         "credentials.read",
@@ -127,7 +142,7 @@ _ALL = (
     ),
     Permission("workflows.read", "list and read workflow definitions, and check a graph", OPERATIONS),
     Permission(
-        "workflows.edit",
+        "workflows.write",
         "create, change and delete workflow definitions, which are stored commands",
         OPERATIONS,
         sensitive=True,
@@ -176,7 +191,7 @@ _ALL = (
     ),
     # Operational state, collected by drivers
     Permission("oper.read", "read the operational state that drivers last collected from the nodes", OPER),
-    Permission("oper.write", "send the operational state a collector read from a node", OPER),
+    Permission("oper.report", "send the operational state a collector read from a node", OPER),
     # The collection agents
     Permission("collection.read", "read the collection agents and what each of them collects", COLLECTION),
     Permission(
@@ -204,6 +219,15 @@ _ALL = (
 )
 
 PERMISSIONS: dict[str, Permission] = {permission.name: permission for permission in _ALL}
+
+#: The patterns worth a role of their own in the identity provider, each with what it gives. A pattern is one role in a
+#: token however many permissions it covers.
+PATTERNS = {
+    "*": "Allows everything, also what only machines do.",
+    "*.read": "Allows every permission that reads.",
+    "*.write": "Allows every permission that writes.",
+    "*.report": "Allows a machine to send in what it observed and the state of its work.",
+}
 
 
 def matches(role: str, permission: str) -> bool:
@@ -254,16 +278,12 @@ def table() -> str:
 
 
 def keycloak_roles(client: str = "acex") -> dict:
-    """The permissions as client roles of `client`, in the format of Keycloak's partial import (Realm settings, Action,
-    Partial import). A role of the realm made of some of them, a composite role, gives a token those permissions."""
-    return {
-        "ifResourceExists": "SKIP",
-        "roles": {
-            "client": {
-                client: [{"name": p.name, "description": f"Allows to {p.summary}."} for p in PERMISSIONS.values()]
-            }
-        },
-    }
+    """The permissions, and the patterns worth a role of their own, as client roles of `client`, in the format of
+    Keycloak's partial import (Realm settings, Action, Partial import). A role of the realm made of some of them, a
+    composite role, gives a token those permissions."""
+    permissions = [{"name": p.name, "description": f"Allows to {p.summary}."} for p in PERMISSIONS.values()]
+    patterns = [{"name": name, "description": description} for name, description in PATTERNS.items()]
+    return {"ifResourceExists": "SKIP", "roles": {"client": {client: permissions + patterns}}}
 
 
 def main(argv: list[str]) -> int:

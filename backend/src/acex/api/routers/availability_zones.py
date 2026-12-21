@@ -5,7 +5,7 @@ from acex_devkit.models.pagination import PaginatedResponse
 from fastapi import APIRouter, Depends
 
 _READ = Depends(_auth.require_permission("sites.read"))
-_WRITE = Depends(_auth.require_permission("sites.edit"))
+_WRITE = Depends(_auth.require_permission("sites.write"))
 
 
 def create_router(automation_engine):

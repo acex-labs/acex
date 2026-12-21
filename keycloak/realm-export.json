@@ -8,65 +8,36 @@
     "realm": [
       {
         "name": "acex-admin",
-        "description": "An example of a role made of permissions, for people: every permission but the two of a worker",
+        "description": "An example of a role made of permissions, for people: everything people do, and nothing only machines do",
         "composite": true,
         "composites": {
           "client": {
             "acex": [
-              "nodes.read",
-              "nodes.write",
-              "sites.read",
-              "sites.edit",
-              "contacts.read",
-              "contacts.write",
-              "topology.read",
-              "topology.write",
-              "platforms.read",
-              "platforms.write",
-              "policies.read",
-              "policies.write",
-              "compliance.read",
-              "drivers.read",
-              "configurations.read",
-              "configurations.observed.write",
-              "credentials.read",
-              "credentials.write",
+              "*.read",
+              "*.write",
               "credentials.reveal",
-              "operations.read",
               "operations.execute",
               "operations.apply",
               "operations.inspect",
-              "operations.runs.read",
               "operations.jobs",
               "operations.jobs.all",
-              "workflows.read",
-              "workflows.edit",
               "workflows.run",
-              "workflows.runs.read",
               "workflows.runs.browse",
-              "audit.read",
-              "audit.sessions.read",
-              "audit.trail.write",
-              "vulnerabilities.read",
-              "vulnerabilities.write",
               "vulnerabilities.accept_risk",
-              "observability.read",
-              "observability.write",
-              "observability.report",
-              "observability.metrics.read",
               "observability.secrets.reveal",
-              "oper.read",
-              "oper.write",
-              "collection.read",
-              "collection.write",
-              "collection.report",
-              "git.read",
-              "git.write",
-              "ztp.read",
-              "ztp.write",
-              "ai.read",
-              "ai.use",
-              "bug_reports.write"
+              "ai.use"
+            ]
+          }
+        }
+      },
+      {
+        "name": "acex-viewer",
+        "description": "An example of a read-only role: every permission that reads",
+        "composite": true,
+        "composites": {
+          "client": {
+            "acex": [
+              "*.read"
             ]
           }
         }
@@ -78,21 +49,17 @@
         "composites": {
           "client": {
             "acex": [
+              "*.report",
+              "workers.connect",
               "nodes.read",
               "drivers.read",
-              "configurations.observed.write",
               "credentials.reveal",
               "workflows.runs.read",
-              "workers.connect",
-              "workers.report",
               "vulnerabilities.read",
               "vulnerabilities.write",
               "observability.read",
-              "observability.report",
               "observability.secrets.reveal",
-              "oper.write",
               "collection.read",
-              "collection.report",
               "ztp.read"
             ]
           }
@@ -114,7 +81,7 @@
           "description": "Allows to read the sites, regions and availability zones."
         },
         {
-          "name": "sites.edit",
+          "name": "sites.write",
           "description": "Allows to create, change and delete regions, availability zones and sites, and decide where a site is."
         },
         {
@@ -162,7 +129,7 @@
           "description": "Allows to read the configuration components and compute configuration from them, which changes nothing."
         },
         {
-          "name": "configurations.observed.write",
+          "name": "configurations.report",
           "description": "Allows to send the configuration a collector read from a node."
         },
         {
@@ -210,7 +177,7 @@
           "description": "Allows to list and read workflow definitions, and check a graph."
         },
         {
-          "name": "workflows.edit",
+          "name": "workflows.write",
           "description": "Allows to create, change and delete workflow definitions, which are stored commands."
         },
         {
@@ -282,7 +249,7 @@
           "description": "Allows to read the operational state that drivers last collected from the nodes."
         },
         {
-          "name": "oper.write",
+          "name": "oper.report",
           "description": "Allows to send the operational state a collector read from a node."
         },
         {
@@ -324,6 +291,22 @@
         {
           "name": "bug_reports.write",
           "description": "Allows to send a bug report or a feature request."
+        },
+        {
+          "name": "*",
+          "description": "Allows everything, also what only machines do."
+        },
+        {
+          "name": "*.read",
+          "description": "Allows every permission that reads."
+        },
+        {
+          "name": "*.write",
+          "description": "Allows every permission that writes."
+        },
+        {
+          "name": "*.report",
+          "description": "Allows a machine to send in what it observed and the state of its work."
         }
       ]
     }
@@ -455,6 +438,20 @@
         {
           "type": "password",
           "value": "admin",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "viewer",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "viewer@acex.local",
+      "realmRoles": ["acex-viewer"],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "viewer",
           "temporary": false
         }
       ]

@@ -104,6 +104,12 @@ get a permission is decided where the roles are made, in your identity provider 
 Yes, a read-only account is one role: `*.read` holds every permission that reads, and none that writes, reveals a login
 or runs anything on a device.
 
+What only machines do has verbs of its own, so that no pattern a person's role holds covers it: `.report` to send in
+what a machine observed or the state of its work (`oper.report`, `configurations.report`, `collection.report`,
+`observability.report`, `workers.report`), whichever machine collects it, and `.connect` to get a login to the
+infrastructure (`workers.connect`). `*.read` and `*.write` never cover them; `*.report` covers every `.report`.
+`GET /auth/permissions` marks them `machine`.
+
 A few routes take any valid token, because they only describe the installation or the caller: `GET /health`,
 `GET /health/about`, `GET /changelog`, `GET /auth/permissions`, `GET /auth/me` (what your own token holds),
 `GET /audit/trail` (whether to send the click trail) and `GET /audit/usage/access` (whether to show usage).
@@ -124,7 +130,7 @@ still read and write the inventory, so treat every such token as full access to 
 | `nodes.read` | read the nodes, their assets, clusters and management connections, and their configurations |
 | `nodes.write` | create, change and delete nodes, assets, clusters and management connections |
 | `sites.read` | read the sites, regions and availability zones |
-| `sites.edit` | create, change and delete regions, availability zones and sites, and decide where a site is |
+| `sites.write` | create, change and delete regions, availability zones and sites, and decide where a site is |
 | `contacts.read` | read the contacts and what they are assigned to |
 | `contacts.write` | create, change, assign and delete contacts |
 | `topology.read` | read the topology and where its nodes are drawn |
@@ -136,7 +142,7 @@ still read and write the inventory, so treat every such token as full access to 
 | `compliance.read` | read how compliant the nodes are with their configuration and software |
 | `drivers.read` | list the installed drivers and download their packages |
 | `configurations.read` | read the configuration components and compute configuration from them, which changes nothing |
-| `configurations.observed.write` | send the configuration a collector read from a node |
+| `configurations.report` | send the configuration a collector read from a node |
 | `credentials.read` | read the stored logins without their secrets, and which nodes and sites use them |
 | `credentials.write` | create, change and delete stored logins, and give them to nodes and sites |
 | `credentials.reveal` | read the stored login of a device in the clear |
@@ -148,7 +154,7 @@ still read and write the inventory, so treat every such token as full access to 
 | `operations.jobs` | list, read, queue again, cancel, delete and purge the jobs you started |
 | `operations.jobs.all` | list, read, queue again, cancel, delete and purge the jobs other people started |
 | `workflows.read` | list and read workflow definitions, and check a graph |
-| `workflows.edit` | create, change and delete workflow definitions, which are stored commands |
+| `workflows.write` | create, change and delete workflow definitions, which are stored commands |
 | `workflows.run` | start, continue, stop and delete workflow runs |
 | `workflows.runs.read` | read a workflow run and the artifacts its steps leave |
 | `workflows.runs.browse` | list workflow runs and read what the nodes answered in a step |
@@ -166,7 +172,7 @@ still read and write the inventory, so treat every such token as full access to 
 | `observability.metrics.read` | read metrics, the time series that telemetry collects |
 | `observability.secrets.reveal` | read what telemetry logs in with in the clear: SNMP communities and passwords, and the login to InfluxDB |
 | `oper.read` | read the operational state that drivers last collected from the nodes |
-| `oper.write` | send the operational state a collector read from a node |
+| `oper.report` | send the operational state a collector read from a node |
 | `collection.read` | read the collection agents and what each of them collects |
 | `collection.write` | create, change and delete collection agents, their nodes and their rules |
 | `collection.report` | acknowledge and send, as a collection agent, what it collected |
@@ -248,9 +254,9 @@ What the parts of ACEX call, and so what their accounts need once the checks are
 
 | Part | Needs |
 |---|---|
-| The collection agent | `collection.read` and `collection.report` for its manifest and its results, `credentials.reveal` to log in, `drivers.read` to install its drivers, `configurations.observed.write` to send the configuration it reads, and `oper.write` to send the facts and the LLDP neighbors it reads |
-| The worker | `workers.connect` and `workers.report`, `credentials.reveal` to log in, `drivers.read`, `nodes.read` for the nodes it works on, `configurations.observed.write`, `workflows.runs.read` for the run of a step, `ztp.read` for the zero-touch settings, and `vulnerabilities.read` and `vulnerabilities.write` to sync the CVEs |
-| The web interface | what the person does in it: the `.read` permissions of what they look at (`*.read` for everything), the `.write` and `.edit` of what they change, `credentials.reveal` when they reveal a login, the permissions that begin with `operations.` and `workflows.` for what they order under Operations, `vulnerabilities.accept_risk` to grant a vulnerability an exception, `ai.use` for the assistant, `audit.trail.write` where the click trail is on, and `bug_reports.write` to report a bug |
+| The collection agent | `collection.read` and `collection.report` for its manifest and its results, `credentials.reveal` to log in, `drivers.read` to install its drivers, `configurations.report` to send the configuration it reads, and `oper.report` to send the facts and the LLDP neighbors it reads |
+| The worker | `workers.connect` and `workers.report`, `credentials.reveal` to log in, `drivers.read`, `nodes.read` for the nodes it works on, `configurations.report`, `workflows.runs.read` for the run of a step, `ztp.read` for the zero-touch settings, and `vulnerabilities.read` and `vulnerabilities.write` to sync the CVEs |
+| The web interface | what the person does in it: the `.read` permissions of what they look at (`*.read` for everything), the `.write` of what they change, `credentials.reveal` when they reveal a login, the permissions that begin with `operations.` and `workflows.` for what they order under Operations, `vulnerabilities.accept_risk` to grant a vulnerability an exception, `ai.use` for the assistant, `audit.trail.write` where the click trail is on, and `bug_reports.write` to report a bug |
 | The telemetry agent | `observability.read`, `observability.report` to acknowledge its config, and `observability.secrets.reveal` to fetch its `telegraf.conf` with the logins in it |
 | The Grafana sync | `observability.read`, and `observability.secrets.reveal` to give Grafana its login to InfluxDB |
 
@@ -268,18 +274,21 @@ composite role, gives a token those permissions:
 1. Create the client roles: `python -m acex.permissions keycloak > roles.json`, then **Realm settings**, **Action**,
    **Partial import**.
 2. Create a realm role, for example `network-operator`, then **Associated roles**, **Assign role**, filter by clients
-   and pick the permissions of `acex` that it holds. An administrator is such a role with all of them.
+   and pick the permissions of `acex` that it holds, or the patterns among them (`*.read`, `*.write`, `*.report`,
+   `*`), each of which is one role however many permissions it covers.
 3. Give the role to a group, a user or the service account of a client. Keycloak then lists the permissions of the role
    in the access token, at `resource_access.acex.roles`, which the API reads. A client without full scope (**Full scope
    allowed** off) gets them when it has a scope mapping for the role.
 
-The realm of the Docker Compose setup has two roles made this way, as an example: `acex-admin` for the user `admin`, with
-every permission but the two of a worker, and `acex-service` for the client of the agents and the worker, with what the
-table above lists for them. A Keycloak volume from
-before them does not have them, since Keycloak imports a realm only once.
+The realm of the Docker Compose setup has three roles made this way, as an example: `acex-admin` for the user `admin`,
+with `*.read`, `*.write` and what people do beyond them, and nothing only machines do; `acex-viewer` for the user
+`viewer`, with `*.read`; and `acex-service` for the client of the agents and the worker, with `*.report`,
+`workers.connect` and what the table above lists for them. A Keycloak volume from before them does not have them, since
+Keycloak imports a realm only once.
 
 A role in the token that is a pattern holds what it covers: a beginning as `operations.*`, an ending as `*.read`, or `*`
-for everything. A pattern is one role in the token however many permissions it covers, which keeps tokens small.
+for everything, also what only machines do. A pattern is one role in the token however many permissions it covers,
+which keeps tokens small.
 
 Where in the token the roles are read from is `ACEX_AUTHZ_ROLES_CLAIMS`: by default `realm_access.roles` and
 `resource_access.<audience>.roles`, which is where Keycloak puts the realm roles and the roles of the client `acex`.
@@ -333,6 +342,10 @@ that does not hold the new permissions is refused where it was let through. Befo
 table above lists, for example `*.read` and the `.write` permissions people use to the role of people, and the
 permissions of the agents and the worker to `acex-service`. Or set `ACEX_AUTHZ_MODE=log` while you upgrade and read the
 log, then set it back.
+
+Four permissions are renamed: oper.write is now `oper.report`, configurations.observed.write is now
+`configurations.report`, sites.edit is now `sites.write` and workflows.edit is now `workflows.write`. A role that lists
+an old name holds nothing by it; import the client roles again and give the roles the new names.
 
 ### How do I roll it out?
 

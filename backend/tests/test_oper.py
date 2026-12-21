@@ -144,7 +144,7 @@ def test_the_routes_read_and_write_with_their_permissions(world, monkeypatch):
 
     with TestClient(app) as client:
         assert client.post("/api/v1/oper/snapshots", json=upload).status_code == 403
-        roles.append("oper.write")
+        roles.append("oper.report")
         assert client.post("/api/v1/oper/snapshots", json=upload).json()["changed"] is True
         assert [k["kind"] for k in client.get("/api/v1/oper").json()] == ["facts", "lldp_neighbors"]
         listed = client.get("/api/v1/oper/facts", params={"node_id": [world.hq, world.branch]}).json()

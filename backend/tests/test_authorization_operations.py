@@ -22,7 +22,7 @@ from acex.api import auth
 from acex.api.routers import credentials, operation_runs, workers, workflows
 from acex.jobs import JobManager, JobTypeRegistry, registry
 from acex.operations import ACTIONS
-from acex.permissions import PERMISSIONS
+from acex.permissions import PERMISSIONS, expand
 from acex.settings import AuthorizationSettings, RabbitMQSettings, Settings
 from acex_devkit.models.job import JobState
 from acex_devkit.models.ned import Capabilities
@@ -37,16 +37,16 @@ KEYCLOAK_CLAIMS = ("realm_access.roles", "resource_access.{audience}.roles")
 API = "/api/v1"
 DEV_REALM = Path(__file__).resolve().parents[2] / "keycloak" / "realm-export.json"
 
-#: Two roles as an installation can make them in its identity provider, and as the realm of the Docker Compose setup
-#: does: `acex-admin` for people and `acex-service` for the agents and workers. What each is made of is spelled out
-#: here, so that the tests say who gets past what.
-#: What the two roles of the realm of the docker-compose setup are made of: a person gets every permission but the two
-#: of a worker, and the agents and workers get what they call.
-PERSON_HOLDS = frozenset(set(PERMISSIONS) - {"workers.connect", "workers.report"})
+#: Roles as an installation can make them in its identity provider, and as the realm of the Docker Compose setup does:
+#: `acex-admin` for people, `acex-viewer` for people who only read, and `acex-service` for the agents and workers. What
+#: each holds is spelled out here, so that the tests say who gets past what: a person everything but what only machines
+#: do, and the agents and workers what they call.
+PERSON_HOLDS = frozenset(name for name, permission in PERMISSIONS.items() if not permission.machine)
+VIEWER_HOLDS = frozenset(name for name in PERMISSIONS if name.endswith(".read"))
 SERVICE_HOLDS = frozenset(
     {
         "nodes.read",
-        "configurations.observed.write",
+        "configurations.report",
         "drivers.read",
         "credentials.reveal",
         "workflows.runs.read",
@@ -57,7 +57,7 @@ SERVICE_HOLDS = frozenset(
         "observability.read",
         "observability.report",
         "observability.secrets.reveal",
-        "oper.write",
+        "oper.report",
         "collection.read",
         "collection.report",
         "ztp.read",
@@ -107,9 +107,9 @@ POLICY: dict[tuple[str, str], str] = {
     ("GET", f"{API}/operations/runs/{{run_id}}"): "operations.runs.read",
     ("GET", f"{API}/operations/runs/{{run_id}}/report"): "operations.runs.read",
     # Workflows are stored commands: changing one changes what the next run sends.
-    ("POST", f"{API}/operations/workflows"): "workflows.edit",
-    ("PATCH", f"{API}/operations/workflows/{{workflow_id}}"): "workflows.edit",
-    ("DELETE", f"{API}/operations/workflows/{{workflow_id}}"): "workflows.edit",
+    ("POST", f"{API}/operations/workflows"): "workflows.write",
+    ("PATCH", f"{API}/operations/workflows/{{workflow_id}}"): "workflows.write",
+    ("DELETE", f"{API}/operations/workflows/{{workflow_id}}"): "workflows.write",
     ("POST", f"{API}/operations/workflows/{{workflow_id}}/runs"): "workflows.run",
     ("POST", f"{API}/operations/workflows/runs/{{run_id}}/continue"): "workflows.run",
     ("POST", f"{API}/operations/workflows/runs/{{run_id}}/stop"): "workflows.run",
@@ -238,19 +238,17 @@ class TestWhichRoutes:
             assert len(asked) <= 1, route.path
 
 
-class TestTheTwoRolesOfTheDevRealm:
-    """The realm of the Docker Compose setup makes its two roles in Keycloak, as an installation does."""
+class TestTheRolesOfTheDevRealm:
+    """The realm of the Docker Compose setup makes its roles in Keycloak, as an installation does, of permissions and of
+    the patterns that cover them."""
 
     @pytest.fixture
     def realm(self) -> dict:
         return json.loads(DEV_REALM.read_text())
 
-    def should_be_made_of_what_these_tests_give_a_person_and_a_worker(self, realm):
-        made = {role["name"]: role["composites"]["client"]["acex"] for role in realm["roles"]["realm"]}
-        assert {name: set(holds) for name, holds in made.items()} == {
-            "acex-admin": PERSON_HOLDS,
-            "acex-service": SERVICE_HOLDS,
-        }
+    def should_hold_what_these_tests_give_a_person_a_viewer_and_a_worker(self, realm):
+        made = {role["name"]: expand(role["composites"]["client"]["acex"]) for role in realm["roles"]["realm"]}
+        assert made == {"acex-admin": PERSON_HOLDS, "acex-viewer": VIEWER_HOLDS, "acex-service": SERVICE_HOLDS}
         assert all(role["composite"] is True for role in realm["roles"]["realm"])
 
     def should_hold_every_permission_between_them(self):
@@ -259,7 +257,11 @@ class TestTheTwoRolesOfTheDevRealm:
 
     def should_be_given_to_the_user_and_to_the_agents_of_that_realm(self, realm):
         given = {user["username"]: user["realmRoles"] for user in realm["users"]}
-        assert given == {"admin": ["acex-admin"], "service-account-acex-agents": ["acex-service"]}
+        assert given == {
+            "admin": ["acex-admin"],
+            "viewer": ["acex-viewer"],
+            "service-account-acex-agents": ["acex-service"],
+        }
 
 
 class TestOff:

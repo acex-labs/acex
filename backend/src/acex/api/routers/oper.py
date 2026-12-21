@@ -7,7 +7,7 @@ from acex_devkit.models.oper import OperKind, OperKindInfo, OperSnapshot, OperUp
 from fastapi import APIRouter, Depends, Query
 
 _READ = Depends(_auth.require_permission("oper.read"))
-_WRITE = Depends(_auth.require_permission("oper.write"))
+_WRITE = Depends(_auth.require_permission("oper.report"))
 
 
 class OperRoutes:

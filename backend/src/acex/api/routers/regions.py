@@ -5,7 +5,7 @@ from acex.constants import BASE_URL
 from fastapi import APIRouter, Depends
 
 _READ = Depends(_auth.require_permission("sites.read"))
-_WRITE = Depends(_auth.require_permission("sites.edit"))
+_WRITE = Depends(_auth.require_permission("sites.write"))
 
 
 def get_response_model(func):
