@@ -1,6 +1,8 @@
 from types import SimpleNamespace
 
 import pytest
+from acex.ai_ops.delegation import Delegation
+from acex.api import auth
 from acex.api.routers.ai_ops import create_router
 from ai_ops_fakes import manager
 from fastapi import FastAPI
@@ -36,9 +38,10 @@ def test_the_session_of_the_request_goes_with_the_question(path, body, sent, pas
         asked.update(kwargs)
         yield "ok"
 
-    ai = SimpleNamespace(ask=answer, analyze_config_diff=answer)
+    ai = SimpleNamespace(ask=answer, analyze_config_diff=answer, delegation=Delegation(None))
     app = FastAPI()
     app.include_router(create_router(SimpleNamespace(ai_ops_manager=ai)))
+    app.dependency_overrides[auth.get_current_user] = lambda: {"sub": "alice"}
     with TestClient(app) as client:
         response = client.post(path, json=body, headers={"X-ACEX-Session": sent} if sent else {})
 

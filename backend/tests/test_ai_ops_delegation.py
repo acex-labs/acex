@@ -88,6 +88,7 @@ class TestTheToken:
         with pytest.raises(DelegationError) as refused:
             await Delegation(CLIENT, keycloak.transport()).token_for("user-token")
         assert refused.value.status == 502
+        assert "ACEX_AI_OPS_TOKEN_EXCHANGE__CLIENT_SECRET" in str(refused.value)
 
     async def test_is_a_bad_gateway_when_the_identity_provider_cannot_be_reached(self, oidc):
         def unreachable(request):

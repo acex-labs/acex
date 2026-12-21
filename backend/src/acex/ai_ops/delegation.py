@@ -67,6 +67,12 @@ class Delegation:
         if response.status_code != 200:
             reason = self.reason_of(response)
             logger.warning(f"[AI] the identity provider refused the token exchange ({response.status_code}): {reason}")
+            if response.status_code == 401:
+                raise DelegationError(
+                    502,
+                    f"The identity provider refused the assistant's own client ({reason}): check "
+                    "ACEX_AI_OPS_TOKEN_EXCHANGE__CLIENT_ID and ACEX_AI_OPS_TOKEN_EXCHANGE__CLIENT_SECRET",
+                )
             status = 403 if response.status_code in (400, 403) else 502
             raise DelegationError(status, f"The identity provider does not let the assistant act for you: {reason}")
         return response.json()["access_token"]

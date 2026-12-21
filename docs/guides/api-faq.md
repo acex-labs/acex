@@ -373,6 +373,41 @@ Reading what there is to order and how a workflow is built needs `operations.rea
 `GET /operations/actions`, `GET /workers/job_types`) and `workflows.read` (`POST /operations/workflows/check`, and
 listing and reading saved workflows).
 
+### What may AI do, and how is it limited?
+
+What an AI may do is decided where the roles are made, in your identity provider, never in ACEX: an AI acts for a
+person, and its token holds at most what that person holds, limited by the scope of the AI's client. Every entry of the
+audit log names the client it came through (`client`, the token's `azp`), so you can tell what the assistant or an MCP
+client did for someone.
+
+**The assistant in ACEX.** With OIDC on, the assistant never uses the person's own token. It exchanges it (RFC 8693)
+for one of its own client and calls ACEX with that:
+
+```bash
+ACEX_AI_OPS_TOKEN_EXCHANGE__CLIENT_ID=acex-aiops
+ACEX_AI_OPS_TOKEN_EXCHANGE__CLIENT_SECRET=...
+```
+
+The client is confidential, has standard token exchange on (`standard.token.exchange.enabled`, Keycloak 26.2 or later)
+and is in the audience of the web interface's tokens (an audience mapper on the client `acex`). Without these settings,
+and with OIDC on, the assistant answers no one (503) and the API warns about it when it starts.
+
+**AI clients over MCP** (Claude, Cursor and the like). A person logs in to the MCP server through the public client
+`acex-mcp`, with PKCE, and the server passes the token on to ACEX. Set where clients reach the server, so that it tells
+a client without a token where to log in (`/.well-known/oauth-protected-resource`):
+
+```bash
+ACEX_MCP_PUBLIC_URL=https://mcp.example.com
+```
+
+The client needs the client id `acex-mcp`, since Keycloak does not register clients by itself unless you turn that on,
+and the issuer must be reachable from where the client runs. The redirect URIs of `acex-mcp` must allow the client's:
+`http://localhost/*` and `http://127.0.0.1/*` for desktop clients and Claude Code, and the callback of a web client.
+
+**Limiting them.** Turn **Full scope allowed** off on `acex-aiops` and `acex-mcp`, and give each a scope mapping of
+the client roles of `acex` it may have, for example `*.read` for an AI that only reads. The realm of the Docker Compose
+setup does exactly that. A role the person has that is not in the scope does not reach the AI's token.
+
 ### Why do I get 403?
 
 The token is valid but does not hold the permission the route needs, and the mode of that permission's group
