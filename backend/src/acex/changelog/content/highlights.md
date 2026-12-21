@@ -13,6 +13,14 @@ writes the draft, a person or an assistant. `python scripts/changelog.py validat
 Nothing is compiled: an edit that is merged is live in the next image.
 -->
 
+## 2026-12-21 Assess a vulnerability, and see when NVD has changed it
+
+A vulnerability is untriaged or assessed as remediate, not applicable or exception, and every assessment has a rationale. When NVD changes a vulnerability after it was assessed, it comes back as Updated until you assess it again. "Seen" and "Risk accepted" are gone. Only what changed is matched again against your devices.
+
+## 2026-12-21 See your roles and permissions
+
+**Profile** in the user menu shows your details, sets the time zone times are shown in, and lists every permission with what it allows and which of your roles give it. Times are written the same way everywhere, in your time zone.
+
 ## 2026-12-18 See the network's live health, from the dashboard down to a node
 
 The dashboard shows how many nodes are down and how many hardware faults and interface issues there are, and a site on the map opens with its nodes and what is wrong. A site's page and a node's page open with their live state: interfaces, CPU, memory, and each power supply and fan over the day.

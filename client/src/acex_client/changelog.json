@@ -4,6 +4,21 @@
   "name": "ACEX client",
   "releases": [
     {
+      "version": "8.0.0",
+      "date": "2026-12-21",
+      "entries": [
+        {
+          "id": "20261221-cve-assessments",
+          "kind": "changed",
+          "title": "Setting a CVE's state takes an assessment, a rationale and valid_until",
+          "description": "`Cves.set_state` sends the new `CveStateUpdate`, and `Cves.query` filters by\n`handling` instead of `status`.",
+          "breaking": true,
+          "audience": "developer",
+          "refs": []
+        }
+      ]
+    },
+    {
       "version": "7.1.0",
       "date": "2026-12-18",
       "entries": [
