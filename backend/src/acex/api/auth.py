@@ -365,13 +365,32 @@ def permissions_of(claims: dict) -> set[str]:
     """The permissions a token holds: what each of its roles stands for. A role is a role of the settings, a
     permission, or a pattern of permissions; any other role, such as Keycloak's `offline_access` or a role of the
     identity provider that is made of permissions, holds nothing by its name."""
-    held: set[str] = set()
+    return set(grants_of(claims))
+
+
+def grants_of(claims: dict) -> dict[str, list[str]]:
+    """The permissions a token holds, in the order of the vocabulary, each with the roles of the token that give it."""
+    grants: dict[str, set[str]] = {}
     for role in roles_of(claims):
         if role in _BUNDLES:
-            held |= _BUNDLES[role]
+            held = _BUNDLES[role]
         else:
-            held |= {name for name in _permissions.PERMISSIONS if _permissions.matches(role, name)}
-    return held
+            held = {name for name in _permissions.PERMISSIONS if _permissions.matches(role, name)}
+        for name in held:
+            grants.setdefault(name, set()).add(role)
+    return {name: sorted(grants[name]) for name in _permissions.PERMISSIONS if name in grants}
+
+
+def caller_overview(claims: dict) -> dict:
+    """Who the caller is and what their token holds, for `GET /auth/me`: every role the token lists, also those that
+    give nothing, and each permission with the roles that give it. Whether a permission is checked at all is in
+    `authorization_overview`."""
+    return {
+        "name": actor_of(claims),
+        "subject": claims.get("sub"),
+        "roles": sorted(roles_of(claims)),
+        "permissions": [{"name": name, "granted_by": roles} for name, roles in grants_of(claims).items()],
+    }
 
 
 def _mode_of(group: str) -> str:
