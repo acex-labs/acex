@@ -9,11 +9,11 @@ from acex.api import auth as _auth
 from acex.api.routers.cves import create_router
 from acex.audit import AuditLog
 from acex.credentials.credential_manager import CredentialManager
-from acex.cve.applicability import Applicability, InventoryAsset
+from acex.cve.applicability import Applicability, CveMatches, InventoryAsset, PlatformMatcher
 from acex.cve.cve_manager import CveManager
 from acex.models import Asset, AssetCluster, AssetClusterLink, Node
 from acex.models.credential import CredentialField
-from acex.models.cve import Cve, CveCpeMatch, CveState
+from acex.models.cve import Cve, CveCpeMatch, CveMatch, CvePlatform, CveState
 from acex.models.logical_node import LogicalNode
 from acex_devkit.models.cpe import CpeConfiguration
 from acex_devkit.models.credential import CredentialCreate
@@ -92,14 +92,20 @@ def cve(cve_id, *configurations, **fields) -> CveCreate:
 
 
 def platform_asset(os, version, vendor="cisco", model="C9300-24T", asset_id=1):
-    return InventoryAsset(asset_id, vendor, os, version, model, asset_id, f"sw{asset_id}", "sto")
+    digest = Asset.platform_digest(vendor, os, version, model)
+    return InventoryAsset(asset_id, vendor, os, version, model, digest, asset_id, f"sw{asset_id}", "sto")
 
 
 def verdict(configurations, *assets):
-    applicability, affected = Applicability(list(assets)).evaluate(
-        [CpeConfiguration.model_validate(c) for c in configurations]
-    )
+    parsed = [CpeConfiguration.model_validate(c) for c in configurations]
+    cpes = {}
+    matchers = {a.platform_hash: PlatformMatcher(a.platform, cpes) for a in assets}
+    applicability, affected = Applicability(list(assets)).evaluate(CveMatches.verdicts(parsed, matchers), bool(parsed))
     return str(applicability), affected
+
+
+def rationale(assessment, valid_until=None):
+    return CveStateUpdate(assessment=assessment, rationale=f"why {assessment}", valid_until=valid_until)
 
 
 # --- matching ---------------------------------------------------------------
@@ -244,7 +250,7 @@ def test_a_scan_keeps_the_fields_and_lists_and_works_out_applicability():
     assert full.kev_added == date(2026, 11, 1)
     assert full.configurations == [CpeConfiguration.model_validate(configuration)]
     assert [(a.hostname, str(a.applicability)) for a in full.assets] == [("sw1", "affected"), ("sw2", "not_applicable")]
-    assert str(full.state.status) == "new"
+    assert full.handling == "untriaged"
     with Session(db.engine) as session:
         match = session.exec(select(CveCpeMatch)).one()
         assert (match.vendor, match.product, match.version) == ("cisco", "ios_xe", "17.9.4a")
@@ -270,14 +276,14 @@ def test_an_upgrade_changes_applicability_without_a_rescan_and_resolves_a_remedi
     asset_id = db.add_asset("cisco", "cisco_iosxe", "17.9.4a", hostname="sw1")
     manager = CveManager(db)
     [item] = manager.bulk_create([cve("CVE-2026-0001", nvd_configuration(IOSXE_BEFORE_17_12))])
-    manager.set_state(item.id, CveStateUpdate(status="acknowledged", assessment="remediate"), "alice")
+    manager.set_state(item.id, rationale("remediate"), "alice")
     assert manager.get(item.id).resolved is False
 
     db.upgrade(asset_id, "17.12.3a")
     full = manager.get(item.id)
 
     assert (str(full.applicability), full.affected_assets, full.resolved) == ("not_applicable", 0, True)
-    assert full.overdue is False
+    assert full.expired is False
     assert manager.events(item.id)[0].changes["applicability"] == ["affected", "not_applicable"]
     assert manager.query(resolved=True).total == 1
 
@@ -287,53 +293,54 @@ def test_a_decision_is_reopened_when_more_assets_are_affected_than_when_it_was_m
     db.add_asset("cisco", "cisco_iosxe", "17.9.4a", hostname="sw1")
     manager = CveManager(db)
     [item] = manager.bulk_create([cve("CVE-2026-0001", nvd_configuration(IOSXE_1794A))])
-    manager.set_state(item.id, CveStateUpdate(status="acknowledged", assessment="risk_accepted", comment="lab"), "bob")
+    tomorrow = datetime.now(UTC).date() + timedelta(days=1)
+    exception = CveStateUpdate(assessment="exception", rationale="lab", valid_until=tomorrow)
+    manager.set_state(item.id, exception, "bob")
 
     db.add_asset("cisco", "cisco_iosxe", "17.9.4a", hostname="sw2")
-    state = manager.get(item.id).state
+    full = manager.get(item.id)
 
-    assert (str(state.status), state.assessment, state.comment) == ("new", None, "lab")
+    assert (full.handling, full.state.assessment, full.state.rationale) == ("untriaged", None, "lab")
     reopened = manager.events(item.id)[0]
     assert (reopened.source, reopened.actor, reopened.kind) == ("audit", "system", "cve.state.reopened")
-    assert reopened.changes["assessment"] == ["risk_accepted", None]
+    assert reopened.changes["assessment"] == ["exception", None]
 
 
-def pass_review_date(db, cve_id):
+def pass_valid_until(db, cve_id):
     with Session(db.engine) as session:
-        session.get(CveState, cve_id).review_by = datetime.now(UTC).date() - timedelta(days=1)
+        session.get(CveState, cve_id).valid_until = datetime.now(UTC).date() - timedelta(days=1)
         session.commit()
 
 
-def test_an_exception_past_its_review_date_is_overdue_and_in_the_backlog():
+def test_an_exception_that_expired_is_in_the_backlog():
     db = _Db()
     db.add_asset("cisco", "cisco_iosxe", "17.9.4a", hostname="sw1")
     manager = CveManager(db)
     [item] = manager.bulk_create([cve("CVE-2026-0001", nvd_configuration(IOSXE_1794A))])
     tomorrow = datetime.now(UTC).date() + timedelta(days=1)
-    manager.set_state(item.id, CveStateUpdate(status="acknowledged", assessment="exception", review_by=tomorrow), "al")
+    manager.set_state(item.id, rationale("exception", tomorrow), "al")
     assert manager.query(backlog=True).total == 0
 
-    pass_review_date(db, item.id)
+    pass_valid_until(db, item.id)
     full = manager.get(item.id)
     manager.get(item.id)  # noted once, however often it is read
 
-    assert (str(full.state.status), str(full.state.assessment), full.overdue) == ("acknowledged", "exception", True)
-    passed = [e for e in manager.events(item.id) if e.kind == "review_passed"]
+    assert (full.handling, full.expired) == ("exception", True)
+    passed = [e for e in manager.events(item.id) if e.kind == "expired"]
     assert len(passed) == 1 and passed[0].source == "observation"
     assert [i.cve_id for i in manager.query(backlog=True).items] == ["CVE-2026-0001"]
 
 
-def test_a_decision_that_a_cve_does_not_apply_goes_back_to_triage_when_its_review_date_passes():
+def test_a_decision_that_a_cve_does_not_apply_goes_back_to_triage_when_it_expires():
     db = _Db()
     manager = CveManager(db)
     [item] = manager.bulk_create([cve("CVE-2026-0001")])
     tomorrow = datetime.now(UTC).date() + timedelta(days=1)
-    update = CveStateUpdate(status="acknowledged", assessment="not_applicable", review_by=tomorrow)
-    manager.set_state(item.id, update, "alice")
+    manager.set_state(item.id, rationale("not_applicable", tomorrow), "alice")
 
-    pass_review_date(db, item.id)
+    pass_valid_until(db, item.id)
 
-    assert str(manager.get(item.id).state.status) == "new"
+    assert manager.get(item.id).handling == "untriaged"
     assert manager.events(item.id)[0].kind == "cve.state.reopened"
 
 
@@ -354,24 +361,176 @@ def test_the_backlog_holds_what_is_to_be_fixed_in_the_order_to_fix_it():
     )
     ids = {i.cve_id: i.id for i in items}
     tomorrow = datetime.now(UTC).date() + timedelta(days=1)
-    remediate = CveStateUpdate(status="acknowledged", assessment="remediate")
     for cve_id in ("CVE-2026-0001", "CVE-2026-0002"):
-        manager.set_state(ids[cve_id], remediate, "alice")
-    accepted = CveStateUpdate(status="acknowledged", assessment="risk_accepted", review_by=tomorrow)
-    manager.set_state(ids["CVE-2026-0003"], accepted, "bob")
-    manager.set_state(ids["CVE-2026-0004"], accepted, "bob")  # not due: stays out
-    pass_review_date(db, ids["CVE-2026-0003"])
+        manager.set_state(ids[cve_id], rationale("remediate"), "alice")
+    exception = rationale("exception", tomorrow)
+    manager.set_state(ids["CVE-2026-0003"], exception, "bob")
+    manager.set_state(ids["CVE-2026-0004"], exception, "bob")  # not expired: stays out
+    pass_valid_until(db, ids["CVE-2026-0003"])
 
     backlog = manager.query(backlog=True, resolved=False, sort="backlog")
 
     assert [i.cve_id for i in backlog.items] == ["CVE-2026-0003", "CVE-2026-0002", "CVE-2026-0001"]
-    assert backlog.items[0].overdue is True
+    assert backlog.items[0].expired is True
 
     # Fixed everywhere: resolved, out of the open backlog, still there with the resolved.
     for asset_id in (1, asset):
         db.upgrade(asset_id, "17.12.3a")
-    assert manager.query(backlog=True, resolved=False).total == 0  # the overdue risk is out too: nothing applies
+    assert manager.query(backlog=True, resolved=False).total == 0  # the expired exception too: nothing applies
     assert manager.query(backlog=True, resolved=True).total == 2
+
+
+# --- hashes -----------------------------------------------------------------
+
+
+def test_a_decision_is_flagged_when_nvd_changes_the_description_and_kept():
+    db = _Db()
+    manager = CveManager(db)
+    [item] = manager.bulk_create([cve("CVE-2026-0001", description="A flaw.")])
+    manager.set_state(item.id, rationale("remediate"), "alice")
+
+    manager.bulk_create([cve("CVE-2026-0001", description="A flaw.", references=[{"url": "https://x.example"}])])
+    assert manager.get(item.id).handling == "remediate"  # a new link is not worth looking again
+
+    manager.bulk_create([cve("CVE-2026-0001", description="A worse flaw.")])
+    full = manager.get(item.id)
+
+    assert (full.handling, full.state.assessment) == ("updated", "remediate")
+    assert manager.query(handling=["updated"]).total == 1
+    assert manager.query().handling_counts["updated"] == 1
+    assert [e.message for e in manager.events(item.id) if e.kind == "nvd"] == ["NVD changed description"]
+
+    manager.set_state(item.id, rationale("remediate"), "alice")  # looked at again
+    assert manager.get(item.id).handling == "remediate"
+
+
+def test_assets_of_one_platform_share_its_matches_and_an_upgrade_matches_only_the_new_platform():
+    db = _Db()
+    first = db.add_asset("cisco", "cisco_iosxe", "17.9.4a", hostname="sw1")
+    db.add_asset("cisco", "cisco_iosxe", "17.9.4a", hostname="sw2")
+    manager = CveManager(db)
+    [item] = manager.bulk_create([cve("CVE-2026-0001", nvd_configuration(IOSXE_BEFORE_17_12))])
+    with Session(db.engine) as session:
+        before = session.exec(select(CveMatch)).all()
+        assert [m.verdict for m in before] == ["affected"]
+        old_platform = before[0].platform_hash
+
+    db.upgrade(first, "17.12.3a")
+    full = manager.get(item.id)
+
+    assert (str(full.applicability), full.affected_assets) == ("affected", 1)
+    with Session(db.engine) as session:
+        verdicts = {m.platform_hash: m.verdict for m in session.exec(select(CveMatch))}
+        assert sorted(verdicts.values()) == ["affected", "not_applicable"]
+        assert verdicts[old_platform] == "affected"
+        assert len(session.exec(select(CvePlatform)).all()) == 2
+
+
+def test_a_platform_no_asset_runs_any_more_is_forgotten():
+    db = _Db()
+    asset_id = db.add_asset("cisco", "cisco_iosxe", "17.9.4a", hostname="sw1")
+    manager = CveManager(db)
+    manager.bulk_create([cve("CVE-2026-0001", nvd_configuration(IOSXE_BEFORE_17_12))])
+
+    db.upgrade(asset_id, "17.12.3a")
+    manager.reconcile()
+
+    with Session(db.engine) as session:
+        assert [m.verdict for m in session.exec(select(CveMatch))] == ["not_applicable"]
+        assert len(session.exec(select(CvePlatform)).all()) == 1
+
+
+def test_a_cve_stored_without_a_hash_gets_one_and_its_decision_is_not_flagged():
+    db = _Db()
+    db.add_asset("cisco", "cisco_iosxe", "17.9.4a", hostname="sw1")
+    manager = CveManager(db)
+    [item] = manager.bulk_create([cve("CVE-2026-0001", nvd_configuration(IOSXE_1794A), description="A flaw.")])
+    manager.set_state(item.id, rationale("remediate"), "alice")
+    with Session(db.engine) as session:
+        content = session.get(Cve, item.id).content_hash
+        session.get(Cve, item.id).content_hash = None
+        session.get(Cve, item.id).matched_hash = None
+        session.get(CveState, item.id).assessed_hash = None
+        session.commit()
+
+    full = manager.get(item.id)
+
+    assert (full.handling, str(full.applicability)) == ("remediate", "affected")
+    with Session(db.engine) as session:
+        assert session.get(Cve, item.id).content_hash == content
+
+
+# --- exposure ---------------------------------------------------------------
+
+
+def node_of(db, hostname):
+    with Session(db.engine) as session:
+        logical = session.exec(select(LogicalNode).where(LogicalNode.hostname == hostname)).one()
+        return session.exec(select(Node).where(Node.logical_node_id == logical.id)).one().id
+
+
+def test_exposure_counts_per_node_what_affects_it_by_severity_and_what_is_to_be_triaged():
+    db = _Db()
+    db.add_asset("cisco", "cisco_iosxe", "17.9.4a", hostname="sw1")
+    db.add_asset("cisco", "cisco_iosxe", "17.12.3a", hostname="sw2")
+    manager = CveManager(db)
+    critical, high, medium = manager.bulk_create(
+        [
+            cve("CVE-2026-0001", nvd_configuration(IOSXE_1794A), base_severity="CRITICAL"),
+            cve("CVE-2026-0002", nvd_configuration(IOSXE_BEFORE_17_12), base_severity="HIGH"),
+            cve("CVE-2026-0003", nvd_configuration(IOSXE_1794A), base_severity="MEDIUM"),
+        ]
+    )
+    manager.set_state(high.id, rationale("remediate"), "alice")
+
+    assert manager.exposure() == {node_of(db, "sw1"): {"critical": 1, "high": 1, "untriaged": 2}}
+
+
+def test_exposure_leaves_out_what_does_not_concern_us_and_what_is_resolved_but_counts_exceptions():
+    db = _Db()
+    asset_id = db.add_asset("cisco", "cisco_iosxe", "17.9.4a", hostname="sw1")
+    manager = CveManager(db)
+    excepted, not_concerned, remediated = manager.bulk_create(
+        [
+            cve("CVE-2026-0001", nvd_configuration(IOSXE_1794A), base_severity="CRITICAL"),
+            cve("CVE-2026-0002", nvd_configuration(IOSXE_1794A), base_severity="CRITICAL"),
+            cve("CVE-2026-0003", nvd_configuration(IOSXE_1794A), base_severity="HIGH"),
+        ]
+    )
+    tomorrow = datetime.now(UTC).date() + timedelta(days=1)
+    manager.set_state(excepted.id, rationale("exception", tomorrow), "bob")
+    manager.set_state(not_concerned.id, rationale("not_applicable"), "bob")
+    manager.set_state(remediated.id, rationale("remediate"), "bob")
+    sw1 = node_of(db, "sw1")
+    assert manager.exposure() == {sw1: {"critical": 1, "high": 1, "untriaged": 0}}
+
+    db.upgrade(asset_id, "17.12.3a")  # remediated: none of them applies any more
+
+    assert manager.exposure() == {}
+
+
+def test_exposure_counts_a_cve_changed_since_it_was_assessed_as_to_be_triaged():
+    db = _Db()
+    db.add_asset("cisco", "cisco_iosxe", "17.9.4a", hostname="sw1")
+    manager = CveManager(db)
+    [item] = manager.bulk_create([cve("CVE-2026-0001", nvd_configuration(IOSXE_1794A), description="A flaw.")])
+    manager.set_state(item.id, rationale("remediate"), "alice")
+    assert manager.exposure()[node_of(db, "sw1")]["untriaged"] == 0
+
+    manager.bulk_create([cve("CVE-2026-0001", nvd_configuration(IOSXE_1794A), description="A worse flaw.")])
+
+    assert manager.exposure()[node_of(db, "sw1")]["untriaged"] == 1
+
+
+def test_exposure_counts_a_cve_once_for_a_cluster_whatever_members_it_affects():
+    db = _Db()
+    first = db.add_asset("cisco", "cisco_iosxe", "17.9.4a")
+    second = db.add_asset("cisco", "cisco_iosxe", "17.9.5")
+    db.add_cluster("core1", first, second)
+    manager = CveManager(db)
+    manager.bulk_create([cve("CVE-2026-0001", nvd_configuration(IOSXE_BEFORE_17_12), base_severity="CRITICAL")])
+
+    assert manager.exposure() == {node_of(db, "core1"): {"critical": 1, "high": 0, "untriaged": 1}}
 
 
 # --- API --------------------------------------------------------------------
@@ -406,7 +565,13 @@ def test_list_filters_sorts_and_counts():
 
     assert [i["cve_id"] for i in page["items"]] == ["CVE-2026-0002", "CVE-2026-0001", "CVE-2026-0004", "CVE-2026-0003"]
     assert page["applicability_counts"] == {"affected": 2, "unknown": 1, "not_applicable": 1}
-    assert page["status_counts"] == {"new": 4, "seen": 0, "acknowledged": 0}
+    assert page["handling_counts"] == {
+        "untriaged": 4,
+        "updated": 0,
+        "remediate": 0,
+        "not_applicable": 0,
+        "exception": 0,
+    }
     assert affected["total"] == 2
     assert affected["applicability_counts"]["unknown"] == 1
     assert [i["cve_id"] for i in kev["items"]] == ["CVE-2026-0002"]
@@ -421,21 +586,21 @@ def test_state_is_set_by_a_person_and_noted_in_the_history():
 
     with _api(manager) as client:
         url = f"/api/v1/cves/{item.id}"
-        missing_review = client.put(f"{url}/state", json={"status": "acknowledged", "assessment": "exception"})
-        missing_assessment = client.put(f"{url}/state", json={"status": "acknowledged"})
+        missing_date = client.put(f"{url}/state", json={"assessment": "exception", "rationale": "window"})
+        missing_rationale = client.put(f"{url}/state", json={"assessment": "remediate"})
         saved = client.put(
-            f"{url}/state",
-            json={"status": "acknowledged", "assessment": "exception", "review_by": "2099-01-01", "comment": "window"},
+            f"{url}/state", json={"assessment": "exception", "valid_until": "2099-01-01", "rationale": "window"}
         )
         events = client.get(f"{url}/events").json()
-        unknown = client.put("/api/v1/cves/999/state", json={"status": "seen"})
+        unknown = client.put("/api/v1/cves/999/state", json={})
 
-    assert (missing_review.status_code, missing_assessment.status_code) == (422, 422)
+    assert (missing_date.status_code, missing_rationale.status_code) == (422, 422)
     assert saved.status_code == 200
+    assert saved.json()["handling"] == "exception"
     state = saved.json()["state"]
-    assert (state["status"], state["assessment"], state["updated_by"]) == ("acknowledged", "exception", "alice")
+    assert (state["assessment"], state["rationale"], state["updated_by"]) == ("exception", "window", "alice")
     assert (events[0]["actor"], events[0]["kind"], events[0]["source"]) == ("alice", "cve.state.set", "audit")
-    assert events[0]["changes"]["review_by"] == [None, "2099-01-01"]
+    assert events[0]["changes"]["valid_until"] == [None, "2099-01-01"]
     assert unknown.status_code == 404
 
 
@@ -529,26 +694,26 @@ def test_targets_say_when_each_was_last_synced_and_a_sync_is_never_taken_back():
     assert datetime.fromisoformat(targets[0]["last_synced"]) == later
 
 
-def test_a_cve_listed_as_exploited_reopens_a_decision_to_live_with_it():
+def test_a_cve_listed_as_exploited_reopens_a_decision_not_to_act():
     db = _Db()
     manager = CveManager(db)
-    [accepted, remediated] = manager.bulk_create([cve("CVE-2026-0001"), cve("CVE-2026-0002")])
-    manager.set_state(accepted.id, CveStateUpdate(status="acknowledged", assessment="risk_accepted"), "bob")
-    manager.set_state(remediated.id, CveStateUpdate(status="acknowledged", assessment="remediate"), "bob")
+    [dismissed, remediated] = manager.bulk_create([cve("CVE-2026-0001"), cve("CVE-2026-0002")])
+    manager.set_state(dismissed.id, rationale("not_applicable"), "bob")
+    manager.set_state(remediated.id, rationale("remediate"), "bob")
 
     manager.bulk_create([cve("CVE-2026-0001", kev_added="2026-12-01"), cve("CVE-2026-0002", kev_added="2026-12-01")])
 
-    assert str(manager.get(accepted.id).state.status) == "new"
-    assert "exploited" in manager.events(accepted.id)[0].message
-    assert str(manager.get(remediated.id).state.status) == "acknowledged"
+    assert manager.get(dismissed.id).handling == "untriaged"
+    assert "exploited" in manager.events(dismissed.id)[0].message
+    assert manager.get(remediated.id).handling == "remediate"
 
 
 def test_every_decision_is_in_the_audit_log():
     db = _Db()
     manager = CveManager(db)
     [item] = manager.bulk_create([cve("CVE-2026-0001")])
-    manager.set_state(item.id, CveStateUpdate(status="seen"), "alice")
-    manager.set_state(item.id, CveStateUpdate(status="acknowledged", assessment="remediate"), "bob")
+    manager.set_state(item.id, rationale("remediate"), "alice")
+    manager.set_state(item.id, CveStateUpdate(), "bob")
 
     page = AuditLog(db).query(action="cve.")
 
@@ -556,12 +721,13 @@ def test_every_decision_is_in_the_audit_log():
         ("bob", "cve.state.set", "CVE-2026-0001"),
         ("alice", "cve.state.set", "CVE-2026-0001"),
     ]
-    assert page.items[0].changes["status"] == ["seen", "acknowledged"]
+    assert page.items[0].changes["assessment"] == ["remediate", None]
+    assert page.items[0].summary == "bob set CVE-2026-0001 untriaged"
     assert AuditLog(db).query(actor="alice").total == 1
 
 
-@pytest.mark.parametrize(("assessment", "expected"), [("risk_accepted", 403), ("exception", 403), ("remediate", 200)])
-def test_accepting_a_risk_needs_its_permission(monkeypatch, assessment, expected):
+@pytest.mark.parametrize(("assessment", "expected"), [("exception", 403), ("not_applicable", 200), ("remediate", 200)])
+def test_an_exception_needs_its_permission(monkeypatch, assessment, expected):
     db = _Db()
     manager = CveManager(db)
     [item] = manager.bulk_create([cve("CVE-2026-0001")])
@@ -574,7 +740,7 @@ def test_accepting_a_risk_needs_its_permission(monkeypatch, assessment, expected
     with TestClient(app) as client:
         response = client.put(
             f"/api/v1/cves/{item.id}/state",
-            json={"status": "acknowledged", "assessment": assessment, "review_by": "2099-01-01"},
+            json=rationale(assessment, date(2099, 1, 1) if assessment == "exception" else None).model_dump(mode="json"),
         )
 
     assert response.status_code == expected
@@ -621,33 +787,32 @@ def test_a_product_added_that_the_inventory_comes_to_run_is_listed_once():
     assert [(t.cpe, t.source) for t in manager.targets()] == [("cpe:2.3:o:juniper:junos", "inventory")]
 
 
-def test_backlog_false_is_the_rest_also_for_a_decision_without_a_review_date():
+def test_backlog_false_is_the_rest_also_for_a_decision_without_a_date():
     db = _Db()
     manager = CveManager(db)
     [undated, untouched] = manager.bulk_create([cve("CVE-2026-0001"), cve("CVE-2026-0002")])
-    manager.set_state(undated.id, CveStateUpdate(status="acknowledged", assessment="risk_accepted"), "bob")
+    manager.set_state(undated.id, rationale("not_applicable"), "bob")
 
     assert manager.query(backlog=True).total == 0
     assert {i.cve_id for i in manager.query(backlog=False).items} == {"CVE-2026-0001", "CVE-2026-0002"}
     assert manager.get(undated.id).backlog is False
 
 
-def test_saving_an_overdue_decision_again_with_the_same_date_notes_it_once():
+def test_saving_an_expired_decision_again_with_the_same_date_notes_it_once():
     db = _Db()
     manager = CveManager(db)
     [item] = manager.bulk_create([cve("CVE-2026-0001")])
     tomorrow = datetime.now(UTC).date() + timedelta(days=1)
-    exception = CveStateUpdate(status="acknowledged", assessment="exception", review_by=tomorrow)
-    manager.set_state(item.id, exception, "alice")
-    pass_review_date(db, item.id)
+    manager.set_state(item.id, rationale("exception", tomorrow), "alice")
+    pass_valid_until(db, item.id)
     manager.get(item.id)
 
     passed = datetime.now(UTC).date() - timedelta(days=1)
-    commented = CveStateUpdate(status="acknowledged", assessment="exception", review_by=passed, comment="still waiting")
-    manager.set_state(item.id, commented, "alice")
+    explained = CveStateUpdate(assessment="exception", valid_until=passed, rationale="still waiting")
+    manager.set_state(item.id, explained, "alice")
     manager.get(item.id)
 
-    assert len([e for e in manager.events(item.id) if e.kind == "review_passed"]) == 1
+    assert len([e for e in manager.events(item.id) if e.kind == "expired"]) == 1
 
 
 def test_a_product_added_is_removed_by_the_spelling_it_was_added_with_but_not_while_the_inventory_runs_it():

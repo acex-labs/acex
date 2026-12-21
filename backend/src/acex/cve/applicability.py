@@ -7,20 +7,27 @@ Answers combine in three-valued logic, so a single None never turns a False into
 
 Hardware criteria are matched by model name, ignoring case and punctuation. A model NVD lists under another name is
 not matched: an AND configuration that names the hardware it runs on then does not apply to the asset.
+
+What a CVE's content means for a platform is kept by the hashes of both, so a CVE is matched again only when NVD
+changes it and an asset only when it comes to run another platform.
 """
 
 import hashlib
 import operator
 import re
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 
+from acex.cve.store import CveStore
 from acex.models import Asset, AssetCluster, AssetClusterLink, LogicalNode, Node
+from acex.models.cve import Cve, CveCpeMatch, CveMatch, CvePlatform, CveSyncState
 from acex_devkit.models.cpe import Cpe, CpeConfiguration, CpeMatch, CpeNode, PlatformCpe
 from acex_devkit.models.cve import CveAffectedAsset, CveApplicability, CveTarget
 from acex_devkit.models.node_response import AssetRefType
 from acex_devkit.models.os_version import OsVersionScheme
 from acex_devkit.models.platform import OS
-from sqlalchemy import select
+from sqlalchemy import delete, or_, update
+from sqlmodel import select
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,6 +49,7 @@ class InventoryAsset:
     os: str
     os_version: str | None
     hardware_model: str
+    platform_hash: str
     node_id: int
     hostname: str | None
     site: str | None
@@ -66,6 +74,7 @@ class CveInventory:
             Asset.os,
             Asset.os_version,
             Asset.hardware_model,
+            Asset.platform_hash,
             Node.id,
             LogicalNode.hostname,
             LogicalNode.site,
@@ -88,9 +97,11 @@ class CveInventory:
         )
         session = next(self.db.get_session())
         try:
-            return [InventoryAsset(*row) for query in (own, members) for row in session.execute(query).all()]
+            rows = [row for query in (own, members) for row in session.execute(query).all()]
         finally:
             session.close()
+        # An asset written without the ORM has no hash: it is hashed as the ORM would.
+        return [InventoryAsset(*row[:5], row[5] or Asset.platform_digest(*row[1:5]), *row[6:]) for row in rows]
 
     def targets(self, assets: list[InventoryAsset] | None = None) -> list[CveTarget]:
         """The CPE product of every OS the inventory runs, with the versions and models of it."""
@@ -270,40 +281,38 @@ class PlatformMatcher:
 
 
 class Applicability:
-    """A CVE's applicability to a set of assets. Each platform is matched once, however many assets run it."""
+    """A CVE's applicability to the inventory, from what its content was matched to on each platform."""
 
-    #: Raise when the matching changes, so that every CVE is worked out again with it.
-    MATCHING = 1
+    RANK = {CveApplicability.affected: 0, CveApplicability.unknown: 1, CveApplicability.not_applicable: 2}
 
     def __init__(self, assets: list[InventoryAsset]):
         self.assets = assets
-        cpes: dict[str, Cpe] = {}
-        self.matchers = {p: PlatformMatcher(p, cpes) for p in {a.platform for a in assets}}
+        self.platforms = Counter(a.platform_hash for a in assets)
+        #: The nodes running each platform; a cluster's node once, whichever of its members run it.
+        self.nodes: dict[str, set[int]] = defaultdict(set)
+        for asset in assets:
+            self.nodes[asset.platform_hash].add(asset.node_id)
 
     @property
     def fingerprint(self) -> str:
         """Changes when an asset is added, removed or changes platform, or the matching changes: what applicability
         and the count of affected assets are worked out from."""
-        assets = sorted(f"{a.asset_id} {a.platform!r}" for a in self.assets)
-        text = "\n".join([f"matching {self.MATCHING}", *assets])
+        assets = sorted(f"{a.asset_id} {a.platform_hash}" for a in self.assets)
+        text = "\n".join([f"matching {CveMatches.MATCHING}", *assets])
         return hashlib.sha256(text.encode()).hexdigest()
 
-    def evaluate(self, configurations: list[CpeConfiguration]) -> tuple[CveApplicability, int]:
-        """The CVE's applicability, and how many assets it affects."""
-        results = {p: m.result(configurations) for p, m in self.matchers.items()}
-        affected = sum(1 for a in self.assets if results[a.platform] is True)
+    def evaluate(self, verdicts: dict[str, CveApplicability], configured: bool) -> tuple[CveApplicability, int]:
+        """The CVE's applicability, and how many assets it affects. `verdicts` are by platform hash, for the
+        platforms the CVE names; a CVE NVD has not given configurations cannot be told."""
+        affected = sum(self.platforms[p] for p, v in verdicts.items() if v == CveApplicability.affected)
         if affected:
             return CveApplicability.affected, affected
-        if not configurations or None in results.values():
+        if not configured or any(self.platforms[p] for p, v in verdicts.items() if v == CveApplicability.unknown):
             return CveApplicability.unknown, 0
         return CveApplicability.not_applicable, 0
 
-    def assets_of(self, configurations: list[CpeConfiguration]) -> list[CveAffectedAsset]:
+    def assets_of(self, verdicts: dict[str, CveApplicability]) -> list[CveAffectedAsset]:
         """Every asset whose platform the CVE names, each with its own applicability: affected first."""
-        rank = {CveApplicability.affected: 0, CveApplicability.unknown: 1, CveApplicability.not_applicable: 2}
-        verdicts = {
-            p: self.verdict(m.result(configurations)) for p, m in self.matchers.items() if m.named(configurations)
-        }
         rows = [
             CveAffectedAsset(
                 asset_id=a.asset_id,
@@ -314,12 +323,109 @@ class Applicability:
                 os=str(a.os),
                 os_version=a.os_version,
                 hardware_model=a.hardware_model,
-                applicability=verdicts[a.platform],
+                applicability=verdicts[a.platform_hash],
             )
             for a in self.assets
-            if a.platform in verdicts
+            if a.platform_hash in verdicts
         ]
-        return sorted(rows, key=lambda r: (rank[r.applicability], (r.hostname or "").casefold(), r.asset_id))
+        return sorted(rows, key=lambda r: (self.RANK[r.applicability], (r.hostname or "").casefold(), r.asset_id))
+
+
+class CveMatches:
+    """Which platforms each CVE's content affects, kept in `cve_match` by the hash of the content and the hash of the
+    platform. Only what is new is matched: a CVE whose content changed against the platforms already matched, and a
+    platform the inventory has come to run against every CVE. A platform the inventory no longer runs is forgotten."""
+
+    #: Raise when the matching changes, so that every CVE is matched again with it.
+    MATCHING = 2
+    BATCH = 500
+
+    def __init__(self, store: CveStore):
+        self.store = store
+
+    def lock(self, session, wait: bool) -> bool:
+        """Take the right to bring the matches up to date, held until the session commits: one session at a time.
+        Without `wait`, False when another session holds it, which is then doing the work."""
+        if session.get(CveSyncState, "matching") is None:
+            session.add(CveSyncState(key="matching", value="0"))
+            session.flush()
+        query = select(CveSyncState).where(CveSyncState.key == "matching")
+        return session.exec(query.with_for_update(skip_locked=not wait)).first() is not None
+
+    def refresh(self, session, assets: list[InventoryAsset]) -> set[int]:
+        """Bring the matches up to date with the CVEs and the inventory; the CVEs whose content was matched anew."""
+        stored = session.get(CveSyncState, "matching")
+        if stored is None or stored.value != str(self.MATCHING):
+            session.exec(delete(CveMatch))
+            session.exec(delete(CvePlatform))
+            session.exec(update(Cve).values(matched_hash=None))
+            session.merge(CveSyncState(key="matching", value=str(self.MATCHING)))
+        platforms = {a.platform_hash: a.platform for a in assets}
+        known = set(session.exec(select(CvePlatform.platform_hash)).all())
+        gone = list(known - platforms.keys())
+        session.exec(delete(CveMatch).where(CveMatch.platform_hash.in_(gone)))
+        session.exec(delete(CvePlatform).where(CvePlatform.platform_hash.in_(gone)))
+        cpes: dict[str, Cpe] = {}
+        matchers = {h: PlatformMatcher(p, cpes) for h, p in platforms.items()}
+        changed = self.match_changed(session, {h: m for h, m in matchers.items() if h in known})
+        added = {h: m for h, m in matchers.items() if h not in known}
+        if added:
+            self.match_platforms(session, added)
+        return changed
+
+    def match_changed(self, session, matchers: dict[str, PlatformMatcher]) -> set[int]:
+        """Match the CVEs whose content is not matched yet against the platforms already matched."""
+        stale = session.exec(
+            select(Cve.id, Cve.content_hash, Cve.matched_hash).where(
+                Cve.content_hash.is_not(None),
+                or_(Cve.matched_hash.is_(None), Cve.matched_hash != Cve.content_hash),
+            )
+        ).all()
+        for start in range(0, len(stale), self.BATCH):
+            batch = stale[start : start + self.BATCH]
+            hashes = {h for _, content, matched in batch for h in (content, matched) if h is not None}
+            session.exec(delete(CveMatch).where(CveMatch.cve_hash.in_(hashes)))
+            self.match(session, [(cve_id, content) for cve_id, content, _ in batch], matchers)
+            session.exec(
+                update(Cve).where(Cve.id.in_([cve_id for cve_id, _, _ in batch])).values(matched_hash=Cve.content_hash)
+            )
+        return {cve_id for cve_id, _, _ in stale}
+
+    def match_platforms(self, session, matchers: dict[str, PlatformMatcher]) -> None:
+        """Match platforms not matched before against every CVE that names their vendor."""
+        vendors = {m.vendor for m in matchers.values()} | {m.os_cpe.vendor for m in matchers.values() if m.os_cpe}
+        cves = session.exec(
+            select(Cve.id, Cve.content_hash)
+            .where(
+                Cve.content_hash.is_not(None),
+                Cve.id.in_(select(CveCpeMatch.cve_id).where(CveCpeMatch.vendor.in_(vendors))),
+            )
+            .order_by(Cve.id)
+        ).all()
+        for start in range(0, len(cves), self.BATCH):
+            self.match(session, cves[start : start + self.BATCH], matchers)
+        session.add_all(CvePlatform(platform_hash=h) for h in matchers)
+
+    def match(self, session, cves: list[tuple[int, str]], matchers: dict[str, PlatformMatcher]) -> None:
+        configurations = self.store.configurations(session, [cve_id for cve_id, _ in cves])
+        for cve_id, content in cves:
+            for platform_hash, verdict in self.verdicts(configurations.get(cve_id, []), matchers).items():
+                session.add(CveMatch(cve_hash=content, platform_hash=platform_hash, verdict=verdict.value))
+
+    def read(self, session, hashes: list[str]) -> dict[str, dict[str, CveApplicability]]:
+        """The verdicts of each CVE content, by platform hash."""
+        verdicts: dict[str, dict[str, CveApplicability]] = {h: {} for h in hashes}
+        rows = session.exec(select(CveMatch).where(CveMatch.cve_hash.in_(hashes))).all()
+        for row in rows:
+            verdicts[row.cve_hash][row.platform_hash] = CveApplicability(row.verdict)
+        return verdicts
+
+    @classmethod
+    def verdicts(
+        cls, configurations: list[CpeConfiguration], matchers: dict[str, PlatformMatcher]
+    ) -> dict[str, CveApplicability]:
+        """What the configurations mean for each platform they name."""
+        return {h: cls.verdict(m.result(configurations)) for h, m in matchers.items() if m.named(configurations)}
 
     @staticmethod
     def verdict(result: bool | None) -> CveApplicability:
