@@ -1963,7 +1963,7 @@ decided where the roles are made, in your identity provider (see below).</p>
 </tr>
 <tr>
 <td><code>vulnerabilities.accept_risk</code></td>
-<td>accept the risk of a vulnerability, or grant it an exception until a review date</td>
+<td>grant a vulnerability an exception: no action needed until a date</td>
 </tr>
 <tr>
 <td><code>observability.metrics.read</code></td>
@@ -1987,7 +1987,10 @@ decided where the roles are made, in your identity provider (see below).</p>
 
 <p>A guarded route asks for one of them, and its description in the API reference names it. A token holds a permission when
 it lists it among its roles. A role with any other name counts for nothing in the API, also one called <code>admin</code>.
-<code>GET /api/v1/auth/permissions</code> lists the permissions and how the checks of this installation are set.</p>
+<code>GET /api/v1/auth/permissions</code> lists the permissions and how the checks of this installation are set.
+<code>GET /api/v1/auth/me</code> shows what your own token holds: its roles, also those that give nothing, and each permission
+with its grants, the roles that give it and where (<code>scope</code>, null for everywhere). A role made of permissions in
+Keycloak reaches the token as the permissions themselves, so they are listed as given by their own names.</p>
 <p><code>operations.jobs</code> lets a person list, read, queue again, cancel and delete the jobs they started. To do the same with
 the jobs other people started, they also need <code>operations.jobs.all</code>. Without it, the job list holds only their own jobs,
 another person's job answers 404 as if there were none, and a purge deletes only their own. A person started a job when
@@ -1997,9 +2000,9 @@ nothing changes while <code>ACEX_AUTHZ_OPERATIONS_MODE</code> is <code>off</code
 name does not, so add <code>operations.jobs.all</code> to the roles whose people should keep seeing everyone's jobs before you
 enforce. The runs under Operations and Workflows have permissions of their own, which this does not change.</p>
 <p><code>audit.read</code> lets a person read the audit log under Activity, which records who started, queued again, cancelled and
-deleted jobs, and who decided what about a vulnerability. <code>vulnerabilities.accept_risk</code> lets a person assess a
-vulnerability as an accepted risk, or grant it an exception until a review date; anyone may mark one seen, or
-acknowledge it for remediation or as not applicable. Both follow <code>ACEX_AUTHZ_MODE</code>.</p>
+deleted jobs, and who decided what about a vulnerability. <code>vulnerabilities.accept_risk</code> lets a person grant a
+vulnerability an exception, no action needed until a date; anyone may assess one for remediation or as not
+applicable. Both follow <code>ACEX_AUTHZ_MODE</code>.</p>
 <p>The audit log can also record the calls made to the API. Nothing is recorded until you ask for it, and each part is a
 setting of its own:</p>
 <table>
@@ -2089,7 +2092,7 @@ there are no numbers of users. The agents and workers change things too, so list
 </tr>
 <tr>
 <td>The web interface</td>
-<td><code>credentials.reveal</code> when someone reveals a login, the permissions that begin with <code>operations.</code> and <code>workflows.</code> for what someone orders and reads under Operations, <code>audit.read</code> for the audit log, <code>vulnerabilities.accept_risk</code> to accept the risk of a vulnerability, and <code>observability.metrics.read</code> and <code>oper.read</code> for metrics and operational state</td>
+<td><code>credentials.reveal</code> when someone reveals a login, the permissions that begin with <code>operations.</code> and <code>workflows.</code> for what someone orders and reads under Operations, <code>audit.read</code> for the audit log, <code>vulnerabilities.accept_risk</code> to grant a vulnerability an exception, and <code>observability.metrics.read</code> and <code>oper.read</code> for metrics and operational state</td>
 </tr>
 <tr>
 <td>The telemetry agent</td>
