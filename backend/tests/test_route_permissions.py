@@ -98,6 +98,7 @@ class TestEveryRoute:
         assert open_routes == [
             "/api/v1/audit/trail",
             "/api/v1/audit/usage/access",
+            "/api/v1/auth/me",
             "/api/v1/auth/permissions",
             "/api/v1/changelog",
             "/api/v1/health",

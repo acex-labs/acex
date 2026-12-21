@@ -104,10 +104,10 @@ get a permission is decided where the roles are made, in your identity provider 
 Yes, a read-only account is one role: `*.read` holds every permission that reads, and none that writes, reveals a login
 or runs anything on a device.
 
-A few routes take any valid token, because they only describe the installation: `GET /health`, `GET /health/about`,
-`GET /changelog`, `GET /auth/permissions`, `GET /audit/trail` (whether to send the click trail) and
-`GET /audit/usage/access` (whether to show usage). `GET /auth/config`, `GET /services`, the zero-touch routes a device
-calls and the webhook of a git repository take none.
+A few routes take any valid token, because they only describe the installation or the caller: `GET /health`,
+`GET /health/about`, `GET /changelog`, `GET /auth/permissions`, `GET /auth/me` (what your own token holds),
+`GET /audit/trail` (whether to send the click trail) and `GET /audit/usage/access` (whether to show usage).
+`GET /auth/config`, `GET /services`, the zero-touch routes a device calls and the webhook of a git repository take none.
 
 Until a mode is `enforce` (see [How do I roll it out?](#how-do-i-roll-it-out)), a token that holds no permission can
 still read and write the inventory, so treat every such token as full access to it:
