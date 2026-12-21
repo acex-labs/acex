@@ -15,6 +15,7 @@ from fastmcp.client.transports import StreamableHttpTransport
 
 from .catalog import ModelCatalog
 from .config import AIOpsSettings
+from .delegation import Delegation
 from .endpoints import Endpoints
 from .errors import AllLevelsExhaustedError, ProviderError
 from .events import NavigateEvent, PlanEvent, ToolCallEvent, UsageEvent
@@ -55,6 +56,7 @@ class AIOpsManager:
         self.endpoints = Endpoints(settings)
         self.catalog = ModelCatalog(settings, self.endpoints)
         self.router = ModelRouter(settings, self.endpoints, self.catalog)
+        self.delegation = Delegation(settings.token_exchange)
 
         if settings.mcp_server_url is None:
             logger.info("[AI] no MCP server url configured — starting with local tools only")
@@ -99,8 +101,9 @@ class AIOpsManager:
             context: Page context (visible data), injected as a system message.
             extra_system_prompts: Added after the base prompts (the web UI's schema, skills, rules).
             model: Explicit model ("provider/model" or "model"); runs without failover.
-            access_token: The requesting user's bearer token, forwarded to the MCP
-                tool server so lookups are authorized as that user.
+            access_token: The token the assistant acts with for the requesting
+                user (see Delegation), forwarded to the MCP tool server so
+                lookups are authorized as the assistant on the user's behalf.
             session_id: The requesting user's session, forwarded with the token so
                 the audit log counts the lookups to it.
         """
@@ -141,7 +144,7 @@ class AIOpsManager:
             diff:    Unified diff text (the config change to analyse).
             context: Optional freeform context (hostname, snapshot timestamps, ...).
             model:   Explicit model ("provider/model" or "model"); runs without failover.
-            access_token: The requesting user's bearer token, forwarded to MCP.
+            access_token: The token the assistant acts with for the user, forwarded to MCP.
             session_id: The requesting user's session, forwarded to MCP.
         """
         template = CONFIG_ANALYSIS_TASK_PROMPTS.get(task)

@@ -105,6 +105,19 @@ def _get_discovery() -> dict | None:
     return _oidc_discovery
 
 
+def token_endpoint() -> str:
+    """Where the identity provider issues tokens, from its discovery."""
+    discovery = _get_discovery()
+    if discovery is None:
+        raise RuntimeError("ACEX_OIDC_ISSUER_URL not set")
+    return discovery["token_endpoint"]
+
+
+def verifies_ssl() -> bool:
+    """Whether calls to the identity provider check its certificate."""
+    return _VERIFY_SSL
+
+
 def _fetch_jwks() -> dict:
     discovery = _get_discovery()
     if discovery is None:

@@ -25,6 +25,8 @@ In the environment, providers and chains are keyed by name:
   ACEX_AI_OPS_CHAINS__DEFAULT=groq/moonshotai/Kimi-K3,local/qwen3:32b
   ACEX_AI_OPS_CHAINS__ANALYSIS=[{"provider": "azure", "model": "gpt-6.1", "reasoning_effort": "high"}]
   ACEX_AI_OPS_MCP_SERVER_URL=http://localhost:8000/mcp
+  ACEX_AI_OPS_TOKEN_EXCHANGE__CLIENT_ID=acex-aiops
+  ACEX_AI_OPS_TOKEN_EXCHANGE__CLIENT_SECRET=...
 
 AI Ops is on as soon as a provider is configured, and off when none is.
 """
@@ -174,6 +176,17 @@ class AIChainLevel(_Strict):
         return f"{self.provider}/{self.model}"
 
 
+class TokenExchange(BaseModel):
+    """The client of the identity provider that the assistant exchanges the caller's token with (RFC 8693), so that it
+    calls ACEX as itself on the caller's behalf: the identity provider then decides what the assistant may do, which is
+    at most what the caller may."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    client_id: str
+    client_secret: str
+
+
 class AIOpsSettings(Section, name="ai_ops"):
     """Providers + per-task failover chains."""
 
@@ -181,6 +194,8 @@ class AIOpsSettings(Section, name="ai_ops"):
     #: Each chain is a list of levels, "provider/model,provider/model", or a JSON list.
     chains: dict[str, list[AIChainLevel]] = {}
     mcp_server_url: str | None = None
+    #: Needed when OIDC is on: without it, the assistant answers no one.
+    token_exchange: TokenExchange | None = None
 
     @field_validator("chains", mode="before")
     @classmethod
