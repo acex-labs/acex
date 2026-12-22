@@ -13,6 +13,18 @@ writes the draft, a person or an assistant. `python scripts/changelog.py validat
 Nothing is compiled: an edit that is merged is live in the next image.
 -->
 
+## 2026-12-22 Decide who may do what, down to each route
+
+Every route of the API now asks for a permission, so your identity provider decides what each person, service and agent may read, change or run. Roles are made from permissions, and `/auth/me` shows what a token holds.
+
+## 2026-12-22 The AI assistant acts within limits you set
+
+The assistant no longer uses a person's own login. It acts as itself, for that person, with at most what the person may do and what its role in your identity provider allows. The audit log names the client every entry came through.
+
+## 2026-12-22 AI clients can log in to the MCP server by themselves
+
+Tools such as Claude or Cursor are told where to log in when they connect, and sign in with the person's account instead of a pasted token.
+
 ## 2026-12-21 Assess a vulnerability, and see when NVD has changed it
 
 A vulnerability is untriaged or assessed as remediate, not applicable or exception, and every assessment has a rationale. When NVD changes a vulnerability after it was assessed, it comes back as Updated until you assess it again. "Seen" and "Risk accepted" are gone. Only what changed is matched again against your devices.
