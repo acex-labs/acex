@@ -1,11 +1,12 @@
 """Software policy: the software versions approved per vendor, or per hardware model, for each OS it runs, one of
 them golden. A version not approved is not allowed."""
 
+from collections import defaultdict
 from datetime import UTC, datetime
 
 from acex.models.asset import Asset
 from acex.models.software_policy import SoftwarePolicyRow
-from acex_devkit.models.os_version import OsVersionScheme
+from acex_devkit.models.os_version import OsVersion
 from acex_devkit.models.platform import OS, Vendor
 from acex_devkit.models.policy import (
     SoftwarePolicyCreate,
@@ -43,7 +44,8 @@ class SoftwarePolicyManager:
             session.close()
 
     def versions_in_use(self, vendor: Vendor, os: OS, hardware_model: str | None = None) -> list[SoftwareVersionInUse]:
-        """The versions assets of the vendor, or of one of its models, report on the OS; newest first."""
+        """The versions assets of the vendor, or of one of its models, report on the OS, each once however it is
+        spelled; newest first."""
         statement = (
             select(Asset.os_version, func.count())
             .where(Asset.vendor == vendor, Asset.os == os, Asset.os_version.is_not(None))
@@ -56,14 +58,21 @@ class SoftwarePolicyManager:
             counts = session.exec(statement).all()
         finally:
             session.close()
-        scheme = OsVersionScheme.for_os(os)
-        keyed = [
-            (scheme.normalize(version) if scheme and scheme.accepts(version) else None, version, count)
-            for version, count in counts
+        # 17.18.02 and 17.18.2 are one version, as the check reads them: shown as the spelling most assets report.
+        spellings = defaultdict(list)
+        for version, count in counts:
+            spellings[SoftwarePolicyCreate.version_key(os, version)].append((version, count))
+        merged = [
+            (
+                key if isinstance(key, OsVersion) else None,
+                min(found, key=lambda f: (-f[1], f[0]))[0],
+                sum(c for _, c in found),
+            )
+            for key, found in spellings.items()
         ]
         # Versions the scheme orders, newest first; after them any it can't, by name.
-        ordered = sorted((k for k in keyed if k[0] is not None), key=lambda k: k[0], reverse=True)
-        ordered += sorted((k for k in keyed if k[0] is None), key=lambda k: k[1])
+        ordered = sorted((m for m in merged if m[0] is not None), key=lambda m: m[0], reverse=True)
+        ordered += sorted((m for m in merged if m[0] is None), key=lambda m: m[1])
         return [SoftwareVersionInUse(os_version=version, assets=count) for _, version, count in ordered]
 
     def get(self, id: int) -> SoftwarePolicyResponse:

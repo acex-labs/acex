@@ -2,6 +2,9 @@
 
 Collects device data (configurations, LLDP, routes, etc.) via NEDs and uploads to ACE-X.
 
+A round runs every `interval_seconds` of the agent (21600, six hours, by default; set under Settings > Collection
+agents) and within a minute of the agent being saved.
+
 ## Local development
 
 ```bash

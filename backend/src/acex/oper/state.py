@@ -6,6 +6,7 @@ topology reads. A kind's snapshot uses the identities metrics use, so that a por
 
 import hashlib
 import json
+import logging
 from abc import ABC, abstractmethod
 from collections.abc import Iterable
 from datetime import UTC, datetime
@@ -16,6 +17,7 @@ from acex.models.lldp_neighbor import LldpNeighbor
 from acex.models.logical_node import LogicalNode
 from acex.models.node import Node
 from acex.models.oper_snapshot import OperSnapshotRow
+from acex.oper.asset_version import AssetVersionFromFacts
 from acex.placements import Placements
 from acex_devkit.models.lldp_neighbor import LldpNeighborUpload
 from acex_devkit.models.oper import (
@@ -30,6 +32,8 @@ from acex_devkit.models.oper import (
 from fastapi import HTTPException
 from pydantic import BaseModel
 from sqlmodel import select
+
+log = logging.getLogger(__name__)
 
 
 class OperKindStore(ABC):
@@ -159,6 +163,7 @@ class OperState:
     def __init__(self, db_manager, node_instances, lldp_neighbors: LldpNeighborManager):
         self.db = db_manager
         self.node_instances = node_instances
+        self.asset_versions = AssetVersionFromFacts(db_manager)
         self.stores: dict[OperKind, OperKindStore] = {
             store.kind: store for store in (FactsStore(db_manager), LldpNeighborsStore(db_manager, lldp_neighbors))
         }
@@ -191,7 +196,14 @@ class OperState:
     def upload(self, upload) -> OperUploadResult:
         if not self.nodes([upload.node_id]):
             raise HTTPException(status_code=404, detail=f"Node instance {upload.node_id} not found")
-        return self.stores[upload.kind].write(upload.node_id, upload.data)
+        result = self.stores[upload.kind].write(upload.node_id, upload.data)
+        if upload.kind is OperKind.facts:
+            # Every upload, changed or not (the asset may have been edited since); a failure must not fail the upload.
+            try:
+                self.asset_versions.apply(upload.node_id, upload.data)
+            except Exception:
+                log.exception("Could not keep the asset of node %s at the version it reports", upload.node_id)
+        return result
 
     def nodes(
         self,
