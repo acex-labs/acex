@@ -14,7 +14,7 @@ import pytest
 from acex import permissions
 from acex.api import auth
 from acex.api.routers import auth_config
-from acex.permissions import PERMISSIONS, expand, keycloak_roles, matches, resolve_bundles
+from acex.permissions import PATTERNS, PERMISSIONS, expand, keycloak_roles, matches, resolve_bundles
 from acex.settings import AuthorizationSettings, Settings
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -62,9 +62,16 @@ class TestMatches:
             ("acex-admin", "operations.execute", False),
             ("operations", "operations.execute", False),
             ("operations.exec*", "operations.execute", False),
+            ("*.read", "nodes.read", True),
+            ("*.read", "workflows.runs.read", True),
+            ("*.read", "nodes.write", False),
+            ("*.read", "credentials.reveal", False),
+            ("*.write", "configurations.report", False),
+            ("*.report", "configurations.report", True),
+            ("*read", "nodes.read", False),
         ],
     )
-    def should_cover_a_name_a_prefix_or_everything(self, role, permission, expected):
+    def should_cover_a_name_a_prefix_an_ending_or_everything(self, role, permission, expected):
         assert matches(role, permission) is expected
 
 
@@ -72,7 +79,8 @@ class TestExpand:
     def should_give_the_permissions_a_list_stands_for(self):
         assert expand(["operations.inspect", "workflows.*"]) == {
             "operations.inspect",
-            "workflows.edit",
+            "workflows.read",
+            "workflows.write",
             "workflows.run",
             "workflows.runs.read",
             "workflows.runs.browse",
@@ -85,6 +93,11 @@ class TestExpand:
         with pytest.raises(ValueError, match="'operations.exectue' is not a permission"):
             expand(["operations.exectue"])
 
+    def should_expand_an_ending(self):
+        reads = expand(["*.read"])
+        assert {"nodes.read", "audit.read", "operations.runs.read"} <= reads
+        assert all(name.endswith(".read") for name in reads)
+
     def should_refuse_a_pattern_that_covers_nothing(self):
         with pytest.raises(ValueError, match="'nothing.*' is not a permission"):
             expand(["nothing.*"])
@@ -92,6 +105,33 @@ class TestExpand:
     def should_say_where_the_mistake_is_and_which_names_there_are(self):
         with pytest.raises(ValueError, match=r"ACEX_AUTHZ_BUNDLES, role 'op'.*operations\.execute"):
             expand(["x"], where="ACEX_AUTHZ_BUNDLES, role 'op'")
+
+
+class TestWhatOnlyMachinesDo:
+    """What only machines do has verbs of its own, so that no pattern a person's role holds covers it."""
+
+    def should_be_told_by_its_verb(self):
+        machine = {name for name, permission in PERMISSIONS.items() if permission.machine}
+        assert machine == {
+            "configurations.report",
+            "workers.connect",
+            "workers.report",
+            "observability.report",
+            "oper.report",
+            "collection.report",
+        }
+
+    @pytest.mark.parametrize("pattern", ["*.read", "*.write"])
+    def should_not_be_covered_by_a_pattern_of_people(self, pattern):
+        assert not {name for name in expand([pattern]) if PERMISSIONS[name].machine}
+
+    def should_be_covered_by_its_own_pattern(self):
+        assert expand(["*.report"]) == {name for name, p in PERMISSIONS.items() if name.endswith(".report")}
+
+    def should_be_said_in_the_overview(self):
+        listed = {p["name"]: p["machine"] for p in auth.authorization_overview()["permissions"]}
+        assert listed["oper.report"] is True
+        assert listed["oper.read"] is False
 
 
 class TestRolesOfTheSettings:
@@ -144,7 +184,8 @@ class TestPermissionsOfAToken:
 
     def should_count_a_role_that_is_a_pattern(self):
         assert auth.permissions_of(_claims("workflows.*")) == {
-            "workflows.edit",
+            "workflows.read",
+            "workflows.write",
             "workflows.run",
             "workflows.runs.read",
             "workflows.runs.browse",
@@ -256,11 +297,11 @@ class TestSettings:
     def should_read_the_roles_as_json(self, monkeypatch):
         monkeypatch.setenv(
             "ACEX_AUTHZ_BUNDLES",
-            '{"inspector": ["operations.inspect"], "network-operator": "workflows.run,workflows.edit"}',
+            '{"inspector": ["operations.inspect"], "network-operator": "workflows.run,workflows.write"}',
         )
         assert Settings().authz.bundles == {
             "inspector": ["operations.inspect"],
-            "network-operator": ["workflows.run", "workflows.edit"],
+            "network-operator": ["workflows.run", "workflows.write"],
         }
 
     def should_stop_the_api_from_starting_on_a_permission_that_does_not_exist(self):
@@ -361,6 +402,10 @@ class TestOverview:
             "vulnerabilities": {"setting": "ACEX_AUTHZ_MODE", "mode": "log"},
             "observability": {"setting": "ACEX_AUTHZ_MODE", "mode": "log"},
             "oper": {"setting": "ACEX_AUTHZ_MODE", "mode": "log"},
+            **{
+                group: {"setting": "ACEX_AUTHZ_MODE", "mode": "log"}
+                for group in ("inventory", "collection", "git", "ztp", "ai", "support")
+            },
         }
         assert overview["roles_claims"] == list(KEYCLOAK_CLAIMS)
 
@@ -390,8 +435,9 @@ class TestForTheIdentityProvider:
         roles = keycloak_roles("acex")
         assert roles["ifResourceExists"] == "SKIP"
         listed = roles["roles"]["client"]["acex"]
-        assert [role["name"] for role in listed] == list(PERMISSIONS)
-        assert all(role["description"].startswith("Allows to ") for role in listed)
+        assert [role["name"] for role in listed] == [*PERMISSIONS, *PATTERNS]
+        assert all(role["description"].startswith("Allows to ") for role in listed[: len(PERMISSIONS)])
+        assert all(expand([pattern]) for pattern in PATTERNS)  # each covers something
 
     def should_make_no_roles_of_them(self):
         # Which permissions go together in a role is for whoever runs the installation to say.
@@ -423,9 +469,8 @@ class TestForTheIdentityProvider:
 
 #: A permission, or a pattern of them, as the documentation writes one: in backticks or, in an example of a setting, in
 #: quotes or after an equals sign or a comma.
-_WRITTEN = re.compile(
-    r"(?<=[`\"=,])(?:credentials|operations|workflows|workers|audit|vulnerabilities|observability|oper)\.[a-z.*]+(?=[`\",\n])"
-)
+_AREAS = "|".join(sorted({name.partition(".")[0] for name in PERMISSIONS}, key=len, reverse=True))
+_WRITTEN = re.compile(rf"(?<=[`\"=,])(?:{_AREAS})\.[a-z_.*]+(?=[`\",\n])")
 _BUNDLES_AS_JSON = re.compile(r"ACEX_AUTHZ_BUNDLES='(\{.*?\})'")
 
 

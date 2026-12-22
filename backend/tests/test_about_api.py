@@ -5,6 +5,7 @@ import os
 from importlib.metadata import entry_points, version
 from types import SimpleNamespace
 
+from acex.api import auth
 from acex.api.routers.health import create_router
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -12,6 +13,7 @@ from fastapi.testclient import TestClient
 
 def _client() -> TestClient:
     app = FastAPI()
+    app.dependency_overrides[auth.get_current_user] = lambda: {}  # the routes' permissions are tested elsewhere
     app.include_router(create_router(SimpleNamespace(inventory=None, device_config_manager=None)))
     return TestClient(app)
 

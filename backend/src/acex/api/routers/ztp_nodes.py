@@ -7,6 +7,9 @@ from acex_devkit.models.pagination import PaginatedResponse
 from acex_devkit.models.ztp import ZtpNodeDetail, ZtpPipelineNode, ZtpPipelineSummary, ZtpStage
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
+_READ = Depends(_auth.require_permission("ztp.read"))
+_WRITE = Depends(_auth.require_permission("ztp.write"))
+
 
 def _actor(user: dict) -> str:
     return user.get("preferred_username") or user.get("sub") or "anonymous"
@@ -18,7 +21,7 @@ def create_router(automation_engine):
     router = APIRouter(prefix=f"{BASE_URL}/ztp_nodes", tags=["Ztp"])
     pipeline = automation_engine.ztp_pipeline
 
-    @router.get("", response_model=PaginatedResponse[ZtpPipelineNode])
+    @router.get("", response_model=PaginatedResponse[ZtpPipelineNode], dependencies=[_READ])
     def list_nodes(
         stage: ZtpStage | None = None,
         stalled: bool | None = None,
@@ -28,22 +31,22 @@ def create_router(automation_engine):
         """Nodes in the ZTP pipeline, stalled and failed first. Filter by `stage` for any stage."""
         return pipeline.list_nodes(stage=stage, stalled=stalled, limit=limit, offset=offset)
 
-    @router.get("/summary", response_model=ZtpPipelineSummary)
+    @router.get("/summary", response_model=ZtpPipelineSummary, dependencies=[_READ])
     def summary():
         """Every node counted once by its ZTP stage, how many are stalled, and approved assets waiting for a node."""
         return pipeline.summary()
 
-    @router.get("/{node_id}", response_model=ZtpNodeDetail)
+    @router.get("/{node_id}", response_model=ZtpNodeDetail, dependencies=[_READ])
     def get_node(node_id: int):
         """Where one node stands in ZTP, with the discoveries of its serial and its provisioning jobs."""
         return _act(lambda: pipeline.get(node_id))
 
-    @router.post("/{node_id}/enroll", response_model=ZtpNodeDetail)
+    @router.post("/{node_id}/enroll", response_model=ZtpNodeDetail, dependencies=[_WRITE])
     def enroll(node_id: int, user: dict = Depends(_auth.get_current_user)):  # noqa: B008
         """Take the node into ZTP. Its stage then follows its asset until provisioning starts."""
         return _act(lambda: pipeline.enroll(node_id, by=_actor(user)))
 
-    @router.post("/{node_id}/provision", response_model=ZtpNodeDetail)
+    @router.post("/{node_id}/provision", response_model=ZtpNodeDetail, dependencies=[_WRITE])
     def provision(node_id: int, user: dict = Depends(_auth.get_current_user)):  # noqa: B008
         """Start provisioning a ready node: a provisioning job is queued for a worker.
 
@@ -51,7 +54,7 @@ def create_router(automation_engine):
         """
         return _act(lambda: pipeline.provision(node_id, by=_actor(user)))
 
-    @router.post("/{node_id}/cancel", response_model=ZtpNodeDetail)
+    @router.post("/{node_id}/cancel", response_model=ZtpNodeDetail, dependencies=[_WRITE])
     def cancel(node_id: int, user: dict = Depends(_auth.get_current_user)):  # noqa: B008
         """Take the node out of ZTP, back to its status before it was enrolled.
 
@@ -59,7 +62,7 @@ def create_router(automation_engine):
         """
         return _act(lambda: pipeline.cancel(node_id, by=_actor(user)))
 
-    @router.post("/{node_id}/reset", response_model=ZtpNodeDetail)
+    @router.post("/{node_id}/reset", response_model=ZtpNodeDetail, dependencies=[_WRITE])
     def reset(node_id: int, user: dict = Depends(_auth.get_current_user)):  # noqa: B008
         """Step a provisioning or failed node back to enrolled; any provisioning job is cancelled."""
         return _act(lambda: pipeline.reset(node_id, by=_actor(user)))

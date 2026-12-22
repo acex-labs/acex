@@ -4,6 +4,21 @@
   "name": "ACEX MCP server",
   "releases": [
     {
+      "version": "2.4.0",
+      "date": "2026-12-22",
+      "entries": [
+        {
+          "id": "20261221-tell-clients-where-to-log-in",
+          "kind": "added",
+          "title": "AI clients can log in to the MCP server by themselves",
+          "description": "Set `ACEX_MCP_PUBLIC_URL` to where clients reach the server, and it tells a\nclient without a token where to log in (OAuth protected resource metadata), so\nthat Claude, Cursor and the like start the login with PKCE themselves. The\nclient needs the client id `acex-mcp`. Without the setting, a client brings its\nown token as before.",
+          "breaking": false,
+          "audience": "admin",
+          "refs": []
+        }
+      ]
+    },
+    {
       "version": "2.3.0",
       "date": "2026-12-11",
       "entries": [

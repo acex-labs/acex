@@ -15,6 +15,8 @@ from acex_devkit.models.audit import (
 )
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
+_TRAIL = Depends(_auth.require_permission("audit.trail.write"))
+
 _READ = Depends(_auth.require_permission("audit.read"))
 _READ_SESSION = Depends(_auth.require_permission("audit.sessions.read"))
 
@@ -41,6 +43,7 @@ def create_router(automation_engine):
         method: str | None = None,
         status: int | None = None,
         session_id: str | None = None,
+        client: str | None = None,
         limit: int = Query(default=100, ge=1, le=1000),
         offset: int = Query(default=0, ge=0),
     ):
@@ -51,7 +54,8 @@ def create_router(automation_engine):
         made to the API and the click trail of the web interface. `kind` chooses: `events`, `calls`, `trail` or `all`.
         Without it the page holds the entries; `method` or `status` makes it the calls, and `route` (matches from the
         start) or `session_id` the calls and the trail. A call has its method, its `route` as declared
-        (`/api/v1/nodes/{id}`) and the ids of the path, and a read that was repeated is one row with its `count`."""
+        (`/api/v1/nodes/{id}`) and the ids of the path, and a read that was repeated is one row with its `count`.
+        `client` keeps what came through one client, as the token's `azp` names it, such as the AI assistant."""
         return audit.query(
             actor=actor,
             action=action,
@@ -65,6 +69,7 @@ def create_router(automation_engine):
             method=method,
             status=status,
             session_id=session_id,
+            client=client,
             limit=limit,
             offset=offset,
         )
@@ -79,12 +84,12 @@ def create_router(automation_engine):
         someone reports with its session id. It does not say who it was."""
         return audit.session_calls(session_id, limit=limit, offset=offset)
 
-    @router.get("/trail", response_model=AuditTrailSettings)
+    @router.get("/trail", response_model=AuditTrailSettings, dependencies=[_auth.ANY_TOKEN])
     def trail_settings():
         """Whether this installation records the click trail of the web interface (`ACEX_AUDIT_CLICKS`)."""
         return AuditTrailSettings(enabled=automation_engine.audit_requests.settings.clicks)
 
-    @router.post("/trail", status_code=204)
+    @router.post("/trail", status_code=204, dependencies=[_TRAIL])
     async def add_to_trail(
         batch: AuditTrailBatch,
         request: Request,
@@ -122,7 +127,7 @@ def create_router(automation_engine):
             **audit.usage(since, until),
         )
 
-    @router.get("/usage/access", response_model=AuditUsageAccess)
+    @router.get("/usage/access", response_model=AuditUsageAccess, dependencies=[_auth.ANY_TOKEN])
     def usage_access(may_read: bool = Depends(_auth.holds_permission("audit.read"))):  # noqa: B008
         """Whether there are usage statistics for the caller, for the web interface to decide whether to show them."""
         return AuditUsageAccess(available=may_read and automation_engine.audit_requests.settings.database.enabled)

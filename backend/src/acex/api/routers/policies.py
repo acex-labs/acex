@@ -12,6 +12,9 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
 
+_READ = Depends(_auth.require_permission("policies.read"))
+_WRITE = Depends(_auth.require_permission("policies.write"))
+
 
 def _editor(user: dict) -> str:
     """Who changed it: a readable name if the token has one, else its subject."""
@@ -23,25 +26,27 @@ def create_router(automation_engine):
     router = APIRouter(prefix=f"{BASE_URL}/policies", tags=["Policies"])
     software = automation_engine.software_policies
 
-    @router.get("/software", response_model=list[SoftwarePolicyResponse])
+    @router.get("/software", response_model=list[SoftwarePolicyResponse], dependencies=[_READ])
     def list_software_policies():
         return software.list_policies()
 
     # Before /software/{id}, which would otherwise take "versions" for an id.
-    @router.get("/software/versions", response_model=list[SoftwareVersionInUse])
+    @router.get("/software/versions", response_model=list[SoftwareVersionInUse], dependencies=[_READ])
     def list_versions_in_use(vendor: Vendor, os: OS, hardware_model: str | None = None):
         """The versions assets in the inventory report, newest first: suggestions for what to approve. Without a
         hardware model, every model of the vendor."""
         return software.versions_in_use(vendor, os, hardware_model)
 
-    @router.get("/software/{id}", response_model=SoftwarePolicyResponse)
+    @router.get("/software/{id}", response_model=SoftwarePolicyResponse, dependencies=[_READ])
     def get_software_policy(id: int):
         try:
             return software.get(id)
         except SoftwarePolicyNotFound as exc:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
 
-    @router.post("/software", response_model=SoftwarePolicyResponse, status_code=status.HTTP_201_CREATED)
+    @router.post(
+        "/software", response_model=SoftwarePolicyResponse, status_code=status.HTTP_201_CREATED, dependencies=[_WRITE]
+    )
     def create_software_policy(
         payload: SoftwarePolicyCreate,
         user: dict = Depends(_auth.get_current_user),  # noqa: B008
@@ -51,7 +56,7 @@ def create_router(automation_engine):
         except SoftwarePolicyConflict as exc:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
 
-    @router.patch("/software/{id}", response_model=SoftwarePolicyResponse)
+    @router.patch("/software/{id}", response_model=SoftwarePolicyResponse, dependencies=[_WRITE])
     def update_software_policy(
         id: int,
         payload: SoftwarePolicyUpdate,
@@ -67,7 +72,7 @@ def create_router(automation_engine):
             # The rule as changed, checked as a whole: answered like a request that fails validation.
             raise RequestValidationError(exc.errors(include_url=False, include_context=False)) from exc
 
-    @router.delete("/software/{id}", status_code=status.HTTP_204_NO_CONTENT)
+    @router.delete("/software/{id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[_WRITE])
     def delete_software_policy(id: int):
         try:
             software.delete(id)

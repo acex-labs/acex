@@ -16,12 +16,15 @@ from typing import (
     get_origin,
 )
 
+from acex.api import auth as _auth
 from acex.configuration.components.base_component import ConfigComponent
 from acex.configuration.configuration import Configuration
 from acex.constants import BASE_URL
 from acex_devkit.models import Allowed, AttributeValue, ValueRange
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
+
+_READ = Depends(_auth.require_permission("configurations.read"))
 
 # ── Response / Request Models ─────────────────────────────────────
 
@@ -1102,11 +1105,7 @@ def create_router(automation_engine):
         return GenerateResponse(code="\n\n".join(code_blocks))
 
     router.add_api_route(
-        "",
-        list_components,
-        methods=["GET"],
-        response_model=ComponentCatalog,
-        tags=tags,
+        "", list_components, methods=["GET"], response_model=ComponentCatalog, tags=tags, dependencies=[_READ]
     )
     router.add_api_route(
         "/generate",
@@ -1114,6 +1113,7 @@ def create_router(automation_engine):
         methods=["POST"],
         response_model=GenerateResponse,
         tags=tags,
+        dependencies=[_READ],
     )
     router.add_api_route(
         "/reconcile/{node_instance_id}",
@@ -1121,6 +1121,7 @@ def create_router(automation_engine):
         methods=["POST"],
         response_model=GenerateResponse,
         tags=tags,
+        dependencies=[_READ],
     )
 
     def list_drivers():
@@ -1182,18 +1183,9 @@ def create_router(automation_engine):
 
         return GenerateResponse(code="\n\n".join(code_blocks))
 
+    router.add_api_route("/drivers", list_drivers, methods=["GET"], tags=tags, dependencies=[_READ])
     router.add_api_route(
-        "/drivers",
-        list_drivers,
-        methods=["GET"],
-        tags=tags,
-    )
-    router.add_api_route(
-        "/translate",
-        translate,
-        methods=["POST"],
-        response_model=GenerateResponse,
-        tags=tags,
+        "/translate", translate, methods=["POST"], response_model=GenerateResponse, tags=tags, dependencies=[_READ]
     )
 
     return router

@@ -2,6 +2,8 @@ from acex.api import auth as _auth
 from acex.constants import BASE_URL
 from fastapi import APIRouter, Depends
 
+_READ = Depends(_auth.require_permission("observability.read"))
+
 
 def create_router(automation_engine):
     router = APIRouter(prefix=f"{BASE_URL}/observability")
@@ -14,6 +16,7 @@ def create_router(automation_engine):
         "/outputs",
         tags=tags,
         summary="Show configured backend-default InfluxDB output groups (secrets redacted)",
+        dependencies=[_READ],
     )
     async def get_outputs():
         return {"groups": influxdb_settings.redacted()}
@@ -24,6 +27,7 @@ def create_router(automation_engine):
         methods=["GET"],
         tags=tags,
         summary="List available generated Grafana dashboards",
+        dependencies=[_READ],
     )
     router.add_api_route(
         "/grafana/dashboards/{uid}",
@@ -31,6 +35,7 @@ def create_router(automation_engine):
         methods=["GET"],
         tags=tags,
         summary="Get a generated Grafana dashboard JSON (manual import format)",
+        dependencies=[_READ],
     )
     router.add_api_route(
         "/grafana/datasources",
@@ -38,6 +43,7 @@ def create_router(automation_engine):
         methods=["GET"],
         tags=tags,
         summary="List Grafana datasource definitions derived from backend-default InfluxDB outputs",
+        dependencies=[_READ],
     )
     router.add_api_route(
         "/grafana/datasources/{uid}",

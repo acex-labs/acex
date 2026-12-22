@@ -14,6 +14,7 @@ fed to the model as prose, and so calls can be logged per user.
 import logging
 
 import httpx
+from fastmcp.server.auth import AuthProvider, RemoteAuthProvider
 from fastmcp.server.auth.providers.jwt import JWTVerifier
 
 from .config import settings
@@ -38,8 +39,9 @@ def _discover(authority: str) -> str:
     return jwks_uri
 
 
-def build_verifier() -> JWTVerifier | None:
-    """Build a token verifier from the backend's auth config.
+def build_auth() -> AuthProvider | None:
+    """Build the inbound authentication from the backend's auth config: a token verifier, which also tells clients
+    where to log in when the server knows the address they reach it at (ACEX_MCP_PUBLIC_URL).
 
     Returns None when the backend reports auth disabled — the server then runs
     unauthenticated, mirroring the backend so a Keycloak-less dev stack works.
@@ -69,5 +71,13 @@ def build_verifier() -> JWTVerifier | None:
     authority = config["authority"]
     audience = config.get("client_id")
     verifier = JWTVerifier(jwks_uri=_discover(authority), issuer=authority, audience=audience)
-    logger.info("inbound auth enabled (issuer=%s, audience=%s)", authority, audience)
-    return verifier
+    if not settings.public_url:
+        logger.info(f"inbound auth enabled (issuer={authority}, audience={audience}); clients bring their own token")
+        return verifier
+    logger.info(f"inbound auth enabled (issuer={authority}, audience={audience}); clients log in at {authority}")
+    return RemoteAuthProvider(
+        token_verifier=verifier,
+        authorization_servers=[authority],
+        base_url=settings.public_url,
+        resource_name="ACE-X",
+    )

@@ -5,7 +5,7 @@ import logging
 from fastmcp import FastMCP
 
 from . import prompts, resources, tools
-from .auth import build_verifier
+from .auth import build_auth
 from .config import settings
 from .middleware import CallerTokenMiddleware, ToolLoggingMiddleware
 
@@ -43,7 +43,7 @@ def create_app() -> FastMCP:
     mcp = FastMCP(
         "ACE-X",
         instructions=INSTRUCTIONS,
-        auth=build_verifier(),
+        auth=build_auth(),
     )
 
     mcp.add_middleware(CallerTokenMiddleware())

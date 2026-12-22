@@ -192,3 +192,28 @@ def test_the_versions_assets_run_are_suggested_newest_first(api, db):
     assert [(v["os_version"], v["assets"]) for v in for_model] == [("17.12.3a", 1), ("17.9.4a", 2), ("16.12.5b", 1)]
     assert [v["os_version"] for v in for_vendor] == ["17.12.3a", "17.9.4a", "17.6.5", "16.12.5b"]
     assert api.get(f"{SOFTWARE}/versions", params={"vendor": "juniper", "os": "juniper_junos"}).json() == []
+
+
+def versions_in_use(api):
+    found = api.get(f"{SOFTWARE}/versions", params={"vendor": "cisco", "os": "cisco_iosxe"}).json()
+    return [(v["os_version"], v["assets"]) for v in found]
+
+
+def test_spellings_of_one_version_are_suggested_once_as_the_one_most_assets_report(api, db):
+    # A device writes 17.09.04a and an engineer types 17.9.4a: one release, so one suggestion with all of its assets.
+    add_assets(
+        db,
+        ("C9300-24T", "17.9.4a"),
+        ("C9300-24T", "17.09.04a"),
+        ("C9300-48P", "17.09.04a"),
+        ("C9300-24T", "17.12.3a"),
+        ("C9300-24T", "17.9.4"),
+    )
+
+    assert versions_in_use(api) == [("17.12.3a", 1), ("17.09.04a", 3), ("17.9.4", 1)]
+
+
+def test_equal_spellings_are_shown_as_the_first_by_name_and_other_versions_stay_apart(api, db):
+    add_assets(db, ("C9300-24T", "17.18.2"), ("C9300-24T", "17.18.02"), ("C9300-24T", "17.18.2a"))
+
+    assert versions_in_use(api) == [("17.18.2a", 1), ("17.18.02", 2)]

@@ -78,6 +78,9 @@ ACEX_AI_OPS_CHAINS__ANALYSIS='[{"provider": "groq", "model": "deepseek-r1", "rea
 
 # MCP tool server:
 ACEX_AI_OPS_MCP_SERVER_URL=http://localhost:8000/mcp
+# With OIDC on: the client the assistant exchanges the user's token with (see the API FAQ, "What may AI do"):
+ACEX_AI_OPS_TOKEN_EXCHANGE__CLIENT_ID=acex-aiops
+ACEX_AI_OPS_TOKEN_EXCHANGE__CLIENT_SECRET=...
 ```
 
 Provider names from the environment are lower-cased (`GROQ` → `groq`).

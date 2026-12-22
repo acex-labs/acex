@@ -30,6 +30,8 @@ class AuditEvent(SQLModel, table=True):
     last_at: datetime | None = None
     count: int | None = None
     session_id: str | None = Field(default=None, index=True)
+    #: The client it came through, as the token's `azp` names it: who acted for the actor, such as the AI assistant.
+    client: str | None = Field(default=None, index=True)
 
     changes: list["AuditChange"] = Relationship(
         sa_relationship_kwargs={"cascade": "all, delete-orphan", "lazy": "selectin"}

@@ -5,6 +5,7 @@ import asyncio
 from types import SimpleNamespace
 
 import pytest
+from acex.api import auth
 from acex.api.routers import node_instances
 from acex.database import Connection, DatabaseManager
 from acex.inventory.node_service import NodeService
@@ -122,6 +123,7 @@ class TestTheNodeListOverHttp:
             device_config_manager=SimpleNamespace(),
         )
         app = FastAPI()
+        app.dependency_overrides[auth.get_current_user] = lambda: {}  # the routes' permissions are tested elsewhere
         app.include_router(node_instances.create_router(engine))
         return TestClient(app)
 

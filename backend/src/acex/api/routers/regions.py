@@ -1,7 +1,11 @@
 import inspect
 
+from acex.api import auth as _auth
 from acex.constants import BASE_URL
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
+
+_READ = Depends(_auth.require_permission("sites.read"))
+_WRITE = Depends(_auth.require_permission("sites.write"))
 
 
 def get_response_model(func):
@@ -26,6 +30,13 @@ def create_router(automation_engine):
         response_model = get_response_model(func)
         path = plug.path(cap)
         method = plug.http_verb(cap)
-        router.add_api_route(f"/regions{path}", func, methods=[method], response_model=response_model, tags=tags)
+        router.add_api_route(
+            f"/regions{path}",
+            func,
+            methods=[method],
+            response_model=response_model,
+            tags=tags,
+            dependencies=[_READ if method == "GET" else _WRITE],
+        )
 
     return router

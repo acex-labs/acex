@@ -5,6 +5,7 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Literal
 
 from acex.models.audit import AuditChange, AuditEvent
+from acex.models.authorship import CLIENT
 from acex_devkit.models.audit import (
     AuditActiveUsers,
     AuditEventResponse,
@@ -57,7 +58,7 @@ class AuditLog:
         changes: dict | None = None,
     ) -> None:
         """Add an entry to the session; it is written when the session commits. `changes` maps a field to its value
-        before and after."""
+        before and after. The client is the one the request being served came through, if any."""
         session.add(
             AuditEvent(
                 actor=actor,
@@ -66,6 +67,7 @@ class AuditLog:
                 subject_type=subject_type,
                 subject_id=None if subject_id is None else str(subject_id),
                 subject_label=subject_label,
+                client=CLIENT.get(),
                 changes=[
                     AuditChange(field=field, old_value=self.text(old), new_value=self.text(new))
                     for field, (old, new) in (changes or {}).items()
@@ -87,6 +89,7 @@ class AuditLog:
         method: str | None = None,
         status: int | None = None,
         session_id: str | None = None,
+        client: str | None = None,
         limit: int = 100,
         offset: int = 0,
     ) -> AuditList:
@@ -113,6 +116,8 @@ class AuditLog:
             where.append(AuditEvent.status == status)
         if session_id:
             where.append(AuditEvent.session_id == session_id)
+        if client:
+            where.append(AuditEvent.client == client)
         if actor:
             where.append(AuditEvent.actor == actor)
         if action:
@@ -250,6 +255,7 @@ class AuditLog:
             session_id=event.session_id,
             last_at=event.last_at,
             count=event.count,
+            client=event.client,
         )
 
     @staticmethod

@@ -19,6 +19,8 @@ from acex_devkit.models.workflows import (
 from acex_devkit.workflows.check import WorkflowChecker
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
+_READ = Depends(_auth.require_permission("workflows.read"))
+
 
 def _who(user: dict) -> str:
     return user.get("preferred_username") or user.get("sub") or "anonymous"
@@ -27,7 +29,7 @@ def _who(user: dict) -> str:
 #: A workflow is commands for devices, and a run is what they answered: changing, starting and reading them each have a
 #: permission. The workers read a run and its artifacts to run its later steps; looking through the runs of everyone,
 #: and at what the nodes answered in a step, is for people.
-_EDIT = Depends(_auth.require_permission("workflows.edit"))
+_WRITE = Depends(_auth.require_permission("workflows.write"))
 _RUN = Depends(_auth.require_permission("workflows.run"))
 _RUNS_READ = Depends(_auth.require_permission("workflows.runs.read"))
 _RUNS_BROWSE = Depends(_auth.require_permission("workflows.runs.browse"))
@@ -52,7 +54,7 @@ def create_router(automation_engine):
     library = automation_engine.workflows
     runs = automation_engine.workflow_runs
 
-    @router.post("/check", response_model=WorkflowCheck)
+    @router.post("/check", response_model=WorkflowCheck, dependencies=[_READ])
     def check_graph(graph: WorkflowGraph):
         """What keeps a graph from running, what in it is worth a second look, and what each step can read;
         for the builder, as it is drawn."""
@@ -121,33 +123,33 @@ def create_router(automation_engine):
 
     # Workflows
 
-    @router.get("", response_model=list[WorkflowResponse])
+    @router.get("", response_model=list[WorkflowResponse], dependencies=[_READ])
     def list_workflows():
         """Every saved workflow, by name."""
         return library.workflows()
 
-    @router.post("", response_model=WorkflowResponse, status_code=status.HTTP_201_CREATED, dependencies=[_EDIT])
+    @router.post("", response_model=WorkflowResponse, status_code=status.HTTP_201_CREATED, dependencies=[_WRITE])
     def create_workflow(payload: WorkflowCreate, user: dict = Depends(_auth.get_current_user)):  # noqa: B008
         try:
             return library.create_workflow(payload, created_by=_who(user))
         except _EXPECTED as exc:
             raise _http(exc) from exc
 
-    @router.get("/{workflow_id}", response_model=WorkflowResponse)
+    @router.get("/{workflow_id}", response_model=WorkflowResponse, dependencies=[_READ])
     def get_workflow(workflow_id: int):
         try:
             return library.workflow(workflow_id)
         except _EXPECTED as exc:
             raise _http(exc) from exc
 
-    @router.patch("/{workflow_id}", response_model=WorkflowResponse, dependencies=[_EDIT])
+    @router.patch("/{workflow_id}", response_model=WorkflowResponse, dependencies=[_WRITE])
     def update_workflow(workflow_id: int, payload: WorkflowUpdate, user: dict = Depends(_auth.get_current_user)):  # noqa: B008
         try:
             return library.update_workflow(workflow_id, payload, updated_by=_who(user))
         except _EXPECTED as exc:
             raise _http(exc) from exc
 
-    @router.delete("/{workflow_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[_EDIT])
+    @router.delete("/{workflow_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[_WRITE])
     def delete_workflow(workflow_id: int):
         """Delete a workflow. Its runs are kept, each with its own copy of what it ran."""
         try:

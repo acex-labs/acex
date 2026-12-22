@@ -34,6 +34,8 @@ class AuditEventResponse(BaseModel):
     session_id: str | None = None
     last_at: datetime | None = None
     count: int | None = None
+    #: The client it came through, as the token's `azp` names it: who acted for the actor, such as the AI assistant.
+    client: str | None = None
 
 
 class AuditList(PaginatedResponse[AuditEventResponse]):

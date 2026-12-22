@@ -341,7 +341,7 @@ interface by name and identity), so a port is the same port in both.
 | `GET /oper/{kind}/{node_id}` | one node's snapshot; 404 when there is none |
 | `POST /oper/snapshots` | a collector's snapshot of one kind for one node (`{kind, node_id, data}`) |
 
-Permissions `oper.read` and `oper.write`. Two kinds put the pattern in place:
+Permissions `oper.read` and `oper.report`. Two kinds put the pattern in place:
 
 - `facts` (`DeviceFacts`), kept in the table `oper_snapshot` (one row per node and kind, the JSON of the model, a hash
   to tell whether it changed). The collection agent sends it after the configuration. A new kind of this sort is a

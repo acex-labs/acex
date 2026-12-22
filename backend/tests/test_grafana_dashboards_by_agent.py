@@ -4,6 +4,7 @@ that say "No data"."""
 
 import acex.inventory.inventory  # noqa: F401  — registers all SQLModel tables
 import pytest
+from acex.api import auth
 from acex.models.logical_node import LogicalNode
 from acex.models.management_connections import ManagementConnection
 from acex.models.node import Node
@@ -158,6 +159,8 @@ def test_the_api_lists_what_grafana_sync_should_put_in_grafana(db, renderer):
     from fastapi.testclient import TestClient
 
     app = FastAPI()
+
+    app.dependency_overrides[auth.get_current_user] = lambda: {}  # the routes' permissions are tested elsewhere
     engine = SimpleNamespace(inventory=SimpleNamespace(grafana_renderer=renderer), influxdb_settings=None)
     app.include_router(observability.create_router(engine))
     client = TestClient(app)

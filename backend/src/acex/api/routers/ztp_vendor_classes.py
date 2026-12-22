@@ -4,6 +4,9 @@ from acex.ztp import AmbiguousVendorClass, VendorClassExists, ZtpVendorClassNotF
 from acex_devkit.models.ztp import ZtpVendorClassCreate, ZtpVendorClassResponse, ZtpVendorClassUpdate
 from fastapi import APIRouter, Depends, HTTPException, status
 
+_READ = Depends(_auth.require_permission("ztp.read"))
+_WRITE = Depends(_auth.require_permission("ztp.write"))
+
 
 def _editor(user: dict) -> str:
     """Who changed it: a readable name if the token has one, else its subject."""
@@ -15,11 +18,11 @@ def create_router(automation_engine):
     router = APIRouter(prefix=f"{BASE_URL}/ztp_vendor_classes", tags=["Ztp"])
     vendor_classes = automation_engine.ztp_vendor_classes
 
-    @router.get("", response_model=list[ZtpVendorClassResponse])
+    @router.get("", response_model=list[ZtpVendorClassResponse], dependencies=[_READ])
     def list_vendor_classes():
         return vendor_classes.list_vendor_classes()
 
-    @router.post("", response_model=ZtpVendorClassResponse, status_code=status.HTTP_201_CREATED)
+    @router.post("", response_model=ZtpVendorClassResponse, status_code=status.HTTP_201_CREATED, dependencies=[_WRITE])
     def create_vendor_class(
         payload: ZtpVendorClassCreate,
         user: dict = Depends(_auth.get_current_user),  # noqa: B008
@@ -31,7 +34,7 @@ def create_router(automation_engine):
         except ValueError as exc:
             raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
 
-    @router.patch("/{id}", response_model=ZtpVendorClassResponse)
+    @router.patch("/{id}", response_model=ZtpVendorClassResponse, dependencies=[_WRITE])
     def update_vendor_class(
         id: int,
         payload: ZtpVendorClassUpdate,
@@ -46,7 +49,7 @@ def create_router(automation_engine):
         except ValueError as exc:
             raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
 
-    @router.delete("/{id}", status_code=status.HTTP_204_NO_CONTENT)
+    @router.delete("/{id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[_WRITE])
     def delete_vendor_class(id: int):
         try:
             vendor_classes.delete(id)

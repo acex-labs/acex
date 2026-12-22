@@ -105,6 +105,19 @@ def _get_discovery() -> dict | None:
     return _oidc_discovery
 
 
+def token_endpoint() -> str:
+    """Where the identity provider issues tokens, from its discovery."""
+    discovery = _get_discovery()
+    if discovery is None:
+        raise RuntimeError("ACEX_OIDC_ISSUER_URL not set")
+    return discovery["token_endpoint"]
+
+
+def verifies_ssl() -> bool:
+    """Whether calls to the identity provider check its certificate."""
+    return _VERIFY_SSL
+
+
 def _fetch_jwks() -> dict:
     discovery = _get_discovery()
     if discovery is None:
@@ -291,6 +304,18 @@ def get_bearer_token(
     global `get_current_user` dependency; this only hands the string over.
     """
     return credentials.credentials if credentials else None
+
+
+def _any_token(user: dict = Depends(get_current_user)) -> dict:  # noqa: B008
+    """A route that every valid token may call, because it only says what the installation is (its health, version,
+    services and permissions). Every other route needs a permission, so that the identity provider decides who may
+    call it."""
+    return user
+
+
+_any_token.open = True  # type: ignore[attr-defined]  # read by describe_permission_rules() and the route check
+#: Marks a route that needs no permission, only a valid token: `dependencies=[ANY_TOKEN]`.
+ANY_TOKEN = Depends(_any_token)
 
 
 def actor_of(user: dict) -> str:
@@ -572,6 +597,7 @@ def authorization_overview() -> dict:
                 "summary": p.summary,
                 "group": p.group,
                 "sensitive": p.sensitive,
+                "machine": p.machine,
                 "roles": _held_by(p.name),
             }
             for p in _permissions.PERMISSIONS.values()

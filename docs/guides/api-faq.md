@@ -96,12 +96,27 @@ that is already issued works until it expires.
 
 ### Which permissions are needed? Can I have a read-only account?
 
-Most routes ask for a valid token and nothing more. A few each need a **permission**: reading a device login in the clear,
-running commands on devices, reading what they answered, and handing out the broker's login to a worker. The backend
-names the permissions and says which route needs which. It names no roles: which people and services get a permission is
-decided where the roles are made, in your identity provider (see below).
+Every route needs a **permission**, in pairs that read and write an area (`nodes.read`, `nodes.write`), and on their
+own where an area has more to allow (`credentials.reveal`, `operations.apply`). The backend names the permissions and
+says which route needs which. It names no roles and applies no rules of its own: which people, services and AI clients
+get a permission is decided where the roles are made, in your identity provider (see below).
 
-A token that holds none of them can still read and write the inventory, so treat every such token as full access to it:
+Yes, a read-only account is one role: `*.read` holds every permission that reads, and none that writes, reveals a login
+or runs anything on a device.
+
+What only machines do has verbs of its own, so that no pattern a person's role holds covers it: `.report` to send in
+what a machine observed or the state of its work (`oper.report`, `configurations.report`, `collection.report`,
+`observability.report`, `workers.report`), whichever machine collects it, and `.connect` to get a login to the
+infrastructure (`workers.connect`). `*.read` and `*.write` never cover them; `*.report` covers every `.report`.
+`GET /auth/permissions` marks them `machine`.
+
+A few routes take any valid token, because they only describe the installation or the caller: `GET /health`,
+`GET /health/about`, `GET /changelog`, `GET /auth/permissions`, `GET /auth/me` (what your own token holds),
+`GET /audit/trail` (whether to send the click trail) and `GET /audit/usage/access` (whether to show usage).
+`GET /auth/config`, `GET /services`, the zero-touch routes a device calls and the webhook of a git repository take none.
+
+Until a mode is `enforce` (see [How do I roll it out?](#how-do-i-roll-it-out)), a token that holds no permission can
+still read and write the inventory, so treat every such token as full access to it:
 
 - give each integration its own client, so that it can be disabled by itself,
 - keep the client secret in a secret store and not in a script,
@@ -112,14 +127,34 @@ A token that holds none of them can still read and write the inventory, so treat
 <!-- permissions:start -->
 | Permission | Allows to |
 |---|---|
+| `nodes.read` | read the nodes, their assets, clusters and management connections, and their configurations |
+| `nodes.write` | create, change and delete nodes, assets, clusters and management connections |
+| `sites.read` | read the sites, regions and availability zones |
+| `sites.write` | create, change and delete regions, availability zones and sites, and decide where a site is |
+| `contacts.read` | read the contacts and what they are assigned to |
+| `contacts.write` | create, change, assign and delete contacts |
+| `topology.read` | read the topology and where its nodes are drawn |
+| `topology.write` | move and reset where the nodes of the topology are drawn |
+| `platforms.read` | read the hardware platforms and which models are enabled |
+| `platforms.write` | enable and disable hardware models |
+| `policies.read` | read the software policies |
+| `policies.write` | create, change and delete software policies |
+| `compliance.read` | read how compliant the nodes are with their configuration and software |
+| `drivers.read` | list the installed drivers and download their packages |
+| `configurations.read` | read the configuration components and compute configuration from them, which changes nothing |
+| `configurations.report` | send the configuration a collector read from a node |
+| `credentials.read` | read the stored logins without their secrets, and which nodes and sites use them |
+| `credentials.write` | create, change and delete stored logins, and give them to nodes and sites |
 | `credentials.reveal` | read the stored login of a device in the clear |
+| `operations.read` | list the actions, the kinds of jobs, the changes of configuration and the tree of a patch |
 | `operations.execute` | run raw commands on devices |
 | `operations.apply` | send a patch of configuration to devices |
 | `operations.inspect` | plan a patch and run the actions, which read from devices and change nothing |
 | `operations.runs.read` | list and read runs and their reports, which hold what the devices answered |
 | `operations.jobs` | list, read, queue again, cancel, delete and purge the jobs you started |
 | `operations.jobs.all` | list, read, queue again, cancel, delete and purge the jobs other people started |
-| `workflows.edit` | create, change and delete workflow definitions, which are stored commands |
+| `workflows.read` | list and read workflow definitions, and check a graph |
+| `workflows.write` | create, change and delete workflow definitions, which are stored commands |
 | `workflows.run` | start, continue, stop and delete workflow runs |
 | `workflows.runs.read` | read a workflow run and the artifacts its steps leave |
 | `workflows.runs.browse` | list workflow runs and read what the nodes answered in a step |
@@ -127,11 +162,27 @@ A token that holds none of them can still read and write the inventory, so treat
 | `workers.report` | report the state and the result of a job |
 | `audit.read` | read the audit log: who did what, and when |
 | `audit.sessions.read` | read what one session did, given its id, without who it was |
+| `audit.trail.write` | send the click trail of the web interface for one's own session |
+| `vulnerabilities.read` | read the vulnerabilities, what they apply to and what was decided about them |
+| `vulnerabilities.write` | sync and triage vulnerabilities, choose what they are looked up for, and set the key of the lookup |
 | `vulnerabilities.accept_risk` | grant a vulnerability an exception: no action needed until a date |
+| `observability.read` | read the telemetry agents, the outputs and the Grafana dashboards and data sources |
+| `observability.write` | create, change and delete telemetry agents, their nodes and their rules |
+| `observability.report` | acknowledge, as a telemetry agent, the configuration it runs |
 | `observability.metrics.read` | read metrics, the time series that telemetry collects |
 | `observability.secrets.reveal` | read what telemetry logs in with in the clear: SNMP communities and passwords, and the login to InfluxDB |
 | `oper.read` | read the operational state that drivers last collected from the nodes |
-| `oper.write` | send the operational state a collector read from a node |
+| `oper.report` | send the operational state a collector read from a node |
+| `collection.read` | read the collection agents and what each of them collects |
+| `collection.write` | create, change and delete collection agents, their nodes and their rules |
+| `collection.report` | acknowledge and send, as a collection agent, what it collected |
+| `git.read` | read the git repositories, their files and their open merge requests |
+| `git.write` | add, change, sync and remove git repositories, and send merge requests |
+| `ztp.read` | read the zero-touch settings, the discovered devices, the calls and the DHCP configuration |
+| `ztp.write` | change the zero-touch settings, approve or reject discovered devices, and enroll, provision, reset or cancel them |
+| `ai.read` | list the AI providers and their models |
+| `ai.use` | ask the AI assistant, and have it analyse a configuration |
+| `bug_reports.write` | send a bug report or a feature request |
 <!-- permissions:end -->
 
 A guarded route asks for one of them, and its description in the API reference names it. A token holds a permission when
@@ -203,11 +254,11 @@ What the parts of ACEX call, and so what their accounts need once the checks are
 
 | Part | Needs |
 |---|---|
-| The collection agent | `credentials.reveal`, and `oper.write` to send the facts it reads |
-| The worker | `credentials.reveal`, `workers.connect`, `workers.report` and `workflows.runs.read` |
-| The web interface | `credentials.reveal` when someone reveals a login, the permissions that begin with `operations.` and `workflows.` for what someone orders and reads under Operations, `audit.read` for the audit log, `vulnerabilities.accept_risk` to grant a vulnerability an exception, and `observability.metrics.read` and `oper.read` for metrics and operational state |
-| The telemetry agent | `observability.secrets.reveal`, to fetch its `telegraf.conf` with the logins in it |
-| The Grafana sync | `observability.secrets.reveal`, to give Grafana its login to InfluxDB |
+| The collection agent | `collection.read` and `collection.report` for its manifest and its results, `credentials.reveal` to log in, `drivers.read` to install its drivers, `configurations.report` to send the configuration it reads, and `oper.report` to send the facts and the LLDP neighbors it reads |
+| The worker | `workers.connect` and `workers.report`, `credentials.reveal` to log in, `drivers.read`, `nodes.read` for the nodes it works on, `configurations.report`, `workflows.runs.read` for the run of a step, `ztp.read` for the zero-touch settings, and `vulnerabilities.read` and `vulnerabilities.write` to sync the CVEs |
+| The web interface | what the person does in it: the `.read` permissions of what they look at (`*.read` for everything), the `.write` of what they change, `credentials.reveal` when they reveal a login, the permissions that begin with `operations.` and `workflows.` for what they order under Operations, `vulnerabilities.accept_risk` to grant a vulnerability an exception, `ai.use` for the assistant, `audit.trail.write` where the click trail is on, and `bug_reports.write` to report a bug |
+| The telemetry agent | `observability.read`, `observability.report` to acknowledge its config, and `observability.secrets.reveal` to fetch its `telegraf.conf` with the logins in it |
+| The Grafana sync | `observability.read`, and `observability.secrets.reveal` to give Grafana its login to InfluxDB |
 
 A person does not need `workers.connect` and `workers.report`, and a
 worker needs nothing that orders commands.
@@ -223,16 +274,21 @@ composite role, gives a token those permissions:
 1. Create the client roles: `python -m acex.permissions keycloak > roles.json`, then **Realm settings**, **Action**,
    **Partial import**.
 2. Create a realm role, for example `network-operator`, then **Associated roles**, **Assign role**, filter by clients
-   and pick the permissions of `acex` that it holds. An administrator is such a role with all of them.
+   and pick the permissions of `acex` that it holds, or the patterns among them (`*.read`, `*.write`, `*.report`,
+   `*`), each of which is one role however many permissions it covers.
 3. Give the role to a group, a user or the service account of a client. Keycloak then lists the permissions of the role
    in the access token, at `resource_access.acex.roles`, which the API reads. A client without full scope (**Full scope
    allowed** off) gets them when it has a scope mapping for the role.
 
-The realm of the Docker Compose setup has two roles made this way, as an example: `acex-admin` for the user `admin`, with
-what the web interface needs, and `acex-service` for the client of the agents and the worker. A Keycloak volume from
-before them does not have them, since Keycloak imports a realm only once.
+The realm of the Docker Compose setup has three roles made this way, as an example: `acex-admin` for the user `admin`,
+with `*.read`, `*.write` and what people do beyond them, and nothing only machines do; `acex-viewer` for the user
+`viewer`, with `*.read`; and `acex-service` for the client of the agents and the worker, with `*.report`,
+`workers.connect` and what the table above lists for them. A Keycloak volume from before them does not have them, since
+Keycloak imports a realm only once.
 
-A role in the token that is a pattern holds what it covers: `operations.*`, or `*` for everything.
+A role in the token that is a pattern holds what it covers: a beginning as `operations.*`, an ending as `*.read`, or `*`
+for everything, also what only machines do. A pattern is one role in the token however many permissions it covers,
+which keeps tokens small.
 
 Where in the token the roles are read from is `ACEX_AUTHZ_ROLES_CLAIMS`: by default `realm_access.roles` and
 `resource_access.<audience>.roles`, which is where Keycloak puts the realm roles and the roles of the client `acex`.
@@ -278,10 +334,24 @@ another name, use that name above, and remove both when you upgrade. The API doe
 a check is on, and says so. Afterwards, add the other permissions to the roles as you turn on
 `ACEX_AUTHZ_OPERATIONS_MODE`.
 
+### I have `ACEX_AUTHZ_MODE` on. What do I do before I upgrade to a permission on every route?
+
+Until now `ACEX_AUTHZ_MODE` checked reading a login in the clear, the audit log, accepting a risk, metrics, operational
+state and the logins of telemetry. Now it checks every route outside operations and workflows, so with `enforce` a token
+that does not hold the new permissions is refused where it was let through. Before you upgrade, give the roles what the
+table above lists, for example `*.read` and the `.write` permissions people use to the role of people, and the
+permissions of the agents and the worker to `acex-service`. Or set `ACEX_AUTHZ_MODE=log` while you upgrade and read the
+log, then set it back.
+
+Four permissions are renamed: oper.write is now `oper.report`, configurations.observed.write is now
+`configurations.report`, sites.edit is now `sites.write` and workflows.edit is now `workflows.write`. A role that lists
+an old name holds nothing by it; import the client roles again and give the roles the new names.
+
 ### How do I roll it out?
 
-Two settings decide, and both are `off` until they are changed: `ACEX_AUTHZ_MODE` for `credentials.reveal`, and
-`ACEX_AUTHZ_OPERATIONS_MODE` for all the others. Each group can be switched on in its own time.
+Two settings decide, and both are `off` until they are changed: `ACEX_AUTHZ_OPERATIONS_MODE` for everything that runs on
+or reads from devices through operations, workflows and workers, and `ACEX_AUTHZ_MODE` for all the others. Each can be
+switched on in its own time.
 
 | Mode | A token without the permission |
 |---|---|
@@ -299,8 +369,49 @@ Two settings decide, and both are `off` until they are changed: `ACEX_AUTHZ_MODE
 5. Start workers only after `ACEX_AUTHZ_OPERATIONS_MODE` is `enforce`: until then any valid token of the installation can
    order commands once a worker is connected.
 
-The routes that only describe things and reach no device stay open to every valid token: `GET /operations/patch/tree`,
-`GET /operations/actions`, `GET /workers/job_types`, `POST /operations/workflows/check` and reading a saved workflow.
+Reading what there is to order and how a workflow is built needs `operations.read` (`GET /operations/patch/tree`,
+`GET /operations/actions`, `GET /workers/job_types`) and `workflows.read` (`POST /operations/workflows/check`, and
+listing and reading saved workflows).
+
+### What may AI do, and how is it limited?
+
+What an AI may do is decided where the roles are made, in your identity provider, never in ACEX: an AI acts for a
+person, and its token holds at most what that person holds, limited by the scope of the AI's client. Every entry of the
+audit log names the client it came through (`client`, the token's `azp`), so you can tell what the assistant or an MCP
+client did for someone.
+
+**The assistant in ACEX.** With OIDC on, the assistant never uses the person's own token. It exchanges it (RFC 8693)
+for one of its own client and calls ACEX with that:
+
+```bash
+ACEX_AI_OPS_TOKEN_EXCHANGE__CLIENT_ID=acex-aiops
+ACEX_AI_OPS_TOKEN_EXCHANGE__CLIENT_SECRET=...
+```
+
+The client is confidential, has standard token exchange on (`standard.token.exchange.enabled`, Keycloak 26.2 or later)
+and is in the audience of the web interface's tokens (an audience mapper on the client `acex`). Without these settings,
+and with OIDC on, the assistant answers no one (503) and the API warns about it when it starts.
+
+**AI clients over MCP** (Claude, Cursor and the like). A person logs in to the MCP server through the public client
+`acex-mcp`, with PKCE, and the server passes the token on to ACEX. Set where clients reach the server, so that it tells
+a client without a token where to log in (`/.well-known/oauth-protected-resource`):
+
+```bash
+ACEX_MCP_PUBLIC_URL=https://mcp.example.com
+```
+
+The client needs the client id `acex-mcp`, since Keycloak does not register clients by itself unless you turn that on,
+and the issuer must be reachable from where the client runs. Keycloak compares redirect URIs as written, so give
+`acex-mcp` the exact callback of each client:
+
+- Claude Code: `claude mcp add --transport http --client-id acex-mcp --callback-port 8080 acex https://mcp.example.com/mcp`,
+  with `http://localhost:8080/callback` as a redirect URI. Log in with `/mcp` or `claude mcp login acex`.
+- claude.ai, Claude Desktop and mobile: a custom connector with "your own OAuth client" `acex-mcp` and no secret, with
+  `https://claude.ai/api/mcp/auth_callback` as a redirect URI.
+
+**Limiting them.** Turn **Full scope allowed** off on `acex-aiops` and `acex-mcp`, and give each a scope mapping of
+the client roles of `acex` it may have, for example `*.read` for an AI that only reads. The realm of the Docker Compose
+setup does exactly that. A role the person has that is not in the scope does not reach the AI's token.
 
 ### Why do I get 403?
 
