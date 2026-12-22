@@ -46,7 +46,11 @@ def create_router(automation_engine):
             )
         return credential
 
-    @router.get("/api_key", response_model=str | None, dependencies=[_WRITE, Depends(_auth.get_current_user)])
+    @router.get(
+        "/api_key",
+        response_model=str | None,
+        dependencies=[Depends(_auth.require_permission("credentials.reveal")), Depends(_auth.get_current_user)],
+    )
     def api_key(response: Response) -> str | None:
         response.headers["Cache-Control"] = "no-store"
         credential = nvd_credential()
