@@ -2,6 +2,7 @@ import json
 import logging
 from typing import Literal
 
+from acex.ai_ops.delegation import DelegationError
 from acex.ai_ops.events import NavigateEvent, PlanEvent, ToolCallEvent, UsageEvent
 from acex.ai_ops.web_ui_context import WEB_UI_SYSTEM_PROMPTS
 from acex.api import auth as _auth
@@ -51,6 +52,14 @@ def create_router(automation_engine):
     tags = ["AI Operations"]
 
     aiom = automation_engine.ai_ops_manager
+
+    async def delegated_token(access_token: str | None = Depends(get_bearer_token)) -> str | None:  # noqa: B008
+        """The token the assistant acts with for the caller. Refused here, before an answer starts to stream, so that
+        the caller gets the status and the reason."""
+        try:
+            return await aiom.delegation.token_for(access_token)
+        except DelegationError as exc:
+            raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
 
     # HEAD lets the frontend detect whether AI ops is enabled
     @router.head("/ai/ask", tags=tags, dependencies=[_USE])
@@ -125,7 +134,7 @@ def create_router(automation_engine):
     @router.post("/ai/ask", tags=tags, dependencies=[_USE])
     async def ask(
         request: AskRequest,
-        access_token: str | None = Depends(get_bearer_token),  # noqa: B008
+        access_token: str | None = Depends(delegated_token),  # noqa: B008
         session_id: str | None = Depends(_session_id),  # noqa: B008
     ):
         async def sse_stream():
@@ -148,7 +157,7 @@ def create_router(automation_engine):
     @router.post("/ai/config_analysis", tags=tags, dependencies=[_USE])
     async def config_analysis(
         request: ConfigAnalysisRequest,
-        access_token: str | None = Depends(get_bearer_token),  # noqa: B008
+        access_token: str | None = Depends(delegated_token),  # noqa: B008
         session_id: str | None = Depends(_session_id),  # noqa: B008
     ):
         """Analyse a config diff with a focused task-specific prompt.

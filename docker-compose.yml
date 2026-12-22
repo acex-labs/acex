@@ -117,6 +117,9 @@ services:
       ACEX_CREDENTIALS_VAULT_ADDR: http://vault:8200
       ACEX_CREDENTIALS_VAULT_TOKEN: ${ACEX_CREDENTIALS_VAULT_TOKEN:-acex-vault-token}
       ACEX_AI_OPS_MCP_SERVER_URL: http://mcp-server:8000/mcp
+      # The assistant acts as itself, exchanging the user's token with this client of the realm.
+      ACEX_AI_OPS_TOKEN_EXCHANGE__CLIENT_ID: acex-aiops
+      ACEX_AI_OPS_TOKEN_EXCHANGE__CLIENT_SECRET: ${ACEX_AI_OPS_TOKEN_EXCHANGE_SECRET:-acex-aiops-secret}
       ACEX_BUG_REPORT_SLACK_WEBHOOK_URL: ${ACEX_BUG_REPORT_SLACK_WEBHOOK_URL:-}
       ACEX_BUG_REPORT_WEBHOOK_URL: ${ACEX_BUG_REPORT_WEBHOOK_URL:-}
       ACEX_BUG_REPORT_WEBHOOK_TOKEN: ${ACEX_BUG_REPORT_WEBHOOK_TOKEN:-}
@@ -171,6 +174,8 @@ services:
       # Base URL without /api/v1 — acex_client appends the version itself.
       ACEX_API_URL: http://backend:8080
       ACEX_VERIFY_SSL: "false"
+      # Where MCP clients reach this server, so that it can tell them where to log in.
+      ACEX_MCP_PUBLIC_URL: ${ACEX_MCP_PUBLIC_URL:-http://localhost:8000}
     depends_on:
       backend:
         condition: service_healthy

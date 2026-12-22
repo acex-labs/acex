@@ -43,6 +43,7 @@ def create_router(automation_engine):
         method: str | None = None,
         status: int | None = None,
         session_id: str | None = None,
+        client: str | None = None,
         limit: int = Query(default=100, ge=1, le=1000),
         offset: int = Query(default=0, ge=0),
     ):
@@ -53,7 +54,8 @@ def create_router(automation_engine):
         made to the API and the click trail of the web interface. `kind` chooses: `events`, `calls`, `trail` or `all`.
         Without it the page holds the entries; `method` or `status` makes it the calls, and `route` (matches from the
         start) or `session_id` the calls and the trail. A call has its method, its `route` as declared
-        (`/api/v1/nodes/{id}`) and the ids of the path, and a read that was repeated is one row with its `count`."""
+        (`/api/v1/nodes/{id}`) and the ids of the path, and a read that was repeated is one row with its `count`.
+        `client` keeps what came through one client, as the token's `azp` names it, such as the AI assistant."""
         return audit.query(
             actor=actor,
             action=action,
@@ -67,6 +69,7 @@ def create_router(automation_engine):
             method=method,
             status=status,
             session_id=session_id,
+            client=client,
             limit=limit,
             offset=offset,
         )

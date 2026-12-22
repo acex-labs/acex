@@ -216,6 +216,11 @@ class AutomationEngine:
         self.git_sync = GitSyncManager(self.db, self.config_compiler, self.credential_manager, self.settings.git_sync)
         if not hasattr(self, "ai_ops_manager") and self.settings.ai_ops.enabled:
             self.ai_ops_manager = AIOpsManager(settings=self.settings.ai_ops)
+        if hasattr(self, "ai_ops_manager") and self.settings.authenticated and not self.settings.ai_ops.token_exchange:
+            logging.getLogger("acex.ai_ops").warning(
+                "The AI assistant will answer no one: OIDC is on, and it needs a client to exchange tokens with. Set "
+                "ACEX_AI_OPS_TOKEN_EXCHANGE__CLIENT_ID and ACEX_AI_OPS_TOKEN_EXCHANGE__CLIENT_SECRET."
+            )
         return self.api.create_app(self)
 
     # ------------------------------------------------------------------

@@ -311,6 +311,12 @@
       ]
     }
   },
+  "clientScopeMappings": {
+    "acex": [
+      {"client": "acex-aiops", "roles": ["*.read"]},
+      {"client": "acex-mcp", "roles": ["*.read"]}
+    ]
+  },
   "clients": [
     {
       "clientId": "acex",
@@ -375,8 +381,9 @@
     {
       "clientId": "acex-aiops",
       "name": "ACEX AI Ops",
-      "description": "The ACEX assistant: exchanges a user's token for one that acts for the same user as AI, so the API puts its AI limits on it. No logins of its own.",
+      "description": "The ACEX assistant: exchanges a user's token for one that acts for the same user as the assistant. Its scope decides what the assistant may do, at most what the user may. No logins of its own.",
       "enabled": true,
+      "fullScopeAllowed": false,
       "publicClient": false,
       "standardFlowEnabled": false,
       "implicitFlowEnabled": false,
@@ -402,14 +409,15 @@
     {
       "clientId": "acex-mcp",
       "name": "ACEX MCP clients",
-      "description": "AI clients (Claude Desktop, Cursor, ...) that a person logs in to the ACEX MCP server with. The API puts its AI limits on their tokens.",
+      "description": "AI clients (Claude Desktop, Cursor, ...) that a person logs in to the ACEX MCP server with. Its scope decides what they may do, at most what the person may.",
       "enabled": true,
+      "fullScopeAllowed": false,
       "publicClient": true,
       "standardFlowEnabled": true,
       "implicitFlowEnabled": false,
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": false,
-      "redirectUris": ["http://localhost/*", "http://127.0.0.1/*", "*"],
+      "redirectUris": ["http://localhost:8080/callback", "https://claude.ai/api/mcp/auth_callback", "http://localhost/*", "http://127.0.0.1/*", "*"],
       "attributes": {
         "pkce.code.challenge.method": "S256"
       },
