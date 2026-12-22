@@ -15,6 +15,8 @@ from acex_devkit.models.pagination import PaginatedResponse
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import JSONResponse, Response
 
+_READ = Depends(_auth.require_permission("operations.read"))
+
 
 def _who(user: dict) -> str:
     return user.get("preferred_username") or user.get("sub") or "anonymous"
@@ -41,7 +43,7 @@ def create_router(automation_engine):
 
     tree = ComposedConfiguration.tree()
 
-    @router.get("/patch/tree", response_model=ConfigTreeNode)
+    @router.get("/patch/tree", response_model=ConfigTreeNode, dependencies=[_READ])
     def config_tree():
         """The shape of the configuration tree a patch's path walks: branches, components, keyed collections of
         components with the fields of each entry, and attributes."""
@@ -69,7 +71,7 @@ def create_router(automation_engine):
 
     actions = [ActionInfo.of(spec) for spec in ACTION_SPECS.values()]
 
-    @router.get("/actions", response_model=list[ActionInfo])
+    @router.get("/actions", response_model=list[ActionInfo], dependencies=[_READ])
     def list_actions():
         """Every action, with the JSON schemas of its params and result: what a client builds its form from,
         and how it shows the answer. A node's NED lists the actions it supports among its capabilities."""

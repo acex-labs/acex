@@ -1,9 +1,10 @@
+from acex.api import auth as _auth
 from acex.constants import BASE_URL
 from fastapi import APIRouter
 
 
 def create_router(automation_engine):
-    router = APIRouter(prefix=BASE_URL, tags=["Auth"])
+    router = APIRouter(prefix=BASE_URL, tags=["Auth"], dependencies=[_auth.ANY_TOKEN])
 
     @router.get("/services")
     def get_services() -> dict[str, dict[str, str]]:

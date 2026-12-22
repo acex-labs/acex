@@ -18,6 +18,9 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request,
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 
+_READ = Depends(_auth.require_permission("git.read"))
+_WRITE = Depends(_auth.require_permission("git.write"))
+
 logger = logging.getLogger("acex.git_sync")
 
 
@@ -49,13 +52,13 @@ def create_router(automation_engine):
     router = APIRouter(prefix=f"{BASE_URL}/git_repositories", tags=["Git sync"])
     manager = automation_engine.git_sync
 
-    @router.get("", response_model=list[GitRepositoryResponse])
+    @router.get("", response_model=list[GitRepositoryResponse], dependencies=[_READ])
     def list_repositories(_: dict = Depends(_auth.get_current_user)):  # noqa: B008
         """Every repository and how its last sync went. `config_maps` are those loaded by the process that
         answered."""
         return manager.repositories()
 
-    @router.post("", response_model=GitRepositoryResponse, status_code=status.HTTP_201_CREATED)
+    @router.post("", response_model=GitRepositoryResponse, status_code=status.HTTP_201_CREATED, dependencies=[_WRITE])
     def create_repository(payload: GitRepositoryCreate, user: dict = Depends(_auth.get_current_user)):  # noqa: B008
         """Add a repository and sync it at once; `last_error` says if that failed."""
         try:
@@ -64,7 +67,7 @@ def create_router(automation_engine):
             raise _http(exc) from exc
 
     # Before the routes of one repository: `merge_requests` is not the id of one.
-    @router.get("/merge_requests", response_model=OpenMergeRequests)
+    @router.get("/merge_requests", response_model=OpenMergeRequests, dependencies=[_READ])
     def list_open_merge_requests(_: dict = Depends(_auth.get_current_user)):  # noqa: B008
         """The merge requests that wait to be merged into the branch each repository follows, the newest first, with
         the repository and the site each belongs to. They are merged on the git host: ACEX never merges.
@@ -75,14 +78,14 @@ def create_router(automation_engine):
         is in `errors`, with why, and the others are answered as usual. GitLab only."""
         return manager.open_merge_requests()
 
-    @router.get("/{repo_id}", response_model=GitRepositoryResponse)
+    @router.get("/{repo_id}", response_model=GitRepositoryResponse, dependencies=[_READ])
     def get_repository(repo_id: int, _: dict = Depends(_auth.get_current_user)):  # noqa: B008
         try:
             return manager.repository(repo_id)
         except _EXPECTED as exc:
             raise _http(exc) from exc
 
-    @router.patch("/{repo_id}", response_model=GitRepositoryResponse)
+    @router.patch("/{repo_id}", response_model=GitRepositoryResponse, dependencies=[_WRITE])
     def update_repository(repo_id: int, payload: GitRepositoryUpdate, user: dict = Depends(_auth.get_current_user)):  # noqa: B008
         """Change a repository. A change to what is checked out loads it again at once."""
         try:
@@ -90,7 +93,7 @@ def create_router(automation_engine):
         except _EXPECTED as exc:
             raise _http(exc) from exc
 
-    @router.delete("/{repo_id}", status_code=status.HTTP_204_NO_CONTENT)
+    @router.delete("/{repo_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[_WRITE])
     def delete_repository(repo_id: int, _: dict = Depends(_auth.get_current_user)):  # noqa: B008
         """Delete a repository; its ConfigMaps are no longer used."""
         try:
@@ -99,7 +102,7 @@ def create_router(automation_engine):
             raise _http(exc) from exc
         return Response(status_code=status.HTTP_204_NO_CONTENT)
 
-    @router.post("/{repo_id}/sync", response_model=GitRepositoryResponse)
+    @router.post("/{repo_id}/sync", response_model=GitRepositoryResponse, dependencies=[_WRITE])
     def sync_repository(repo_id: int, _: dict = Depends(_auth.get_current_user)):  # noqa: B008
         """Fetch and load the branch's latest commit now, even if it was loaded (or failed) before."""
         try:
@@ -107,7 +110,7 @@ def create_router(automation_engine):
         except _EXPECTED as exc:
             raise _http(exc) from exc
 
-    @router.get("/{repo_id}/tree", response_model=GitRepositoryTree)
+    @router.get("/{repo_id}/tree", response_model=GitRepositoryTree, dependencies=[_READ])
     def list_tree(repo_id: int, _: dict = Depends(_auth.get_current_user)):  # noqa: B008
         """The directories and files on the branch the repository follows, read from its git host now, to choose
         where a merge request puts its file. Needs the repository's `merge_request_credential_id`."""
@@ -116,7 +119,12 @@ def create_router(automation_engine):
         except _EXPECTED_OF_A_GIT_HOST as exc:
             raise _http(exc) from exc
 
-    @router.post("/{repo_id}/merge_requests", response_model=MergeRequestResponse, status_code=status.HTTP_201_CREATED)
+    @router.post(
+        "/{repo_id}/merge_requests",
+        response_model=MergeRequestResponse,
+        status_code=status.HTTP_201_CREATED,
+        dependencies=[_WRITE],
+    )
     def create_merge_request(
         repo_id: int,
         payload: MergeRequestCreate,

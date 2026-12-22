@@ -20,7 +20,7 @@ from sqlmodel import select
 
 ISSUER = "https://keycloak.example/realms/acex"
 CREDENTIALS = "/api/v1/inventory/credentials"
-READER = {"sub": "alice", "resource_access": {"acex": {"roles": ["credentials.reveal"]}}}
+READER = {"sub": "alice", "resource_access": {"acex": {"roles": ["credentials.*"]}}}
 NEW_CREDENTIAL = {"name": "lab", "credential_type": "userpass", "fields": {"username": "u", "password": "hunter2"}}
 
 
@@ -47,7 +47,9 @@ def make(tmp_path, monkeypatch):
     monkeypatch.setattr(auth, "_get_jwks", lambda force_refresh=False: {"keys": [public]})
 
     def token(**claims):
-        body = {"iss": ISSUER, "aud": "acex", "sub": "someone", **claims}
+        # Every route reads and writes with these; reading a login in the clear needs more.
+        roles = {"resource_access": {"acex": {"roles": ["*.read", "*.write"]}}}
+        body = {"iss": ISSUER, "aud": "acex", "sub": "someone", **roles, **claims}
         return jwt.encode(body, pem, algorithm="RS256", headers={"kid": "test"})
 
     def headers(**claims):

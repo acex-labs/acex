@@ -12,6 +12,9 @@ from acex_devkit.models.ztp import (
 )
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
 
+_READ = Depends(_auth.require_permission("ztp.read"))
+_WRITE = Depends(_auth.require_permission("ztp.write"))
+
 
 def _reviewer(user: dict) -> str:
     """Who reviewed: a readable name if the token has one, else its subject."""
@@ -24,7 +27,7 @@ def create_router(automation_engine):
     router = APIRouter(prefix=f"{BASE_URL}/ztp_discoveries", tags=["Ztp"])
     discoveries = automation_engine.ztp_discoveries
 
-    @router.get("", response_model=PaginatedResponse[ZtpDiscoveryResponse])
+    @router.get("", response_model=PaginatedResponse[ZtpDiscoveryResponse], dependencies=[_READ])
     def list_discoveries(
         review_status: ZtpReviewStatus | None = None,
         asset_id: int | None = None,
@@ -42,7 +45,7 @@ def create_router(automation_engine):
             offset=offset,
         )
 
-    @router.post("/approve", response_model=ZtpBulkResult)
+    @router.post("/approve", response_model=ZtpBulkResult, dependencies=[_WRITE])
     def approve_many(body: ZtpBulkApprove, user: dict = Depends(_auth.get_current_user)):  # noqa: B008
         """Approve many discoveries; each one that cannot be approved is skipped with a reason.
 
@@ -54,18 +57,18 @@ def create_router(automation_engine):
         except ReviewConflict as exc:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
 
-    @router.post("/reject", response_model=ZtpBulkResult)
+    @router.post("/reject", response_model=ZtpBulkResult, dependencies=[_WRITE])
     def reject_many(body: ZtpBulkReject, user: dict = Depends(_auth.get_current_user)):  # noqa: B008
         return discoveries.reject_many(body.discovery_ids, reviewed_by=_reviewer(user))
 
-    @router.get("/{discovery_id}", response_model=ZtpDiscoveryResponse)
+    @router.get("/{discovery_id}", response_model=ZtpDiscoveryResponse, dependencies=[_READ])
     def get_discovery(discovery_id: int):
         try:
             return discoveries.get(discovery_id)
         except ZtpDiscoveryNotFound as exc:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
 
-    @router.post("/{discovery_id}/approve", response_model=ZtpDiscoveryResponse)
+    @router.post("/{discovery_id}/approve", response_model=ZtpDiscoveryResponse, dependencies=[_WRITE])
     def approve(
         discovery_id: int,
         body: ZtpApproveRequest | None = Body(default=None),  # noqa: B008
@@ -78,7 +81,7 @@ def create_router(automation_engine):
         proposal_hash = body.proposal_hash if body is not None else None
         return _review(lambda **kw: discoveries.approve(discovery_id, proposal_hash=proposal_hash, **kw), user)
 
-    @router.post("/{discovery_id}/reject", response_model=ZtpDiscoveryResponse)
+    @router.post("/{discovery_id}/reject", response_model=ZtpDiscoveryResponse, dependencies=[_WRITE])
     def reject(discovery_id: int, user: dict = Depends(_auth.get_current_user)):  # noqa: B008
         """Distrust what the device reported. Nothing else changes."""
         return _review(lambda **kw: discoveries.reject(discovery_id, **kw), user)

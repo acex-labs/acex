@@ -11,6 +11,7 @@ import asyncio
 from types import SimpleNamespace
 
 import pytest
+from acex.api import auth
 from acex.api.routers import assets as assets_router
 from acex.api.routers import logical_nodes as logical_nodes_router
 from acex.api.routers import node_instances as nodes_router
@@ -473,6 +474,7 @@ def api(sites, logical_nodes, assets):
     """One client for the three routers, over the inventory all three fixtures filled."""
     engine = SimpleNamespace(inventory=assets)
     app = FastAPI()
+    app.dependency_overrides[auth.get_current_user] = lambda: {}  # the routes' permissions are tested elsewhere
     for module in (sites_router, logical_nodes_router, assets_router):
         app.include_router(module.create_router(engine))
     return TestClient(app)
@@ -485,6 +487,7 @@ def node_api(nodes_in_regions):
         inventory=SimpleNamespace(node_instances=nodes_in_regions.nodes), device_config_manager=SimpleNamespace()
     )
     app = FastAPI()
+    app.dependency_overrides[auth.get_current_user] = lambda: {}  # the routes' permissions are tested elsewhere
     app.include_router(nodes_router.create_router(engine))
     return TestClient(app)
 

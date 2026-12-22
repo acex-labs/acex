@@ -733,7 +733,10 @@ def test_an_exception_needs_its_permission(monkeypatch, assessment, expected):
     [item] = manager.bulk_create([cve("CVE-2026-0001")])
     app = FastAPI()
     app.include_router(create_router(SimpleNamespace(cves=manager)))
-    app.dependency_overrides[_auth.get_current_user] = lambda: {"preferred_username": "carol"}
+    app.dependency_overrides[_auth.get_current_user] = lambda: {
+        "preferred_username": "carol",
+        "resource_access": {"acex": {"roles": ["vulnerabilities.write"]}},
+    }
     monkeypatch.setattr(_auth, "OIDC_ISSUER_URL", "https://idp.example")
     monkeypatch.setattr(_auth, "AUTHZ_MODE", "enforce")
 

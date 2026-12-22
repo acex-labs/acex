@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
+from acex.api import auth
 from acex.api.routers.collection_agents import create_router
 from acex.database import Connection, DatabaseManager
 from acex.device_configs.device_config_manager import DeviceConfigManager
@@ -264,6 +265,7 @@ def test_the_summary_of_an_agent_that_does_not_exist_is_refused(db):
 def test_the_summary_route_answers_with_the_counts(db):
     manager, first, _ = report_for_two_agents(db)
     app = FastAPI()
+    app.dependency_overrides[auth.get_current_user] = lambda: {}  # the routes' permissions are tested elsewhere
     app.include_router(create_router(SimpleNamespace(inventory=SimpleNamespace(collection_agent_manager=manager))))
 
     response = TestClient(app).get(f"/api/v1/inventory/collection_agents/{first}/collection")
@@ -318,6 +320,7 @@ def test_the_results_route_answers_with_the_counts(db):
     agent = add_agent(db)
     node = add_node(db, "a")
     app = FastAPI()
+    app.dependency_overrides[auth.get_current_user] = lambda: {}  # the routes' permissions are tested elsewhere
     app.include_router(
         create_router(SimpleNamespace(inventory=SimpleNamespace(collection_agent_manager=CollectionAgentManager(db))))
     )
@@ -336,6 +339,7 @@ def test_a_category_the_server_does_not_know_is_refused(db):
     agent = add_agent(db)
     node = add_node(db, "a")
     app = FastAPI()
+    app.dependency_overrides[auth.get_current_user] = lambda: {}  # the routes' permissions are tested elsewhere
     app.include_router(
         create_router(SimpleNamespace(inventory=SimpleNamespace(collection_agent_manager=CollectionAgentManager(db))))
     )

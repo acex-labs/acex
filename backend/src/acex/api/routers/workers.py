@@ -15,6 +15,8 @@ from acex_devkit.models.worker import (
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import ValidationError
 
+_TYPES = Depends(_auth.require_permission("operations.read"))
+
 logger = logging.getLogger("acex.api.workers")
 
 
@@ -86,7 +88,7 @@ def create_router(automation_engine):
             queues=[QueueDeclaration(name=name, durable=QUEUE_DURABLE) for name in queues],
         )
 
-    @router.get("/job_types", response_model=list[JobTypeInfo])
+    @router.get("/job_types", response_model=list[JobTypeInfo], dependencies=[_TYPES])
     def list_job_types():
         """Every job type the backend creates, and the queue that carries it."""
         return [JobTypeInfo(name=job_type.name, queue=queue_for(job_type.name)) for job_type in jobs.job_types]

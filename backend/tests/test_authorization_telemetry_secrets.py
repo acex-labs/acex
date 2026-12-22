@@ -15,9 +15,14 @@ API = "/api/v1/observability"
 CONFIG = f"{API}/agents/1/config"
 DATASOURCE = f"{API}/grafana/datasources/acex-influxdb-0"
 
-HOLDER = {"sub": "svc", "resource_access": {"acex": {"roles": ["observability.secrets.reveal"]}}}
+HOLDER = {"sub": "svc", "resource_access": {"acex": {"roles": ["observability.read", "observability.secrets.reveal"]}}}
 #: Reading device logins and metrics is not reading the logins telemetry uses.
-OTHERS = {"sub": "bob", "resource_access": {"acex": {"roles": ["credentials.reveal", "observability.metrics.read"]}}}
+OTHERS = {
+    "sub": "bob",
+    "resource_access": {"acex": {"roles": ["observability.read", "credentials.reveal", "observability.metrics.read"]}},
+}
+#: Reading telemetry, without its logins.
+READER = {"sub": "alice", "resource_access": {"acex": {"roles": ["observability.read"]}}}
 NO_ROLES = {"sub": "alice"}
 
 
@@ -65,7 +70,7 @@ def _client(mode: str, claims: dict) -> TestClient:
 
 
 class TestEnforce:
-    @pytest.mark.parametrize("claims", [NO_ROLES, OTHERS])
+    @pytest.mark.parametrize("claims", [READER, OTHERS])
     @pytest.mark.parametrize("flag", ["true", "True", "1", "yes", "on"])
     def should_refuse_the_config_with_its_secrets(self, claims, flag):
         response = _client("enforce", claims).get(CONFIG, params={"reveal_secrets": flag})
@@ -73,7 +78,7 @@ class TestEnforce:
         assert response.json()["detail"] == "Requires the permission observability.secrets.reveal"
 
     def should_refuse_it_when_the_parameter_is_repeated_to_end_in_true(self):
-        response = _client("enforce", NO_ROLES).get(f"{CONFIG}?reveal_secrets=false&reveal_secrets=true")
+        response = _client("enforce", READER).get(f"{CONFIG}?reveal_secrets=false&reveal_secrets=true")
         assert response.status_code == 403
 
     @pytest.mark.parametrize("claims", [NO_ROLES, OTHERS])
@@ -81,12 +86,17 @@ class TestEnforce:
         assert _client("enforce", claims).get(DATASOURCE).status_code == 403
 
     @pytest.mark.parametrize("params", [{}, {"reveal_secrets": "false"}])
-    def should_give_the_masked_config_to_any_account(self, params):
-        response = _client("enforce", NO_ROLES).get(CONFIG, params=params)
+    def should_give_the_masked_config_to_an_account_that_reads_telemetry(self, params):
+        response = _client("enforce", READER).get(CONFIG, params=params)
         assert (response.status_code, response.text) == (200, "masked")
 
-    def should_list_the_datasources_to_any_account(self):
-        assert _client("enforce", NO_ROLES).get(f"{API}/grafana/datasources").status_code == 200
+    def should_list_the_datasources_to_an_account_that_reads_telemetry(self):
+        assert _client("enforce", READER).get(f"{API}/grafana/datasources").status_code == 200
+
+    def should_give_an_account_that_does_not_read_telemetry_neither(self):
+        client = _client("enforce", NO_ROLES)
+        assert client.get(CONFIG).json()["detail"] == "Requires the permission observability.read"
+        assert client.get(f"{API}/grafana/datasources").status_code == 403
 
     def should_give_both_to_an_account_with_the_permission(self):
         client = _client("enforce", HOLDER)

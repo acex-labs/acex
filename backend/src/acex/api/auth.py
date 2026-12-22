@@ -293,6 +293,18 @@ def get_bearer_token(
     return credentials.credentials if credentials else None
 
 
+def _any_token(user: dict = Depends(get_current_user)) -> dict:  # noqa: B008
+    """A route that every valid token may call, because it only says what the installation is (its health, version,
+    services and permissions). Every other route needs a permission, so that the identity provider decides who may
+    call it."""
+    return user
+
+
+_any_token.open = True  # type: ignore[attr-defined]  # read by describe_permission_rules() and the route check
+#: Marks a route that needs no permission, only a valid token: `dependencies=[ANY_TOKEN]`.
+ANY_TOKEN = Depends(_any_token)
+
+
 def actor_of(user: dict) -> str:
     """Who a caller is, as the audit log and the records of who did something name them: the user name the token
     carries, else its subject."""
@@ -572,6 +584,7 @@ def authorization_overview() -> dict:
                 "summary": p.summary,
                 "group": p.group,
                 "sensitive": p.sensitive,
+                "machine": p.machine,
                 "roles": _held_by(p.name),
             }
             for p in _permissions.PERMISSIONS.values()
