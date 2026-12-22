@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 from acex.database import Connection, DatabaseManager
 from acex.inventory.asset_service import AssetService
-from acex.models import Asset, Node
+from acex.models import Asset, AssetCluster, AssetClusterLink, Node
 from acex.models.logical_node import LogicalNode
 from acex.plugins.adaptors.asset_adapter import AssetAdapter
 from acex.plugins.integrations.database import DatabasePlugin
@@ -48,6 +48,17 @@ def assign(db, asset_id):
         session.add(logical_node)
         session.flush()
         session.add(Node(asset_ref_id=asset_id, logical_node_id=logical_node.id))
+        session.commit()
+
+
+def cluster(db, *asset_ids):
+    """Put the assets in a new cluster, which is what makes them clustered."""
+    with Session(db.connection.engine) as session:
+        new = AssetCluster(name=f"cluster-{asset_ids}")
+        session.add(new)
+        session.flush()
+        for order, asset_id in enumerate(asset_ids):
+            session.add(AssetClusterLink(asset_id=asset_id, cluster_id=new.id, order=order))
         session.commit()
 
 
@@ -141,3 +152,31 @@ def test_total_counts_every_match_not_just_the_page(service, assets):
     assert first.total == second.total == 2
     assert [a.serial_number for a in first.items] == [CISCO_SERIAL]
     assert [a.serial_number for a in second.items] == [JUNIPER_SERIAL]
+
+
+def test_clustered_splits_members_from_the_rest(db, service, assets):
+    cluster(db, assets.cisco, assets.arista)
+
+    assert serials(service, clustered=True) == [ARISTA_SERIAL, CISCO_SERIAL]
+    assert serials(service, clustered=False) == [JUNIPER_SERIAL]
+    assert serials(service) == [ARISTA_SERIAL, CISCO_SERIAL, JUNIPER_SERIAL]
+
+
+def test_clustered_narrows_together_with_assigned_and_q(db, service, assets):
+    cluster(db, assets.cisco)
+    assign(db, assets.juniper)
+
+    # "9" is in the cisco model and the juniper serial: cisco is clustered, juniper has a node.
+    assert serials(service, q="9", clustered=False) == [JUNIPER_SERIAL]
+    assert serials(service, q="9", clustered=False, assigned=False) == []
+    assert serials(service, q="9", clustered=True, assigned=False) == [CISCO_SERIAL]
+    assert serials(service, clustered=False, assigned=False) == [ARISTA_SERIAL]
+
+
+def test_clustered_counts_only_what_matches(db, service, assets):
+    cluster(db, assets.cisco, assets.juniper)
+
+    page = search(service, clustered=False, limit=1)
+
+    assert page.total == 1
+    assert [a.serial_number for a in page.items] == [ARISTA_SERIAL]

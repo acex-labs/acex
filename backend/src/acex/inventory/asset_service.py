@@ -2,7 +2,7 @@ import inspect
 from typing import Annotated, Literal
 
 from acex.inventory.uniqueness import ASSET_SERIAL, as_id, require_text, unique
-from acex.models import Asset
+from acex.models import Asset, AssetClusterLink
 from acex.models.node import Node
 from acex.search.match import as_list, distinct_values, exact_any, quick_match
 from acex.utils.identity import key_of
@@ -81,6 +81,7 @@ class AssetService:
         ned_id: Annotated[list[str] | None, Query()] = None,
         serial_number: str = None,
         assigned: bool | None = None,
+        clustered: bool | None = None,
         limit: int = 100,
         offset: int = 0,
         sort: str | None = None,
@@ -92,6 +93,8 @@ class AssetService:
         `vendor`, `os`, `hardware_model` and `ned_id` may each be given more than once: an asset matches a filter when
         it has any of its values. They match a whole value, ignoring case (`C9300` is not also `C9300-48P`);
         `serial_number` is matched as a part of the number.
+
+        `assigned` is whether a node has the asset; `clustered` is whether the asset is a member of an asset cluster.
 
         ``q`` is one search text matched, case-insensitively as a contains, against
         serial number, hardware model, vendor and NED id. It narrows the result
@@ -116,6 +119,9 @@ class AssetService:
                 extra_filters.append(Asset.id.in_(assigned_ids))
             else:
                 extra_filters.append(~Asset.id.in_(assigned_ids))
+        if clustered is not None:
+            member_ids = select(AssetClusterLink.asset_id)
+            extra_filters.append(Asset.id.in_(member_ids) if clustered else ~Asset.id.in_(member_ids))
         text = (q or "").strip()
         if text:
             extra_filters.append(quick_match(text, self.SEARCHABLE_COLUMNS))
