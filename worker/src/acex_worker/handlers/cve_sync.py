@@ -98,18 +98,25 @@ class CveSyncHandler(Handler):
     since the last sync. Each product is reported synced when it is done, so a job that stops halfway loses only
     the product it was on."""
 
+    @staticmethod
+    def _answer(response) -> str:
+        """The status NVD answered, with the reason it gives in its `message` header, e.g. "Invalid apiKey."."""
+        reason = response.headers.get("message")
+        return f"HTTP {response.status_code}: {reason}" if reason else f"HTTP {response.status_code}"
+
     def _request(self, link: str, query: dict, api_key: str | None, attempts: int = 5) -> dict:
         """GET one NVD page, retrying on stalls and 429/5xx with exponential backoff."""
         headers = {"apiKey": api_key} if api_key else {}
         for attempt in range(1, attempts + 1):
             try:
                 response = requests.get(link, headers=headers, params=query, timeout=(10, 120))
-                # If the status code is not in the retry list, raise for status and return JSON.
-                # Otherwise, prepare to retry.
+                # A status outside the retry list is final: an error status raises, any other is the page.
                 if response.status_code not in RETRY_STATUS:
-                    response.raise_for_status()
+                    if response.status_code >= 400:
+                        raise RuntimeError(f"NVD refused the request: {self._answer(response)}")
                     return response.json()
-                error = f"HTTP {response.status_code}"
+                # In the retry list: keep what NVD answered for the log and, if the last attempt fails, the job.
+                error = self._answer(response)
             except (
                 requests.exceptions.ConnectionError,
                 requests.exceptions.Timeout,
@@ -161,8 +168,13 @@ class CveSyncHandler(Handler):
         for cpe in targets:
             since = known[cpe].last_synced if cpe in known else None
             until = utcnow()
-            fetched += self.sync(client, cpe, since, until, api_key)
-            client.cves.target_synced(payload=CveTargetSynced(cpe=cpe, synced_at=until))
+            try:
+                fetched += self.sync(client, cpe, since, until, api_key)
+                client.cves.target_synced(payload=CveTargetSynced(cpe=cpe, synced_at=until))
+            except Exception as exc:
+                # The job's error is all the user reads, so it names the product the sync stopped on.
+                detail = str(exc) if isinstance(exc, self.EXPLAINED) else f"{type(exc).__name__}: {exc}"
+                raise RuntimeError(f"Syncing {cpe} failed: {detail}") from exc
         return CveSyncResult(targets=targets, fetched=fetched)
 
     def sync(self, client: Acex, cpe: str, since: datetime | None, until: datetime, api_key: str | None) -> int:
