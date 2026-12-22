@@ -4,6 +4,75 @@
   "name": "ACEX backend",
   "releases": [
     {
+      "version": "13.0.0",
+      "date": "2026-12-22",
+      "entries": [
+        {
+          "id": "20261221-a-permission-on-every-route",
+          "kind": "changed",
+          "title": "Every route of the API needs a permission",
+          "description": "Every route now names the permission it needs, in pairs that read and write an\narea (`nodes.read`, `nodes.write`, `ztp.read`, `ztp.write`, ...), so that your\nidentity provider decides who may call what, people, services and AI clients\nalike. A few routes that only describe the installation or the caller take\nany valid token (`/health`, `/changelog`, `/auth/permissions`, `/auth/me`).\n\n`ACEX_AUTHZ_MODE` used to check only a few routes. It now checks every route\noutside operations and workflows. **If you run it as `enforce`**, give your\nroles the new permissions before you upgrade, or set it to `log` while you do\nand read the log: a token without them is refused where it was let through.\n`python -m acex.permissions keycloak` prints the client roles to import, and\nthe API FAQ lists what each part of ACEX needs.",
+          "breaking": true,
+          "audience": "admin",
+          "refs": []
+        },
+        {
+          "id": "20261221-machine-verbs-and-patterns",
+          "kind": "changed",
+          "title": "Machine permissions end in .report or .connect, and four are renamed",
+          "description": "What only machines do has verbs of its own, so that `*.read` and `*.write` in\na person's role never cover it: `.report` to send in what a machine observed\nor the state of its work, and `.connect` to get a login to the\ninfrastructure. `GET /auth/permissions` marks them `machine`.\n\nRenamed: `oper.write` is `oper.report`, `configurations.observed.write` is\n`configurations.report`, `sites.edit` is `sites.write` and `workflows.edit` is\n`workflows.write`. Import the client roles again and give your roles the new\nnames; a role that lists an old name holds nothing by it.\n\nThe client roles to import now include the patterns `*`, `*.read`, `*.write`\nand `*.report`, each one role in a token however many permissions it covers.",
+          "breaking": true,
+          "audience": "admin",
+          "refs": []
+        },
+        {
+          "id": "20261221-assistant-token-exchange",
+          "kind": "changed",
+          "title": "The AI assistant acts as itself, limited by your identity provider",
+          "description": "With OIDC on, the assistant no longer uses the person's own token. It\nexchanges it for one of its own client (RFC 8693) and calls ACEX with that, so\nyour identity provider decides what the assistant may do, at most what the\nperson may, and the audit log says it was the assistant.\n\n**Set `ACEX_AI_OPS_TOKEN_EXCHANGE__CLIENT_ID` and\n`ACEX_AI_OPS_TOKEN_EXCHANGE__CLIENT_SECRET` before you upgrade.** Without\nthem, and with OIDC on, the assistant answers no one (503). The client needs\nstandard token exchange (Keycloak 26.2 or later) and must be in the audience\nof the web interface's tokens; the API FAQ shows how, under \"What may AI do\".",
+          "breaking": true,
+          "audience": "admin",
+          "refs": []
+        },
+        {
+          "id": "20261221-audit-client",
+          "kind": "added",
+          "title": "The audit log names the client each entry came through",
+          "description": "Every entry of the audit log now names the client it came through, as the\ntoken's `azp` says: the web interface, an agent, the AI assistant acting for a\nperson, or an AI client over MCP. `GET /audit` filters on it with `client`.\nEntries written before have none.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        },
+        {
+          "id": "20261221-keycloak-26-8",
+          "kind": "changed",
+          "title": "The Docker Compose setup runs Keycloak 26.8.3 with example roles",
+          "description": "The Keycloak of the Docker Compose setup is 26.8.3. Its realm has a client for\nthe assistant's token exchange (`acex-aiops`) and a public client for logins\nfrom MCP clients (`acex-mcp`), and three example roles: `acex-admin` for\npeople, `acex-viewer` for people who only read (user `viewer`), and\n`acex-service` for the agents and workers. The two AI clients only read\n(`*.read`), as an example of limiting AI in the identity provider. A Keycloak\nvolume made before has none of this, since Keycloak imports a realm only once.",
+          "breaking": false,
+          "audience": "admin",
+          "refs": []
+        },
+        {
+          "id": "20261221-software-compliance-follows-the-version",
+          "kind": "fixed",
+          "title": "Software compliance follows the version the device runs",
+          "description": "A switch that was upgraded after it was onboarded kept its old version in Software compliance, so a device on the\nrecommended release could show as not allowed. The collection agent already read the version from each device but\nnothing used it. The asset's OS version is now set to the version the device reports each time the agent collects it,\nevery 6 hours by default (set per agent under Settings > Collection agents).\n\nOnly the version is taken from the device; the asset's OS, hardware model and serial number are not changed. A version\ntyped by hand on an asset is replaced by the device's at the next collection. The members of a stack or cluster are not\nupdated, because the device cannot say which member it is reporting.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        },
+        {
+          "id": "20261221-versions-in-use-lists-each-software",
+          "kind": "fixed",
+          "title": "Versions in use lists each software version once",
+          "description": "The suggestions for a software policy listed one version twice when assets spelled it differently, such as `17.18.02`\nas a Catalyst prints it and `17.18.2` as it is usually typed. They are now one entry with the assets of both counted\ntogether, shown in the spelling most assets report.",
+          "breaking": false,
+          "audience": "user",
+          "refs": []
+        }
+      ]
+    },
+    {
       "version": "12.0.0",
       "date": "2026-12-21",
       "entries": [
