@@ -10,7 +10,14 @@ from acex_devkit.models.actions import ACTIONS as ACTION_SPECS
 from acex_devkit.models.actions import ActionInfo
 from acex_devkit.models.composed_configuration import ComposedConfiguration
 from acex_devkit.models.config_tree import ConfigTreeNode
-from acex_devkit.models.operations import ExecuteRequest, PatchApplyRequest, PatchRenderRequest, Run, RunReport
+from acex_devkit.models.operations import (
+    ExecuteRequest,
+    PatchApplyRequest,
+    PatchRenderRequest,
+    PatchRollbackRequest,
+    Run,
+    RunReport,
+)
 from acex_devkit.models.pagination import PaginatedResponse
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import JSONResponse, Response
@@ -33,7 +40,12 @@ _RUNS_READ = Depends(_auth.require_permission("operations.runs.read"))
 
 def create_router(automation_engine):
     router = APIRouter(prefix=f"{BASE_URL}/operations", tags=["Operations"])
-    runs = OperationRuns(automation_engine.jobs, automation_engine.inventory.node_instances, NEDManager())
+    runs = OperationRuns(
+        automation_engine.jobs,
+        automation_engine.inventory.node_instances,
+        NEDManager(),
+        automation_engine.device_config_manager,
+    )
 
     async def order(ordering) -> Run:
         try:
@@ -62,6 +74,14 @@ def create_router(automation_engine):
         """Send a plan's patches to some of its nodes. Each node is read live again and patched only if it
         still renders the plan's patch, then read once more to verify."""
         return await order(runs.apply_patch(request, _who(user)))
+
+    @router.post("/patch/rollback", response_model=Run, status_code=status.HTTP_202_ACCEPTED, dependencies=[_APPLY])
+    async def rollback_patch(request: PatchRollbackRequest, user: dict = Depends(_auth.get_current_user)):  # noqa: B008
+        """Plan putting back what an apply run changed on some of its nodes: each node is read live and the patch
+        brings it back to its stored configuration from before the run, at the components the run touched. Nothing is
+        sent: the run is a plan, which a patch apply sends. A secret cannot be put back and is reported as not
+        written."""
+        return await order(runs.rollback_patch(request, _who(user)))
 
     @router.post("/execute", response_model=Run, status_code=status.HTTP_202_ACCEPTED, dependencies=[_EXECUTE])
     async def execute(request: ExecuteRequest, user: dict = Depends(_auth.get_current_user)):  # noqa: B008

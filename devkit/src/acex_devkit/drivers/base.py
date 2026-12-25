@@ -318,6 +318,10 @@ class NetworkElementDriver:
     #: The driver's naming class of physical ports, made with a node; None for a driver that cannot name them.
     port_naming_class: ClassVar[type[PortNames] | None] = None
 
+    #: Components (by class name) whose line the device amends when a secret is left out of it, keeping the one it
+    #: has. A rollback can then write their other attributes without the secret, which it can never write itself.
+    keeps_omitted_secret: ClassVar[frozenset[str]] = frozenset()
+
     # The NED interface the driver was written for. Set it in the class body: a driver that does not say is not
     # checked, and a value inherited from the devkit the driver is loaded under would only say where it runs.
     interface_version: ClassVar[int | None] = None

@@ -20,5 +20,7 @@ class CiscoIOSXECLIDriver(NetworkElementDriver):
 
     platforms = [Platform(vendor=Vendor.cisco, os=OS.cisco_iosxe)]
 
+    keeps_omitted_secret = frozenset({"authenticationUser"})  # `username X privilege 1` keeps X's password
+
     # 3: the actions take the params of devkit's action list, which a process of interface 2 does not have.
     interface_version = 3

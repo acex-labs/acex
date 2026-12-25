@@ -160,6 +160,10 @@ class ConfigDiffer:
             None,
         )
 
+    def identity(self, model: BaseModel) -> tuple:
+        """What names a component in a collection apart from the key it is filed under, empty for one that has none."""
+        return self._identity_key(model)
+
     def _identity_key(self, model: BaseModel) -> tuple:
         """Extract identity values from a ContainerEntry for matching.
         Returns a tuple of raw values (unwrapped from AttributeValue) from identity_fields."""

@@ -244,6 +244,19 @@ class DeviceConfigManager:
         finally:
             session.close()
 
+    def config_id_by_hash(self, node_instance_id: str, config_hash: str) -> int | None:
+        """The newest stored configuration of the node with this hash, if there is one."""
+        session = next(self.db.get_session())
+        try:
+            return session.exec(
+                select(StoredDeviceConfig.id)
+                .where(StoredDeviceConfig.node_instance_id == node_instance_id, StoredDeviceConfig.hash == config_hash)
+                .order_by(StoredDeviceConfig.created_at.desc())
+                .limit(1)
+            ).first()
+        finally:
+            session.close()
+
     def get_config_by_id(self, node_instance_id: str, config_id: int) -> StoredDeviceConfig:
 
         session = next(self.db.get_session())

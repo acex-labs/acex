@@ -32,6 +32,14 @@ def failure_category(error: Exception) -> JobFailure | None:
     return next((category for kind, category in FAILURE_CATEGORIES if isinstance(error, kind)), None)
 
 
+class FailedWithResult(Exception):
+    """A failure reported together with a result, and a note on what was done about it."""
+
+    def __init__(self, error: Exception, result: BaseModel, note: str = ""):
+        super().__init__(str(error))
+        self.error, self.result, self.note = error, result, note
+
+
 class Handler(ABC):
     """
     Base class for handlers.
@@ -50,9 +58,16 @@ class Handler(ABC):
             handler_result = self.handle(client, job)
         except Exception as exc:
             log.exception(f"Handler {self.__class__.__name__} for job {job.id} ({job.type}) raised '{exc}'")
-            explained = isinstance(exc, self.EXPLAINED) and str(exc)
-            error = str(exc) if explained else f"{type(exc).__name__}: {exc}"
-            return HandlerResponse(job_id=job.id, success=False, error=error, error_category=failure_category(exc))
+            cause = exc.error if isinstance(exc, FailedWithResult) else exc
+            explained = isinstance(cause, self.EXPLAINED) and str(cause)
+            error = str(cause) if explained else f"{type(cause).__name__}: {cause}"
+            result = None
+            if isinstance(exc, FailedWithResult):
+                result = exc.result.model_dump(mode="json")
+                error = f"{error}\n{exc.note}" if exc.note else error
+            return HandlerResponse(
+                job_id=job.id, success=False, error=error, error_category=failure_category(cause), result=result
+            )
 
         # The backend checks the result against the job type, and refuses one
         # that is missing for a job type that needs it.

@@ -74,6 +74,7 @@ class _Api:
         engine = SimpleNamespace(
             jobs=self.jobs,
             inventory=SimpleNamespace(node_instances=nodes),
+            device_config_manager=SimpleNamespace(),
             workflows=library,
             workflow_runs=runs,
         )

@@ -246,6 +246,38 @@ class TestFinish:
         job_id = api.job()
         api.patch(job_id, state="running")
         assert api.patch(job_id, state="succeeded", result={"anything": 1}).status_code == 422
+        assert api.patch(job_id, state="failed", error="x", result={"anything": 1}).status_code == 422
+
+    def should_keep_what_a_failed_job_reports_as_its_result(self, api):
+        job_id = api.job("acex.ztp.ping")
+        api.patch(job_id, state="running")
+
+        job = api.patch(job_id, state="failed", error="it failed", result={"reachable": False}).json()
+
+        assert (job["state"], job["error"], job["result"]) == (
+            "failed",
+            "it failed",
+            {"reachable": False, "rtt_ms": None},
+        )
+        assert api.client.get(f"{JOBS}/{job_id}").json()["result"] == job["result"]
+
+    def should_refuse_a_failed_jobs_result_that_does_not_fit(self, api):
+        job_id = api.job("acex.ztp.ping")
+        api.patch(job_id, state="running")
+
+        assert api.patch(job_id, state="failed", error="x", result={"rtt_ms": "fast"}).status_code == 422
+        assert api.client.get(f"{JOBS}/{job_id}").json()["state"] == "running"
+
+    def should_leave_a_failed_job_without_a_result_unless_it_reports_one(self, api):
+        job_id = api.job("acex.ztp.ping")
+        api.patch(job_id, state="running")
+
+        assert api.patch(job_id, state="failed", error="x").json()["result"] is None
+
+    def should_refuse_a_result_with_a_claim(self, api):
+        job_id = api.job("acex.ztp.ping")
+
+        assert api.patch(job_id, state="running", result={"reachable": True}).status_code == 422
 
     def should_record_a_failure(self, api):
         job_id = api.job()

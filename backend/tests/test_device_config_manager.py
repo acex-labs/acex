@@ -106,6 +106,28 @@ def test_a_changed_upload_is_a_new_snapshot_and_the_old_one_keeps_its_last_colle
     assert times(new) == (LATEST, LATEST)
 
 
+def test_a_stored_configuration_is_found_by_its_hash_for_its_own_node_only(manager, clock):
+    first = upload(manager, "hostname core-1")
+    clock.value = LATER
+    upload(manager, "hostname core-2")
+    upload(manager, "hostname core-1", node="2")
+
+    assert manager.config_id_by_hash("1", first.hash) == first.id
+    assert manager.config_id_by_hash("1", "no such hash") is None
+    assert manager.config_id_by_hash("3", first.hash) is None
+    assert manager.config_id_by_hash("2", first.hash) != first.id
+
+
+def test_the_newest_of_several_configurations_with_one_hash_is_found(manager, clock):
+    upload(manager, "hostname core-1")
+    clock.value = LATER
+    upload(manager, "hostname core-2")
+    clock.value = LATEST
+    again = upload(manager, "hostname core-1")
+
+    assert manager.config_id_by_hash("1", again.hash) == again.id
+
+
 def test_each_node_keeps_its_own_collection_time(manager, clock):
     upload(manager, "hostname core-1", node="1")
     upload(manager, "hostname core-1", node="2")
