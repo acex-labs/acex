@@ -223,6 +223,45 @@ def test_a_product_that_fails_is_not_reported_synced(monkeypatch):
     client.cves.target_synced.assert_not_called()
 
 
+def test_a_failing_product_is_named_in_the_error_and_the_ones_before_it_stay_synced(monkeypatch):
+    handler = CveSyncHandler()
+    job = JobResponse.model_validate({**JOB.model_dump(mode="json"), "data": {}})
+
+    def pages(_product, params, _key):
+        if params["virtualMatchString"] == JUNOS.cpe:
+            raise RuntimeError("NVD refused the request: HTTP 404: Invalid apiKey.")
+        return iter(())
+
+    monkeypatch.setattr(handler, "_pages", pages)
+    client = sync_client(IOS_XE, JUNOS)
+
+    with pytest.raises(RuntimeError) as failure:
+        handler.handle(client, job)
+
+    assert str(failure.value) == f"Syncing {JUNOS.cpe} failed: NVD refused the request: HTTP 404: Invalid apiKey."
+    assert [c.kwargs["payload"].cpe for c in client.cves.target_synced.call_args_list] == [IOS_XE.cpe]
+
+
+def test_an_unexplained_error_keeps_its_type_when_the_product_is_named(monkeypatch):
+    handler = CveSyncHandler()
+    monkeypatch.setattr(handler, "_pages", Mock(side_effect=KeyError("totalResults")))
+
+    with pytest.raises(RuntimeError) as failure:
+        handler.handle(sync_client(IOS_XE), JOB)
+
+    assert str(failure.value) == f"Syncing {IOS_XE.cpe} failed: KeyError: 'totalResults'"
+
+
+def test_a_failure_to_report_a_product_synced_names_it_too():
+    handler = CveSyncHandler()
+    handler.sync = Mock(return_value=0)
+    client = sync_client(IOS_XE)
+    client.cves.target_synced.side_effect = ValueError("backend said no")
+
+    with pytest.raises(RuntimeError, match=f"Syncing {IOS_XE.cpe} failed: backend said no"):
+        handler.handle(client, JOB)
+
+
 @pytest.mark.parametrize("key, delay", [("backend-key", 0.6), (None, 6)])
 def test_pagination_uses_the_fetched_key_for_headers_and_rate_limit(monkeypatch, key, delay):
     handler = CveSyncHandler()
@@ -287,3 +326,39 @@ def test_request_preserves_key_when_retrying(monkeypatch):
     assert CveSyncHandler()._request("https://nvd.example", {}, "backend-key") == {"ok": True}
     assert get.call_count == 2
     assert all(call.kwargs["headers"] == {"apiKey": "backend-key"} for call in get.call_args_list)
+
+
+def nvd_answer(status, message=None):
+    return SimpleNamespace(status_code=status, headers={"message": message} if message else {})
+
+
+def test_a_refused_request_says_what_nvd_answered_and_is_not_retried(monkeypatch):
+    get = Mock(return_value=nvd_answer(404, "Invalid apiKey."))
+    monkeypatch.setattr("acex_worker.handlers.cve_sync.requests.get", get)
+
+    with pytest.raises(RuntimeError) as failure:
+        CveSyncHandler()._request("https://nvd.example", {}, "bad-key")
+
+    assert str(failure.value) == "NVD refused the request: HTTP 404: Invalid apiKey."
+    assert get.call_count == 1
+
+
+def test_a_refusal_without_a_reason_gives_the_status(monkeypatch):
+    monkeypatch.setattr("acex_worker.handlers.cve_sync.requests.get", Mock(return_value=nvd_answer(403)))
+
+    with pytest.raises(RuntimeError) as failure:
+        CveSyncHandler()._request("https://nvd.example", {}, None)
+
+    assert str(failure.value) == "NVD refused the request: HTTP 403"
+
+
+def test_giving_up_after_retries_says_what_nvd_last_answered(monkeypatch):
+    get = Mock(return_value=nvd_answer(503, "Service Unavailable"))
+    monkeypatch.setattr("acex_worker.handlers.cve_sync.requests.get", get)
+    monkeypatch.setattr("acex_worker.handlers.cve_sync.time.sleep", lambda _seconds: None)
+
+    with pytest.raises(RuntimeError) as failure:
+        CveSyncHandler()._request("https://nvd.example", {}, None)
+
+    assert str(failure.value) == "NVD request failed after 5 attempts: HTTP 503: Service Unavailable"
+    assert get.call_count == 5
