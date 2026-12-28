@@ -13,7 +13,7 @@ from datetime import UTC, datetime
 
 import httpx
 from acex.api import auth
-from acex.models.ai_agent import AIAgentRow
+from acex.models.ai_agent import AIAgent
 from acex.models.authorship import dump_with_audit
 from acex.settings.ai_ops import AIOpsSettings
 from acex_devkit.models.ai_agent import (
@@ -65,7 +65,7 @@ class AIAgentManager:
 
     def list(self) -> list[AIAgentResponse]:
         with self.session() as session:
-            return [self.response(row) for row in session.exec(select(AIAgentRow).order_by(AIAgentRow.name)).all()]
+            return [self.response(row) for row in session.exec(select(AIAgent).order_by(AIAgent.name)).all()]
 
     def get(self, id: int) -> AIAgentResponse:
         with self.session() as session:
@@ -82,7 +82,7 @@ class AIAgentManager:
                     fields={"client_id": payload.client_id, "client_secret": payload.client_secret},
                 )
             )
-            row = AIAgentRow(
+            row = AIAgent(
                 **payload.model_dump(mode="json", exclude={"client_secret"}),
                 credential_id=credential.id,
             )
@@ -195,12 +195,12 @@ class AIAgentManager:
 
     @staticmethod
     def check_free(session, name: str, client_id: str, but: int | None = None) -> None:
-        for column, value, what in ((AIAgentRow.name, name, "name"), (AIAgentRow.client_id, client_id, "client id")):
-            other = session.exec(select(AIAgentRow).where(column == value)).first()
+        for column, value, what in ((AIAgent.name, name, "name"), (AIAgent.client_id, client_id, "client id")):
+            other = session.exec(select(AIAgent).where(column == value)).first()
             if other is not None and other.id != but:
                 raise AIAgentConflict(f"The agent {other.name!r} already has the {what} {value!r}.")
 
-    def save_credential(self, row: AIAgentRow, secret: str | None) -> int | None:
+    def save_credential(self, row: AIAgent, secret: str | None) -> int | None:
         """The credential of `row` brought up to date with its name, client id and, when sent, a new secret."""
         if row.credential_id is None:
             if secret is None:
@@ -227,14 +227,14 @@ class AIAgentManager:
         return f"ai-agent-{name}"
 
     @staticmethod
-    def row(session, id: int) -> AIAgentRow:
-        row = session.get(AIAgentRow, id)
+    def row(session, id: int) -> AIAgent:
+        row = session.get(AIAgent, id)
         if row is None:
             raise AIAgentNotFound(f"No AI agent with id {id}.")
         return row
 
     @staticmethod
-    def response(row: AIAgentRow) -> AIAgentResponse:
+    def response(row: AIAgent) -> AIAgentResponse:
         return AIAgentResponse.model_validate(dump_with_audit(row))
 
     @staticmethod

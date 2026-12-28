@@ -5,7 +5,7 @@ from sqlalchemy import JSON, Column, DateTime, Text
 from sqlmodel import Field, SQLModel
 
 
-class AIAgentRow(SQLModel, Authored, table=True):
+class AIAgent(SQLModel, Authored, table=True):
     """An AI agent: its persona, its chain of models, its limits and the client it logs in as."""
 
     __tablename__ = "ai_agent"
@@ -31,4 +31,4 @@ class AIAgentRow(SQLModel, Authored, table=True):
     verification_error: str | None = None
 
 
-__all__ = ["AIAgentRow"]
+__all__ = ["AIAgent"]
