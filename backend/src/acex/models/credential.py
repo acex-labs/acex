@@ -41,6 +41,11 @@ CREDENTIAL_TYPE_FIELDS = {
         ("private_key", True),
         ("passphrase", True),
     ],
+    # A client of the identity provider that logs in by itself (client credentials), such as an AI agent.
+    "oauth_client": [
+        ("client_id", False),
+        ("client_secret", True),
+    ],
 }
 
 

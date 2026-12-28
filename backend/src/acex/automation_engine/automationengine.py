@@ -2,6 +2,7 @@ import logging.config
 import warnings
 from typing import TYPE_CHECKING
 
+from acex.ai_agents import AIAgentManager
 from acex.ai_ops import AIOpsManager
 from acex.api.api import Api
 from acex.audit import AuditLog, RequestRecorder
@@ -170,6 +171,8 @@ class AutomationEngine:
         self.credential_manager = None
         # Built in create_app(), with the credential manager it reads tokens through.
         self.git_sync = None
+        # Built in create_app(), with the credential manager that keeps the secrets of the agents' clients.
+        self.ai_agents = None
 
         self._run_migrations()
 
@@ -214,6 +217,8 @@ class AutomationEngine:
         self.inventory.credential_manager = self.credential_manager
         # Reads its tokens through the credential manager, so it is built with it.
         self.git_sync = GitSyncManager(self.db, self.config_compiler, self.credential_manager, self.settings.git_sync)
+        # Keeps the secrets of the agents' clients in the credential manager, so it is built with it too.
+        self.ai_agents = AIAgentManager(self.db, self.credential_manager, self.settings.ai_ops)
         if not hasattr(self, "ai_ops_manager") and self.settings.ai_ops.enabled:
             self.ai_ops_manager = AIOpsManager(settings=self.settings.ai_ops)
         if hasattr(self, "ai_ops_manager") and self.settings.authenticated and not self.settings.ai_ops.token_exchange:

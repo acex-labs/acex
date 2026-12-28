@@ -9,8 +9,9 @@
   provider's /models listing when it has one.
 - **AIChainLevel**: one level in a failover chain — (provider, model), plus
   call settings that apply to that task only.
-- **chains**: task name → ordered list of levels. Supported tasks are "chat"
-  and "analysis"; "default" is the chain other tasks inherit from.
+- **chains**: task name → ordered list of levels. Supported tasks are "chat",
+  "analysis" and "agent" (an AI agent without models of its own); "default" is
+  the chain other tasks inherit from.
 
 In the environment, providers and chains are keyed by name:
 
@@ -38,7 +39,7 @@ from acex.settings.section import Section
 from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 
 #: Tasks with dedicated chains. Any other task name inherits "default".
-KNOWN_TASKS = ("chat", "analysis")
+KNOWN_TASKS = ("chat", "analysis", "agent")
 
 #: Wire protocols. chat_completions is what OpenAI-compatible servers speak;
 #: responses is OpenAI's newer API, the only one on which OpenAI and Azure

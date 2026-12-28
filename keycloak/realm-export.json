@@ -289,6 +289,14 @@
           "description": "Allows to ask the AI assistant, and have it analyse a configuration."
         },
         {
+          "name": "ai.agents.read",
+          "description": "Allows to read the AI agents: their persona, models, limits and identity."
+        },
+        {
+          "name": "ai.agents.write",
+          "description": "Allows to create, change and delete AI agents, set the secret of their client and check their identity."
+        },
+        {
           "name": "bug_reports.write",
           "description": "Allows to send a bug report or a feature request."
         },

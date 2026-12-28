@@ -1,7 +1,7 @@
 # AI agents
 
-Ideas and decisions for AI agents managed in ACEX. Nothing is implemented yet; this document is what the draft pull
-request is reviewed against. Points still to settle are under [Open](#open).
+Ideas and decisions for AI agents managed in ACEX. The agents themselves (step 1 under [Steps](#steps)) are built on
+`feat/ai-agents`; the rest is planned. Points still to settle are under [Open](#open).
 
 ## Why
 
@@ -23,9 +23,10 @@ exists: the job queue, the workers and the inference providers.
   later.
 - **No loop of its own runs anywhere.** A run is a job on the queue (RabbitMQ). The whole tool loop runs in the
   worker that takes the job: inference through the configured providers, tool calls against ACEX.
-- **Read-only by code.** An AI agent never writes to devices and never reads secrets, whatever roles its identity has.
-  These ceilings are enforced in code on top of the agent's permissions. Running-config secrets are already masked by
-  the drivers, so reading config through MCP never shows them.
+- **What an agent may do is the identity provider's decision, not ACEX's.** ACEX is a framework and applies no rules
+  of its own to AI: every route needs a permission, and the roles of the agent's client decide which it holds, as for
+  any other caller. A read-only agent is a client whose role is `*.read`. Running-config secrets are already masked
+  by the drivers, and reading a login in the clear needs `.reveal` permissions that no `*.read` role holds.
 - **The agent never chooses where a report goes.** A run ends with a `report` call that produces a result; the
   routine decides what becomes of it (a webhook, a Teams/Slack connector, later an ACEX alert). There is no free URL
   or fetch tool, so text an attacker controls (interface descriptions, syslog, CVE texts) cannot steer data out.
@@ -37,13 +38,21 @@ exists: the job queue, the workers and the inference providers.
   files), so a skill library also works in Claude Code and other harnesses. How a skill is written is up to the
   admin.
 - **Skills are synced from git**, reusing git sync.
-- **Identity is a Keycloak service account** that the admin creates and links to the agent.
+- **Identity is an OAuth client of the identity provider** (client credentials), which the admin creates there and
+  links to the agent with its client id and secret. Nothing is specific to Keycloak. ACEX keeps the secret in its
+  credential store (an `oauth_client` credential the agent owns) and never returns it.
+- **Every agent has its own failover chain of models**, chosen from the configured providers; a single model is a chain
+  of one. Without one, the agent uses `ACEX_AI_OPS_CHAINS__AGENT`, else the default chain.
+- **No personal or shared agents.** Whoever's token holds `ai.agents.read` reads every agent; the identity provider
+  decides who that is.
+- **No external agents for now.** An AI that runs elsewhere and calls ACEX with its own token cannot be made to
+  register, so a registry of them would only be a label. Revisit if a real way to admit or refuse agents appears.
 
 ## Concepts
 
 | Concept | What it is |
 |---|---|
-| **AI agent** | Persona (system prompt), permission ceiling, default model, budget ceiling, Keycloak identity, skills |
+| **AI agent** | Persona (system prompt), chain of models, limits of a run, OAuth identity, skills (later) |
 | **Skill** | Instructions (`SKILL.md` + resources) from a git repository |
 | **Routine** | A schedule (cron) for when a prompt runs on an agent, with its budget and report destinations |
 | **Trigger** | An inbound hook that runs a routine (later) |
@@ -77,6 +86,8 @@ routine (cron) ──► job on the queue ──► worker
                                           └─ report ──► destinations of the routine
 ```
 
+- The backend gets the agent's token with its client credentials and hands the worker a short-lived access token for
+  the run; the secret never leaves the backend.
 - The worker's own API credentials are used for the job contract only: fetching the job, the agent, the prompt and
   the skills, reporting status and storing the transcript. **Every tool call the model makes runs with the agent's
   token**, through MCP, exactly as a user's chat does today. Otherwise the agent's identity would mean nothing.
@@ -126,17 +137,34 @@ Following the audit log's rule (decisions in the audit log, observations in doma
 - Triggers (inbound hooks): after routines. Git sync's repository webhook is a pattern to copy.
 - ACEX alerts as a report destination: when alerts exist.
 
+## The agent (step 1)
+
+`/api/v1/ai_agents`, with `ai.agents.read` to read and `ai.agents.write` to add, change, delete and verify:
+
+| Field | |
+|---|---|
+| `name` (unique), `description`, `enabled` | |
+| `system_prompt`, `revision` | the persona; `revision` goes up when the prompt changes, and a run will record it |
+| `models` | the failover chain: `provider`, `model`, `reasoning_effort` per level; providers must be configured |
+| `max_rounds`, `max_tokens`, `max_seconds` | the most a run may take; routines set their own within these |
+| `client_id` (unique) and the secret | the OAuth client; the secret is sent, kept in the credential store, never returned |
+| `verified_at`, `verification_error` | the result of the last check of the identity |
+
+`POST /ai_agents/{id}/verify` logs in as the agent and checks the token as the API checks any caller's: it has to be
+accepted (issuer, audience, signature) and name the agent's client. The answer shows the roles and the permissions
+they give. A new client id or secret clears the last result. Checking is not an edit of the agent: it does not move
+`updated_by`.
+
+## Steps
+
+1. The agent: model, API, OAuth identity and its check, client resource, the pages under Autopilot › AI agents.
+2. Tokens for runs: the backend gets the agent's token and hands the worker a short-lived one.
+3. Run now: the job type, the worker handler that runs the tool loop, and the conversation table.
+4. Skills from git.
+5. Routines, and report destinations.
+
 ## Open
 
-- **How the worker gets the agent's token.** Proposed: **client credentials**. The admin creates the service account
-  and stores its client secret in the ACEX credential store (the same mechanism git repositories use through
-  `credential_id`); the agent points to that credential and the worker gets a token per run. The agent itself can
-  never read the credential, since the secrets ceiling applies. The alternative, where the worker says "run as agent
-  X" and the API intersects permissions itself, builds an impersonation mechanism beside Keycloak and is not
-  proposed.
-- **Identity when a user chats with an AI agent.** Proposed: the user's token, with the agent's ceiling on top, i.e.
-  the intersection. An agent never gives anyone more than they already have, and a persona cannot be used for what
-  it is not meant for.
 - **Overlap policy**: skip by default, or configurable per routine (skip | queue)?
 - **Report destinations**: which chat connectors come first, and how a destination is configured and shared between
   routines.

@@ -137,6 +137,10 @@ LATER: set[tuple[str, str]] = {
     ),
     ("oper_snapshot", "collected_at"),
     ("oper_snapshot", "changed_at"),
+    # AI agents (dfbd81c0e51b).
+    ("ai_agent", "created_at"),
+    ("ai_agent", "updated_at"),
+    ("ai_agent", "verified_at"),
 }
 #: Datetime columns that migrations after this one drop, with their table.
 DROPPED: set[tuple[str, str]] = {("sync_state", "last_sync")}

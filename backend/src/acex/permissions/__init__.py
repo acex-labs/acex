@@ -214,6 +214,12 @@ _ALL = (
     # The AI assistant
     Permission("ai.read", "list the AI providers and their models", AI),
     Permission("ai.use", "ask the AI assistant, and have it analyse a configuration", AI),
+    Permission("ai.agents.read", "read the AI agents: their persona, models, limits and identity", AI),
+    Permission(
+        "ai.agents.write",
+        "create, change and delete AI agents, set the secret of their client and check their identity",
+        AI,
+    ),
     # Support
     Permission("bug_reports.write", "send a bug report or a feature request", SUPPORT),
 )

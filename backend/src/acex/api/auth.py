@@ -118,6 +118,12 @@ def verifies_ssl() -> bool:
     return _VERIFY_SSL
 
 
+def claims_of(token: str) -> dict:
+    """The claims of a token, checked as the API checks a caller's: signature, issuer, audience and expiry. Raises
+    JWTError when the API would refuse it."""
+    return _decode(token)
+
+
 def _fetch_jwks() -> dict:
     discovery = _get_discovery()
     if discovery is None:

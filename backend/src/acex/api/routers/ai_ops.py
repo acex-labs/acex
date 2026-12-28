@@ -88,7 +88,7 @@ def create_router(automation_engine):
         # Per-task chain overview so the frontend can pre-select defaults
         chains = {
             task: [{"provider": lvl.provider, "model": lvl.model} for lvl in aiom.settings.chain_for(task)]
-            for task in ("default", "chat", "analysis")
+            for task in ("default", "chat", "analysis", "agent")
             if aiom.settings.chains.get(task) or task == "default"
         }
 
