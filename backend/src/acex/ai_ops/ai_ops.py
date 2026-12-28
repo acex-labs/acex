@@ -26,6 +26,7 @@ from .settings import (
     CHAT_MAX_TOKENS,
     CONFIG_ANALYSIS_SYSTEM_PROMPT,
     CONFIG_ANALYSIS_TASK_PROMPTS,
+    DEFAULT_SYSTEM_PROMPTS,
 )
 from .tools import ANALYSIS_LOCAL_TOOLS, CHAT_LOCAL_TOOLS, Toolbox
 from .types import ConversationItem, Message
@@ -42,15 +43,14 @@ __all__ = [
     "UsageEvent",
 ]
 
-DEFAULT_SYSTEM_PROMPT = "You are a helpful network automation assistant with access to network configuration tools."
-
 
 class AIOpsManager:
     def __init__(self, settings: AIOpsSettings, system_prompt: str | list[str] | None = None):
         """
         Args:
             settings: Providers, models and per-task failover chains (see acex.settings.ai_ops).
-            system_prompt: System prompt(s) for the chat assistant.
+            system_prompt: System prompt(s) for the chat assistant. Without them, DEFAULT_SYSTEM_PROMPTS: who the
+                assistant is, ACE-X's configuration vocabulary and how to use the tools.
         """
         self.settings = settings
         self.endpoints = Endpoints(settings)
@@ -61,7 +61,10 @@ class AIOpsManager:
         if settings.mcp_server_url is None:
             logger.info("[AI] no MCP server url configured — starting with local tools only")
 
-        prompts = [system_prompt or DEFAULT_SYSTEM_PROMPT] if not isinstance(system_prompt, list) else system_prompt
+        if system_prompt is None:
+            prompts = DEFAULT_SYSTEM_PROMPTS
+        else:
+            prompts = system_prompt if isinstance(system_prompt, list) else [system_prompt]
         self.system_messages = [Message("system", prompt) for prompt in prompts]
 
     # ------------------------------------------------------------------
