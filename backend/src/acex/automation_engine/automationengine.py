@@ -3,6 +3,7 @@ import warnings
 from typing import TYPE_CHECKING
 
 from acex.ai_agents import AIAgentManager
+from acex.ai_agents.runs import AIRuns
 from acex.ai_ops import AIOpsManager
 from acex.ai_ops.organization import OrganizationContext
 from acex.api.api import Api
@@ -176,6 +177,8 @@ class AutomationEngine:
         self.git_sync = None
         # Built in create_app(), with the credential manager that keeps the secrets of the agents' clients.
         self.ai_agents = None
+        # Built in create_app(), with the agents it runs.
+        self.ai_runs = None
 
         self._run_migrations()
 
@@ -222,6 +225,9 @@ class AutomationEngine:
         self.git_sync = GitSyncManager(self.db, self.config_compiler, self.credential_manager, self.settings.git_sync)
         # Keeps the secrets of the agents' clients in the credential manager, so it is built with it too.
         self.ai_agents = AIAgentManager(self.db, self.credential_manager, self.settings.ai_ops)
+        if self.ai_runs is not None:
+            self.jobs.on_finished.remove(self.ai_runs.finished)
+        self.ai_runs = AIRuns(self.db, self.jobs, self.ai_agents, self.current_ai, self.settings.ai_ops)
         if not hasattr(self, "ai_ops_manager") and self.settings.ai_ops.enabled:
             self.ai_ops_manager = AIOpsManager(
                 settings=self.settings.ai_ops, organization=self.organization_context.text
@@ -232,6 +238,10 @@ class AutomationEngine:
                 "ACEX_AI_OPS_TOKEN_EXCHANGE__CLIENT_ID and ACEX_AI_OPS_TOKEN_EXCHANGE__CLIENT_SECRET."
             )
         return self.api.create_app(self)
+
+    def current_ai(self) -> "AIOpsManager | None":
+        """The AI, or None while no provider is configured."""
+        return getattr(self, "ai_ops_manager", None)
 
     # ------------------------------------------------------------------
     # Code-level configuration: things only an integrator's app.py can express

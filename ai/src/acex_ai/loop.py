@@ -6,6 +6,7 @@ state between steps (`LoopState`) is plain data, so a run can be carried on by
 another process: the backend's assistant runs every step of a request at once,
 a worker runs one step of an agent's run per job."""
 
+import dataclasses
 import logging
 import time
 from collections.abc import AsyncIterator
@@ -139,6 +140,18 @@ class LoopState:
     usage: Usage = field(default_factory=Usage)
     usage_reported: bool = False
 
+    def dump(self) -> dict:
+        """As JSON data, to keep between steps."""
+        return dataclasses.asdict(self)
+
+    @classmethod
+    def load(cls, data: dict | None) -> "LoopState":
+        """From what `dump` gave; a new state from None."""
+        if not data:
+            return cls()
+        known = {key: value for key, value in data.items() if key in cls.__dataclass_fields__}
+        return cls(**{**known, "usage": Usage(**(known.get("usage") or {}))})
+
 
 class ToolLoop:
     """Runs one request: rounds until the model answers in text, at most
@@ -198,7 +211,7 @@ class ToolLoop:
                 conversation.append(AssistantRound(result.raw, []))
                 conversation.append(Message("user", TOOL_CALL_AS_TEXT))
             elif result.text.strip():
-                state.phase = "done"
+                self._answered(conversation, state, result)
                 return
             else:
                 self._close(conversation, state)
@@ -228,7 +241,7 @@ class ToolLoop:
         async for piece in self._round(conversation, "none", result, state):
             yield piece
         if result.text.strip():
-            state.phase = "done"
+            self._answered(conversation, state, result)
             return
         state.closing_attempts += 1
         logger.warning(f"[AI] empty answer for task '{self.session.task}' (attempt {state.closing_attempts})")
@@ -237,7 +250,14 @@ class ToolLoop:
         conversation.append(Message("user", FINAL_ANSWER_RETRY))
         if state.closing_attempts >= self.CLOSING_ATTEMPTS:
             state.phase = "done"
+            conversation.append(AssistantRound(NO_ANSWER, []))
             yield NO_ANSWER
+
+    @staticmethod
+    def _answered(conversation: list[ConversationItem], state: LoopState, result: RoundResult) -> None:
+        """The model answered: the answer ends the conversation, so that it holds the whole of the request."""
+        conversation.append(AssistantRound(result.text, [], result.state))
+        state.phase = "done"
 
     async def _round(
         self, conversation: list[ConversationItem], tool_choice: str, result: RoundResult, state: LoopState

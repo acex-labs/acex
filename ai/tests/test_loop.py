@@ -1,7 +1,6 @@
 """The tool loop runs a step at a time, and its state between steps is plain data, so that another process can take
 the next step: the backend runs every step of a request at once, a worker one step of an agent's run per job."""
 
-import dataclasses
 import json
 
 from acex_ai.events import PlanEvent, ToolCallEvent, UsageEvent
@@ -50,6 +49,11 @@ class TestAStep:
         assert second == ["Done."] and state.phase == "done"
         assert len(session.turns) == 2
 
+    async def should_end_the_conversation_with_the_answer(self):
+        conversation = [Message("user", "hi")]
+        await collect(ToolLoop(FakeSession([TextDelta("Hello.")]), Toolbox()).run(conversation))
+        assert conversation[-1] == AssistantRound("Hello.", [])
+
     async def should_close_once_the_rounds_run_out(self):
         session = FakeSession([call("plan", {"steps": []})], [TextDelta("Summary.")])
         conversation, state = [Message("user", "hi")], LoopState()
@@ -61,8 +65,9 @@ class TestAStep:
 
     async def should_give_up_with_an_honest_sentence_after_empty_closing_rounds(self):
         loop = ToolLoop(FakeSession([], [], []), Toolbox())
-        pieces = await collect(loop.run([Message("user", "hi")]))
-        assert pieces == [NO_ANSWER]
+        conversation = [Message("user", "hi")]
+        pieces = await collect(loop.run(conversation))
+        assert pieces == [NO_ANSWER] and conversation[-1] == AssistantRound(NO_ANSWER, [])
 
 
 class TestTheState:
@@ -72,8 +77,7 @@ class TestTheState:
         await collect(ToolLoop(FakeSession(rounds[0]), Toolbox((PlanTool(),))).step(conversation, state))
 
         # As a worker would: the state comes back from where it was stored, in a new loop.
-        stored = json.loads(json.dumps(dataclasses.asdict(state)))
-        state = LoopState(**{**stored, "usage": Usage(**stored["usage"])})
+        state = LoopState.load(json.loads(json.dumps(state.dump())))
         later = ToolLoop(FakeSession(rounds[1]), Toolbox((PlanTool(),)))
         assert await collect(later.step(conversation, state)) == ["Done."]
         assert state.phase == "done" and state.usage.total_tokens == 15

@@ -26,7 +26,8 @@
               "workflows.runs.browse",
               "vulnerabilities.accept_risk",
               "observability.secrets.reveal",
-              "ai.use"
+              "ai.use",
+              "ai.agents.run"
             ]
           }
         }
@@ -300,6 +301,18 @@
         {
           "name": "ai.agents.write",
           "description": "Allows to create, change and delete AI agents, set the secret of their client and check their identity."
+        },
+        {
+          "name": "ai.agents.runs.read",
+          "description": "Allows to read the runs of AI agents and their transcripts, which hold what the agents read."
+        },
+        {
+          "name": "ai.agents.run",
+          "description": "Allows to run an AI agent on a task now, and cancel its runs."
+        },
+        {
+          "name": "ai.agents.report",
+          "description": "Allows to run the steps of AI agents' runs, as a worker: get an agent's token, ask for model rounds and write the transcript."
         },
         {
           "name": "bug_reports.write",

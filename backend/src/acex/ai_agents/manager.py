@@ -144,7 +144,7 @@ class AIAgentManager:
             client_id, credential_id = row.client_id, row.credential_id
         now = datetime.now(UTC)
         try:
-            claims, expires_in = await self.log_in(client_id, credential_id)
+            _, claims, expires_in = await self.log_in(client_id, credential_id)
             result = AIAgentVerification(
                 ok=True,
                 verified_at=now,
@@ -163,8 +163,17 @@ class AIAgentManager:
             session.commit()
         return result
 
-    async def log_in(self, client_id: str, credential_id: int | None) -> tuple[dict, int | None]:
-        """The claims of a token the agent gets with its client credentials, and how long it lasts."""
+    async def token(self, id: int) -> str:
+        """An access token of the agent's own, to act in ACE-X as the agent. Raises IdentityError when it cannot log
+        in."""
+        with self.session() as session:
+            row = self.row(session, id)
+            client_id, credential_id = row.client_id, row.credential_id
+        token, _, _ = await self.log_in(client_id, credential_id)
+        return token
+
+    async def log_in(self, client_id: str, credential_id: int | None) -> tuple[str, dict, int | None]:
+        """A token the agent gets with its client credentials, its claims, and how long it lasts."""
         if auth.OIDC_ISSUER_URL is None:
             raise IdentityError("No identity provider is configured, so the agent has no identity to check.")
         if credential_id is None:
@@ -194,7 +203,7 @@ class AIAgentManager:
                 f"The token was issued to {claims.get('azp')!r}, not to the agent's client {client_id!r}.",
                 azp=claims.get("azp"),
             )
-        return claims, body.get("expires_in")
+        return body["access_token"], claims, body.get("expires_in")
 
     def check_models(self, models: builtins.list[AIAgentModel]) -> None:
         unknown = sorted({level.provider for level in models} - set(self.ai_ops.providers))

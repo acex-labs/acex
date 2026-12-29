@@ -2,7 +2,7 @@
 organization says about itself, then the task's own."""
 
 from acex.ai_ops.prompts import Prompts
-from acex.ai_ops.settings import ANALYSIS_PROMPTS, ASSISTANT_PROMPTS
+from acex.ai_ops.settings import AGENT_RUN_PROMPTS, ANALYSIS_PROMPTS, ASSISTANT_PROMPTS
 from acex_devkit.knowledge import Knowledge
 
 
@@ -40,7 +40,18 @@ class TestTheAnalysis:
         assert any(p.startswith("ABOUT THE ORGANIZATION") for p in Prompts(lambda: "x").analysis())
 
 
+class TestAnAgentsRun:
+    def should_put_the_persona_after_the_organization_and_the_rules_of_a_run_last(self):
+        prompts = Prompts(lambda: "We run a hospital network.").agent("You watch the uplinks.")
+        assert prompts[: len(Knowledge.platform())] == Knowledge.platform()
+        assert prompts[len(Knowledge.platform())].startswith("ABOUT THE ORGANIZATION")
+        assert prompts[len(Knowledge.platform()) + 1 :] == ["You watch the uplinks.", *AGENT_RUN_PROMPTS]
+
+    def should_leave_out_a_persona_that_says_nothing(self):
+        assert Prompts().agent("  ") == [*Knowledge.platform(), *AGENT_RUN_PROMPTS]
+
+
 def test_nothing_in_the_tasks_own_prompts_restates_the_vocabulary():
     # The vocabulary is devkit's; a copy here is how the descriptions drifted apart before.
-    for prompt in [*ASSISTANT_PROMPTS, *ANALYSIS_PROMPTS]:
+    for prompt in [*ASSISTANT_PROMPTS, *ANALYSIS_PROMPTS, *AGENT_RUN_PROMPTS]:
         assert "OBSERVED" not in prompt and "acex://glossary" not in prompt

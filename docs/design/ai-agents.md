@@ -1,7 +1,8 @@
 # AI agents
 
 Ideas and decisions for AI agents managed in ACEX. The agents themselves (step 1 under [Steps](#steps)) are built on
-`feat/ai-agents`; the rest is planned. Points still to settle are under [Open](#open).
+`feat/ai-agents`; the backend of runs (steps 2 and 3) on `feat/ai-agent-runs`, where the worker's handler and the pages
+are next. Points still to settle are under [Open](#open).
 
 ## Why
 
@@ -123,7 +124,8 @@ queued ─► running (step n) ─► waiting (on a slow tool) ─► running �
 - **The backend decides what comes next**: the next step on the queue, the end after `report`, or a stop when a budget
   runs out. Workers never publish, as for every job.
 - **A slow tool parks the run** (`waiting`): an action that takes minutes is ordered, and the run is resumed when it is
-  done, through the same scheduled jobs that workflows wait with. No worker waits.
+  done, through the same scheduled jobs that workflows wait with. No worker waits. *Not built yet:* the state is
+  reserved, and the MCP server's action tools wait for their run themselves, up to their `max_wait`.
 - A worker that dies loses at most a step; cancelling and the budgets are checked between steps.
 - Everything the model needs to go on is in the events, the provider's reasoning state included.
 
@@ -131,15 +133,38 @@ queued ─► running (step n) ─► waiting (on a slow tool) ─► running �
 
 | Table | What |
 |---|---|
-| `ai_run` | the agent, the persona's revision, the ACE-X version, who or what started it, the task, the state, the step, what it waits on, the budget used, the model that answered, the report |
+| `ai_run` | the agent, the persona's revision, the ACE-X version, who or what started it, the task, the state, the step, where the tool loop stands, the budget used, the model that answered, the report's summary and severity |
 | `ai_run_event` | the transcript, structured: text, tool calls with their arguments, tool results as the tool returned them, the plan, usage, the report |
 | `ai_run_entity` | the nodes, sites and regions the run touched, derived by the backend from the tool calls: the working set given back to the model (it survives when old results are summarised away), what the UI links to, and the history of a node across runs |
-| `ai_finding` | the findings of the reports, with a fingerprint, so a later run knows what is already reported and still open |
+| `ai_finding` | the findings of the reports, with the nodes each concerns (`ai_finding_node`). *With routines (step 5)*: a fingerprint, so a later run knows what is already reported and still open; it matters once the same task runs again and again |
 
 Free memory that an agent writes itself (`remember`, `recall`) is left out for now: it goes stale, grows without
 bounds, and can carry injected text from one run into the next as if it were true. Structured and derived first.
 
 Transcripts hold what the agent read, so how long they are kept is a setting; the audit entry of a run stays.
+
+### How it is built
+
+- A run is an orchestrated job (`acex.ai.agent_run`), each step a job under it (`acex.ai.agent_step`, queue `acex.ai`);
+  `acex.ai_agents.runs.AIRuns` keeps the state and moves the run on as a step's job finishes. A run whose job is
+  cancelled from the jobs is cancelled too.
+- The worker's side, under `ai.agents.report`: `GET /workers/ai_runs/{id}/steps/{n}` gives the conversation, where the
+  tool loop stands, the agent's token and the MCP server; `POST /workers/ai_runs/{id}/round` is the model gateway,
+  streaming the round as lines of JSON; `POST /workers/ai_runs/{id}/events` writes the transcript. The step's job
+  succeeds with the loop's state.
+- **The model sees only the transcript as stored**: the gateway builds the round's conversation from `ai_run_event`, not
+  from what the worker sends, so the transcript is exactly what the model was given.
+- The run is pinned to the level of the agent's chain that answered its first round (`provider`, `model` and
+  `reasoning_effort` on `ai_run`).
+- The limits of a run are the agent's within the installation's ceiling, `ACEX_AI_OPS_AGENT_LIMITS__*` (25 rounds,
+  2,000,000 tokens, 1800 seconds by default). Tokens and time are checked between steps. A run that used all its rounds
+  without a report is stopped: the loop's closing round answers in prose, which cannot call `report`.
+- No JSON columns: what has a structure is columns and child tables (`ai_agent_model` for an agent's chain,
+  `ai_run_tool_call`, `ai_run_plan_step`, `ai_finding`, `ai_finding_node`, the loop's state as `loop_*` columns), since
+  databases differ in how they support JSON. Tool arguments and a provider's reasoning state have no structure of their own and are serialized text the
+  database never looks into. The API still gives each entry as `kind` and `data`.
+- The nodes, sites and regions of a run are taken from the arguments of its tool calls (`node_id`, `node_ids`, `site`,
+  `region`), not from their results: what the agent asked about, not every node a list returned.
 
 ### Who may read what
 

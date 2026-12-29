@@ -225,6 +225,19 @@ _ALL = (
         "create, change and delete AI agents, set the secret of their client and check their identity",
         AI,
     ),
+    Permission(
+        "ai.agents.runs.read",
+        "read the runs of AI agents and their transcripts, which hold what the agents read",
+        AI,
+    ),
+    Permission("ai.agents.run", "run an AI agent on a task now, and cancel its runs", AI),
+    Permission(
+        "ai.agents.report",
+        "run the steps of AI agents' runs, as a worker: get an agent's token, ask for model rounds and write the "
+        "transcript",
+        AI,
+        sensitive=True,
+    ),
     # Support
     Permission("bug_reports.write", "send a bug report or a feature request", SUPPORT),
 )

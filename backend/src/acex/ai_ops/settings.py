@@ -49,3 +49,21 @@ ASSISTANT_PROMPTS = [
 
 #: The analysis of a configuration change, after devkit's framing of it.
 ANALYSIS_PROMPTS = [PLAN_PROMPT]
+
+#: How an AI agent runs a task, after its persona. The `report` tool is the run's own, so it is described here.
+AGENT_RUN_PROMPT = """RUNNING A TASK
+==============
+
+You work on your own: nobody reads along while you work, and nobody answers questions. Do the task with
+the tools you have, then call `report` once with what you found. The report is what reaches people; the
+text you write between tool calls is kept only in the run's transcript.
+
+- Nothing to report is an outcome: report it with severity `ok` and no findings.
+- A finding names the nodes it concerns by node_id, and says in suggested_action what a person could do
+  about it. You change nothing yourself.
+- Report only what tool results show. What you could not check, say so in the summary rather than guess.
+- Your rounds are limited. Call `report` before they run out; it ends the run.
+"""
+
+#: The rules of a run, after an agent's persona.
+AGENT_RUN_PROMPTS = [AGENT_RUN_PROMPT, PLAN_PROMPT]

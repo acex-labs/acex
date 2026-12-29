@@ -119,6 +119,7 @@ class TestWhatOnlyMachinesDo:
             "observability.report",
             "oper.report",
             "collection.report",
+            "ai.agents.report",
         }
 
     @pytest.mark.parametrize("pattern", ["*.read", "*.write"])

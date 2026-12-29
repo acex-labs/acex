@@ -1,5 +1,7 @@
 """Test doubles for the AI Ops provider layer."""
 
+import dataclasses
+
 from acex.ai_ops import AIOpsManager
 from acex.ai_ops.adapters import ModelAdapter
 from acex.ai_ops.config import AIChainLevel, AIOpsSettings, AIProvider
@@ -15,7 +17,8 @@ class FakeAdapter(ModelAdapter):
         self.models = models if models is not None else []
 
     async def stream(self, turn):
-        self.turns.append(turn)
+        # The conversation as it was sent: the loop goes on adding to the list it gave.
+        self.turns.append(dataclasses.replace(turn, conversation=list(turn.conversation)))
         step = self.rounds.pop(0)
         if isinstance(step, Exception):
             raise step

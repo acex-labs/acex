@@ -4,14 +4,14 @@
    clients too.
 2. What the organization says about itself: the organization context that its administrators write, for every AI
    that works in ACE-X (the assistant, the analysis and the AI agents).
-3. The task's own: who the assistant is, how to analyse a change, or an agent's persona.
+3. The task's own: who the assistant is, how to analyse a change, or an agent's persona and the rules of a run.
 """
 
 from collections.abc import Callable
 
 from acex_devkit.knowledge import Knowledge
 
-from .settings import ANALYSIS_PROMPTS, ASSISTANT_PROMPTS
+from .settings import AGENT_RUN_PROMPTS, ANALYSIS_PROMPTS, ASSISTANT_PROMPTS
 
 
 class Prompts:
@@ -31,6 +31,10 @@ class Prompts:
     def analysis(self) -> list[str]:
         """The system prompts of the analysis of a configuration change."""
         return [*self.general(), Knowledge.analysis(), *ANALYSIS_PROMPTS]
+
+    def agent(self, persona: str) -> list[str]:
+        """The system prompts of a run of an AI agent: its persona, then how a run goes."""
+        return [*self.general(), *([persona.strip()] if persona.strip() else []), *AGENT_RUN_PROMPTS]
 
     def general(self) -> list[str]:
         """What every AI in ACE-X is told first: what ACE-X is, then what the organization says about itself."""
