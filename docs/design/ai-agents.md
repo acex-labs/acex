@@ -52,8 +52,8 @@ exists: the job queue, the workers and the inference providers.
 
 | Concept | What it is |
 |---|---|
-| **AI agent** | Persona (system prompt), chain of models, limits of a run, OAuth identity, skills (later) |
-| **Skill** | Instructions (`SKILL.md` + resources) from a git repository |
+| **AI agent** | Persona (system prompt), chain of models, limits of a run, OAuth identity, the skills mapped to it |
+| **Skill** | Knowledge or instructions (`SKILL.md` + resources) from a git repository, in one library, mapped by an administrator to agents or to all AI |
 | **Routine** | A schedule (cron) for when a prompt runs on an agent, with its budget and report destinations |
 | **Trigger** | An inbound hook that runs a routine (later) |
 | **Run** | One execution: a job on the queue, a stored transcript, a report or nothing |
@@ -76,7 +76,7 @@ Every AI in ACE-X (the assistant, the configuration analysis and the agents) is 
 4. **The task**: the question, the diff, or the routine's prompt.
 
 The organization context stays short, since it is sent with every call. Knowledge that is large or only sometimes
-relevant (naming standard, network design, change process, region notes) is a skill.
+relevant (naming standard, network design, change process, region notes) is a skill mapped to all AI.
 
 ## Skills
 
@@ -84,10 +84,10 @@ Skills follow the Agent Skills standard (`SKILL.md` with `name` and `description
 from git, reusing git sync: a repository gets a **content kind** (`configmaps` | `skills`) with a loader per kind. A
 broken skill does not unload the ones already loaded, and the commit SHA is the skill's version, recorded by each run.
 
-A skill has one of two scopes, from the same repositories and in the same format:
-
-- **Global**: domain knowledge of the organization, for every AI (the assistant, the analysis and the agents).
-- **Per agent**: the agent's own skills.
+The skills form one library. An administrator maps each skill in ACE-X (kept in the database) to the agents that
+should have it, or to **all AI**, which also covers the assistant and the analysis: for domain knowledge everyone
+should have, such as the naming standard or the change process, without mapping every agent. Git holds only the
+knowledge; who gets it is decided in ACE-X.
 
 The context lists only each skill's name and description; the full `SKILL.md` and its resources are loaded on demand
 through a `load_skill` tool. That keeps the context small however large the library grows.
