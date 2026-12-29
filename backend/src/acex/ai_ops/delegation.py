@@ -73,9 +73,24 @@ class Delegation:
                     f"The identity provider refused the assistant's own client ({reason}): check "
                     "ACEX_AI_OPS_TOKEN_EXCHANGE__CLIENT_ID and ACEX_AI_OPS_TOKEN_EXCHANGE__CLIENT_SECRET",
                 )
+            if self.login_ended(response):
+                raise DelegationError(401, "Your session at the identity provider has ended: log in again.")
             status = 403 if response.status_code in (400, 403) else 502
             raise DelegationError(status, f"The identity provider does not let the assistant act for you: {reason}")
         return response.json()["access_token"]
+
+    @staticmethod
+    def login_ended(response: httpx.Response) -> bool:
+        """Whether the identity provider refused the caller's own token, though the API still accepts it: the session
+        behind it has ended (idle or logged out), which the API cannot tell from the token. The caller has to log in
+        again."""
+        if response.status_code != 400:
+            return False
+        try:
+            body = response.json()
+        except ValueError:
+            return False
+        return body.get("error") == "invalid_grant" or "invalid token" in str(body.get("error_description", "")).lower()
 
     @staticmethod
     def reason_of(response: httpx.Response) -> str:

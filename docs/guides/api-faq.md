@@ -395,6 +395,11 @@ The client is confidential, has standard token exchange on (`standard.token.exch
 and is in the audience of the web interface's tokens (an audience mapper on the client `acex`). Without these settings,
 and with OIDC on, the assistant answers no one (503) and the API warns about it when it starts.
 
+The identity provider exchanges a token only while the person's session behind it is active, though the API accepts
+the token until it expires. Keep the session's idle timeout longer than the access token's lifetime (in Keycloak,
+**SSO Session Idle** longer than **Access Token Lifespan**), or the assistant stops answering before the token runs
+out. When that happens it answers 401, *Your session at the identity provider has ended: log in again.*
+
 **AI clients over MCP** (Claude, Cursor and the like). A person logs in to the MCP server through the public client
 `acex-mcp`, with PKCE, and the server passes the token on to ACEX. Set where clients reach the server, so that it tells
 a client without a token where to log in (`/.well-known/oauth-protected-resource`):

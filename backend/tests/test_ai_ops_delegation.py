@@ -83,6 +83,20 @@ class TestTheToken:
         assert refused.value.status == 403
         assert "Client is not within the token audience" in str(refused.value)
 
+    @pytest.mark.parametrize(
+        "body",
+        [
+            {"error": "invalid_request", "error_description": "Invalid token"},
+            {"error": "invalid_grant", "error_description": "Session not active"},
+        ],
+    )
+    async def test_asks_the_caller_to_log_in_again_when_their_session_has_ended(self, oidc, body):
+        # The API still accepts the token, but the session behind it is gone, so it cannot be exchanged.
+        with pytest.raises(DelegationError) as ended:
+            await Delegation(CLIENT, KeycloakStub(400, body).transport()).token_for("user-token")
+        assert ended.value.status == 401
+        assert "log in again" in str(ended.value)
+
     async def test_is_a_bad_gateway_when_the_assistants_own_client_is_refused(self, oidc):
         keycloak = KeycloakStub(401, {"error": "unauthorized_client"})
         with pytest.raises(DelegationError) as refused:

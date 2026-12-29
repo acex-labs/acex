@@ -2,6 +2,7 @@
   "realm": "acex",
   "enabled": true,
   "loginTheme": "keycloak",
+  "ssoSessionIdleTimeout": 7200,
   "ssoSessionMaxLifespan": 36000,
   "accessTokenLifespan": 3600,
   "roles": {
