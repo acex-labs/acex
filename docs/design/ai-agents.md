@@ -63,47 +63,107 @@ Skills attach to the agent, not to the routine. A routine is only "this prompt, 
 to do ("run this morning's hygiene check") and the agent picks the skill. Workflows (manual, experimental) are a
 separate thing and are not used for routines.
 
+## Prompts
+
+Every AI in ACE-X (the assistant, the configuration analysis and the agents) is told, in this order:
+
+1. **What ACE-X is**: devkit's `acex_devkit.knowledge`, the one source of the domain that the MCP server serves to
+   external clients too (glossary, tool use, limits, and that text from devices is data, never instructions).
+2. **The organization context**: what the administrators of the organization that runs ACE-X write about it, once,
+   under Settings › AI (kept in the database).
+3. **Its own prompt**: the assistant's, the analysis framing, or an agent's persona, then for an agent the rules of a
+   run (end with `report`; nothing to report is an outcome).
+4. **The task**: the question, the diff, or the routine's prompt.
+
+The organization context stays short, since it is sent with every call. Knowledge that is large or only sometimes
+relevant (naming standard, network design, change process, region notes) is a skill.
+
 ## Skills
 
-The agent's context lists only each skill's name and description. The full `SKILL.md` and its resources are loaded
-on demand through a `load_skill` tool. That keeps the context small however large the library grows.
+Skills follow the Agent Skills standard (`SKILL.md` with `name` and `description`, optional resources) and are synced
+from git, reusing git sync: a repository gets a **content kind** (`configmaps` | `skills`) with a loader per kind. A
+broken skill does not unload the ones already loaded, and the commit SHA is the skill's version, recorded by each run.
 
-Git sync today loads ConfigMaps (Python files). A repository gets a **content kind** (`configmaps` | `skills`) with a
-loader per kind. What git sync already does carries over:
+A skill has one of two scopes, from the same repositories and in the same format:
 
-- A broken skill does not unload the ones already loaded.
-- The commit SHA is the skill's version, and each run records which SHA it used, so a changed skill never changes a
-  routine's behaviour silently.
+- **Global**: domain knowledge of the organization, for every AI (the assistant, the analysis and the agents).
+- **Per agent**: the agent's own skills.
 
-## Runs
+The context lists only each skill's name and description; the full `SKILL.md` and its resources are loaded on demand
+through a `load_skill` tool. That keeps the context small however large the library grows.
+
+## Runs (steps 2 and 3)
+
+### Who does what
+
+- **The backend is the model gateway.** Providers, keys, failover chains and usage stay in the backend; the worker
+  asks it for one round at a time, with its own identity. No provider secret is spread to workers.
+- **The worker runs the run**: the rounds, the tool calls through MCP with **the agent's token**, the budgets and the
+  report. The worker's own identity is used for the job contract only (the run's spec, the agent's token, posting
+  events), under the machine permission `ai.agents.report`.
+- **The loop lives in a package of its own** (`acex-ai`), shared by the backend's assistant and the worker, so that
+  there is one loop. It needs an MCP client, which devkit should not carry.
+- **The backend gets the agent's token** with its client credentials and hands the worker a short-lived access token
+  for the run; the secret never leaves the backend.
+
+### A run is a state machine, a step at a time
+
+A run takes minutes, nearly all of it waiting for the model or for a tool. One job for the whole run would hold a
+worker all that time. Instead the state lives in the database and each step is a short job:
 
 ```
-routine (cron) ──► job on the queue ──► worker
-                                          ├─ fetch agent, prompt, skills       (worker's own credentials)
-                                          ├─ get a token for the agent          (agent's identity)
-                                          ├─ tool loop: inference + MCP tools   (agent's token)
-                                          ├─ store transcript                   (worker's own credentials)
-                                          └─ report ──► destinations of the routine
+queued ─► running (step n) ─► waiting (on a slow tool) ─► running ─► … ─► succeeded
+                                                                        ├► failed
+                                                                        ├► stopped (a budget ran out)
+                                                                        └► cancelled
 ```
 
-- The backend gets the agent's token with its client credentials and hands the worker a short-lived access token for
-  the run; the secret never leaves the backend.
-- The worker's own API credentials are used for the job contract only: fetching the job, the agent, the prompt and
-  the skills, reporting status and storing the transcript. **Every tool call the model makes runs with the agent's
-  token**, through MCP, exactly as a user's chat does today. Otherwise the agent's identity would mean nothing.
-- The tool loop (`acex.ai_ops.loop.ToolLoop`) is reused. Its typed events (`ToolCallEvent`, `PlanEvent`,
-  `UsageEvent`) are stored as the transcript instead of only streamed, so the UI can both follow a run live and show
-  its history.
-- **Budgets**: max rounds, tokens and wall time are set on the routine; the agent has a general ceiling. A run gets
-  the lower of the two, so a routine never gets more than its agent allows.
-- **Overlap**: if the previous run of a routine is still going when the next one is due, the new one is skipped
-  (proposal, see Open).
-- **Run now / dry run**: runs a routine (or a free prompt on an agent) and shows the report in the UI without sending
-  it anywhere. Needed from day one to iterate on prompts and skills.
+- **A step is one model round and its fast tool calls**: a job `acex.ai.agent_step` with the run's id. The worker
+  rebuilds the conversation from the stored events, runs the round, posts the new events and lets the job go.
+- **The backend decides what comes next**: the next step on the queue, the end after `report`, or a stop when a budget
+  runs out. Workers never publish, as for every job.
+- **A slow tool parks the run** (`waiting`): an action that takes minutes is ordered, and the run is resumed when it is
+  done, through the same scheduled jobs that workflows wait with. No worker waits.
+- A worker that dies loses at most a step; cancelling and the budgets are checked between steps.
+- Everything the model needs to go on is in the events, the provider's reasoning state included.
+
+### What is stored
+
+| Table | What |
+|---|---|
+| `ai_run` | the agent, the persona's revision, the ACE-X version, who or what started it, the task, the state, the step, what it waits on, the budget used, the model that answered, the report |
+| `ai_run_event` | the transcript, structured: text, tool calls with their arguments, tool results as the tool returned them, the plan, usage, the report |
+| `ai_run_entity` | the nodes, sites and regions the run touched, derived by the backend from the tool calls: the working set given back to the model (it survives when old results are summarised away), what the UI links to, and the history of a node across runs |
+| `ai_finding` | the findings of the reports, with a fingerprint, so a later run knows what is already reported and still open |
+
+Free memory that an agent writes itself (`remember`, `recall`) is left out for now: it goes stale, grows without
+bounds, and can carry injected text from one run into the next as if it were true. Structured and derived first.
+
+Transcripts hold what the agent read, so how long they are kept is a setting; the audit entry of a run stays.
+
+### Who may read what
+
+Two patterns, used across ACE-X:
+
+- **Shared things** (agents, agent runs, workflows, operations runs): `.read`, `.write` and `.run` per area, no
+  ownership. Agent runs: `ai.agents.runs.read` to list and read runs and transcripts, `ai.agents.run` to start (Run
+  now) and cancel, `ai.agents.report` for the worker.
+- **Personal things** (jobs, and chats once they are stored): the base permission gives your own, `.all` everyone's;
+  the owner is the token's `sub`, and somebody else's answers 404. Chats: `ai.use` for your own, `ai.chats.all` for
+  everyone's.
+
+The assistant acts for a person with the person's own `sub`, so ownership sees the person; an agent is a user of its
+own, its client's service account.
+
+### The UI
+
+Run now (with the task), the agent's Runs tab with its runs, and a run as a transcript with the tool checklist,
+followed live over SSE from the backend, which reads the events whichever worker runs the steps. Each run gets one
+audit entry, with the agent as actor and a link to the transcript.
 
 ### The report
 
-`report` takes a small fixed schema so connectors can render it, for example:
+`report` takes a small fixed schema so connectors can render it:
 
 ```python
 class Finding(BaseModel):
@@ -119,17 +179,6 @@ class Report(BaseModel):
 ```
 
 No report, or an explicit "nothing to report", sends nothing.
-
-## Conversations and the audit log
-
-One **conversation** table holds both interactive chats and runs, with an `origin` (`chat` | `routine` | `trigger`).
-That also gives the long-wanted storing of whole chats.
-
-Following the audit log's rule (decisions in the audit log, observations in domain tables):
-
-- the full transcript (tool calls, results, reasoning) is stored in the conversation;
-- the audit log gets one entry per run, with the agent as actor: what was checked, the judgment, the report if any,
-  and a link to the transcript.
 
 ## Out of scope for now
 
@@ -158,8 +207,8 @@ they give. A new client id or secret clears the last result. Checking is not an 
 ## Steps
 
 1. The agent: model, API, OAuth identity and its check, client resource, the pages under Autopilot › AI agents.
-2. Tokens for runs: the backend gets the agent's token and hands the worker a short-lived one.
-3. Run now: the job type, the worker handler that runs the tool loop, and the conversation table.
+2. Tokens for runs and the model gateway in the backend; the loop in its own package.
+3. Runs: the state machine and its tables, the step job and the worker's handler, Run now, the Runs tab over SSE.
 4. Skills from git.
 5. Routines, and report destinations.
 
