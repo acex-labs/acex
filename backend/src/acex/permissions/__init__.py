@@ -214,6 +214,11 @@ _ALL = (
     # The AI assistant
     Permission("ai.read", "list the AI providers and their models", AI),
     Permission("ai.use", "ask the AI assistant, and have it analyse a configuration", AI),
+    Permission(
+        "ai.settings.write",
+        "write the installation prompt: what every AI is told about this installation",
+        AI,
+    ),
     Permission("ai.agents.read", "read the AI agents: their persona, models, limits and identity", AI),
     Permission(
         "ai.agents.write",

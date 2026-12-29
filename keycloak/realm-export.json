@@ -289,6 +289,10 @@
           "description": "Allows to ask the AI assistant, and have it analyse a configuration."
         },
         {
+          "name": "ai.settings.write",
+          "description": "Allows to write the installation prompt: what every AI is told about this installation."
+        },
+        {
           "name": "ai.agents.read",
           "description": "Allows to read the AI agents: their persona, models, limits and identity."
         },

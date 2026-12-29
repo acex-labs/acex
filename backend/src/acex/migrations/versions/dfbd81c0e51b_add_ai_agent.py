@@ -1,4 +1,5 @@
-"""keep AI agents: their persona, chain of models, limits and the client they log in as
+"""keep AI agents: their persona, chain of models, limits and the client they log in as; and the installation prompt
+that every AI is told
 
 Revision ID: dfbd81c0e51b
 Revises: b5e9d3a7c1f4
@@ -44,9 +45,19 @@ def upgrade() -> None:
     )
     op.create_index("ix_ai_agent_name", "ai_agent", ["name"], unique=True)
     op.create_index("ix_ai_agent_client_id", "ai_agent", ["client_id"], unique=True)
+    op.create_table(
+        "ai_installation_prompt",
+        sa.Column("id", sa.Integer(), primary_key=True),
+        sa.Column("text", sa.Text(), nullable=False, server_default=""),
+        sa.Column("created_by", sa.String(), nullable=True),
+        sa.Column("updated_by", sa.String(), nullable=True),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=True),
+    )
 
 
 def downgrade() -> None:
+    op.drop_table("ai_installation_prompt")
     op.drop_index("ix_ai_agent_client_id", table_name="ai_agent")
     op.drop_index("ix_ai_agent_name", table_name="ai_agent")
     op.drop_table("ai_agent")

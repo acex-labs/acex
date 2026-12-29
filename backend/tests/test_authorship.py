@@ -12,7 +12,7 @@ from acex.api import auth
 from acex.api.actor import bind_actor
 from acex.database import Connection, DatabaseManager
 from acex.models import Asset, AssetCluster, Contact, LogicalNode, Node, Region, Site, authorship
-from acex.models.ai_agent import AIAgent
+from acex.models.ai_agent import AIAgent, AIInstallationPrompt
 from acex.models.authorship import ACTOR, OPERATIONAL, SYSTEM, AuthoredBy, touch
 from acex.models.collection_agent import CollectionAgent
 from acex.models.credential import Credential
@@ -29,7 +29,14 @@ from sqlmodel import Session, SQLModel
 FIELDS = {"created_by", "updated_by", "created_at", "updated_at"}
 #: The objects people manage get all four columns. A node keeps its own times, so it gets the two "by" columns.
 FULL_TABLES = set("asset assetcluster site region contact logicalnode credential".split())
-FULL_TABLES |= {"availability_zone", "collectionagent", "telemetryagent", "mgmt_connection", "ai_agent"}
+FULL_TABLES |= {
+    "availability_zone",
+    "collectionagent",
+    "telemetryagent",
+    "mgmt_connection",
+    "ai_agent",
+    "ai_installation_prompt",
+}
 
 
 def made(by, at):
@@ -182,6 +189,7 @@ SAMPLES = {
     "telemetryagent": (lambda: TelemetryAgent(name="telegraf"), {"syslog_port": 1514}),
     "mgmt_connection": (lambda: ManagementConnection(id=1, node_id=1), {"target_ip": "10.0.0.1"}),
     "ai_agent": (lambda: AIAgent(name="noc", client_id="acex-agent-noc"), {"description": "NOC"}),
+    "ai_installation_prompt": (lambda: AIInstallationPrompt(id=1, text="We are ACME."), {"text": "We are ACME Inc."}),
 }
 
 

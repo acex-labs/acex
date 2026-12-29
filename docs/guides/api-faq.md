@@ -182,6 +182,7 @@ still read and write the inventory, so treat every such token as full access to 
 | `ztp.write` | change the zero-touch settings, approve or reject discovered devices, and enroll, provision, reset or cancel them |
 | `ai.read` | list the AI providers and their models |
 | `ai.use` | ask the AI assistant, and have it analyse a configuration |
+| `ai.settings.write` | write the installation prompt: what every AI is told about this installation |
 | `ai.agents.read` | read the AI agents: their persona, models, limits and identity |
 | `ai.agents.write` | create, change and delete AI agents, set the secret of their client and check their identity |
 | `bug_reports.write` | send a bug report or a feature request |
