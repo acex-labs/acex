@@ -216,7 +216,7 @@ _ALL = (
     Permission("ai.use", "ask the AI assistant, and have it analyse a configuration", AI),
     Permission(
         "ai.settings.write",
-        "write the installation prompt: what every AI is told about this installation",
+        "write the organization context: what every AI is told about the organization",
         AI,
     ),
     Permission("ai.agents.read", "read the AI agents: their persona, models, limits and identity", AI),

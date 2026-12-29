@@ -1,13 +1,13 @@
 ---
 kind: added
-title: Tell every AI about your installation with an installation prompt
+title: Tell every AI about your organization with an organization context
 ---
-Administrators can write an installation prompt: what every AI in ACEX should
-know about the company running it, such as how sites are named, how the
+Administrators can write an organization context: what every AI in ACEX should
+know about the organization running it, such as how sites are named, how the
 network is built or what the change process is. The assistant, the
 configuration analysis and the AI agents are all told it, after ACEX's own
 description of itself and before their own prompt.
-`GET /api/v1/ai_settings/installation_prompt` reads it with `ai.read`, and
+`GET /api/v1/ai_settings/organization_context` reads it with `ai.read`, and
 `PUT` writes it with the new permission `ai.settings.write`.
 `GET /api/v1/ai_settings/general_prompt` shows what every AI is told before
 its own prompt.

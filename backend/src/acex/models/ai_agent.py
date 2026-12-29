@@ -31,13 +31,13 @@ class AIAgent(SQLModel, Authored, table=True):
     verification_error: str | None = None
 
 
-class AIInstallationPrompt(SQLModel, Authored, table=True):
-    """What the administrators tell every AI about the installation. One row, id 1."""
+class AIOrganizationContext(SQLModel, Authored, table=True):
+    """What the administrators tell every AI about the organization. One row, id 1."""
 
-    __tablename__ = "ai_installation_prompt"
+    __tablename__ = "ai_organization_context"
 
     id: int | None = Field(default=None, primary_key=True)
     text: str = Field(default="", sa_column=Column(Text, nullable=False, default=""))
 
 
-__all__ = ["AIAgent", "AIInstallationPrompt"]
+__all__ = ["AIAgent", "AIOrganizationContext"]

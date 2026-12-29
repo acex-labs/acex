@@ -290,7 +290,7 @@
         },
         {
           "name": "ai.settings.write",
-          "description": "Allows to write the installation prompt: what every AI is told about this installation."
+          "description": "Allows to write the organization context: what every AI is told about the organization."
         },
         {
           "name": "ai.agents.read",

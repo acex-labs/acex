@@ -46,14 +46,14 @@ class AIOpsManager:
         self,
         settings: AIOpsSettings,
         system_prompt: str | list[str] | None = None,
-        installation: Callable[[], str | None] | None = None,
+        organization: Callable[[], str | None] | None = None,
     ):
         """
         Args:
             settings: Providers, models and per-task failover chains (see acex.settings.ai_ops).
             system_prompt: Who the assistant is in a chat; ASSISTANT_PROMPTS without it. What ACE-X is comes first
                 in every prompt whatever this says (see acex.ai_ops.prompts).
-            installation: Gives the installation prompt as it is now, read for every request.
+            organization: Gives the organization context as it is now, read for every request.
         """
         self.settings = settings
         self.endpoints = Endpoints(settings)
@@ -65,7 +65,7 @@ class AIOpsManager:
             logger.info("[AI] no MCP server url configured — starting with local tools only")
 
         assistant = [system_prompt] if isinstance(system_prompt, str) else system_prompt
-        self.prompts = Prompts(installation, assistant)
+        self.prompts = Prompts(organization, assistant)
 
     # ------------------------------------------------------------------
     # Providers and models
