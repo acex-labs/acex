@@ -79,7 +79,7 @@ class TestRounds:
             extra_system_prompts=["extra"],
         )
         conversation = p1.turns[0].conversation
-        assert conversation[1:] == [
+        assert conversation[len(m.prompts.chat()) :] == [
             Message("system", "extra"),
             Message("system", "Page context:\npage"),
             Message("user", "before"),

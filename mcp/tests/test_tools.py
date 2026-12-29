@@ -97,3 +97,12 @@ async def test_resources_and_prompts_registered(app):
     assert {"acex://glossary", "acex://entities", "acex://capabilities", "acex://now"} <= set(resources)
     prompts = await app.get_prompts()
     assert {"explain_config_change", "assess_config_risk", "assess_config_alignment"} <= set(prompts)
+
+
+def test_the_server_describes_ace_x_in_devkits_words_only():
+    # devkit's Knowledge is the one source of the domain; the backend builds its prompts from it too.
+    from acex_devkit.knowledge import Knowledge
+    from acex_mcp import app
+
+    for part in (Knowledge.about(), Knowledge.tools(), Knowledge.untrusted()):
+        assert part in app.INSTRUCTIONS
