@@ -54,7 +54,9 @@ class Ned(BaseModel):
     package_name: str
     version: str
     description: str
-    filename: str
+    #: The wheel the backend hands out for the NED; None where it has none: a NED installed from source, as in
+    #: development, or one that could not be loaded.
+    filename: str | None = None
     #: What the NED supports; None where it could not be loaded.
     capabilities: Capabilities | None = None
     #: The NED interface the driver declares; None where the driver does not say, or the backend predates the field.
