@@ -1,7 +1,7 @@
 """AI Ops: the chat and config-analysis tasks, on top of the provider layer.
 
 AIOpsManager   tasks, prompts, MCP session
-  ToolLoop     rounds, tool calls, UI events          (loop.py)
+  ToolLoop     rounds, tool calls, UI events          (acex_ai.loop, shared with the worker)
     ModelRouter  chains, failover, settings, cut-downs (router.py)
       adapter    one wire protocol to one endpoint     (adapters/)
 """
@@ -11,6 +11,10 @@ from collections.abc import Callable
 from contextlib import AsyncExitStack
 
 from acex.audit.requests import SESSION_HEADER
+from acex_ai.events import PlanEvent, ToolCallEvent, UsageEvent
+from acex_ai.loop import ToolLoop
+from acex_ai.tools import LocalTool, PlanTool, Toolbox
+from acex_ai.types import ConversationItem, Message
 from acex_devkit.knowledge import Knowledge
 from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
@@ -20,15 +24,17 @@ from .config import AIOpsSettings
 from .delegation import Delegation
 from .endpoints import Endpoints
 from .errors import AllLevelsExhaustedError, ProviderError
-from .events import NavigateEvent, PlanEvent, ToolCallEvent, UsageEvent
-from .loop import ToolLoop
+from .navigate import NavigateEvent, NavigateTool
 from .prompts import Prompts
 from .router import ModelRouter
 from .settings import ANALYSIS_MAX_TOKENS, CHAT_MAX_TOKENS
-from .tools import ANALYSIS_LOCAL_TOOLS, CHAT_LOCAL_TOOLS, Toolbox
-from .types import ConversationItem, Message
 
 logger = logging.getLogger("acex.ai_ops")
+
+#: The local tools each task is offered. `navigate_to` is a web-UI affordance and has no meaning in an analysis;
+#: planning helps both.
+CHAT_LOCAL_TOOLS: tuple[LocalTool, ...] = (PlanTool(), NavigateTool())
+ANALYSIS_LOCAL_TOOLS: tuple[LocalTool, ...] = (PlanTool(),)
 
 __all__ = [
     "AIOpsManager",
@@ -166,7 +172,7 @@ class AIOpsManager:
         task: str,
         model: str | None,
         conversation: list[ConversationItem],
-        local_tools: tuple[str, ...],
+        local_tools: tuple[LocalTool, ...],
         access_token: str | None,
         max_tokens: int | None,
         session_id: str | None,
@@ -175,7 +181,6 @@ class AIOpsManager:
             mcp, mcp_tools = await self._open_mcp(stack, access_token, session_id)
             loop = ToolLoop(
                 self.router.session(task, model),
-                self.catalog,
                 Toolbox(local_tools, mcp, mcp_tools),
                 max_tokens=max_tokens,
             )

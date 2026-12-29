@@ -3,9 +3,9 @@
 import json
 from collections.abc import AsyncIterator
 
+from acex_ai.types import AssistantRound, ConversationItem, Message, StreamEvent, TextDelta, Turn, Usage
 from openai import APIError
 
-from ..types import AssistantRound, ConversationItem, Message, StreamEvent, TextDelta, Turn, Usage
 from .openai_sdk import OpenAISDKAdapter
 
 

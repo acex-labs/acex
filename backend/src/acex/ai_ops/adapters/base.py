@@ -3,7 +3,7 @@
 from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator
 
-from ..types import StreamEvent, Turn
+from acex_ai.types import StreamEvent, Turn
 
 
 class ModelAdapter(ABC):

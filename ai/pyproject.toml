@@ -1,0 +1,36 @@
+[tool.poetry]
+name = "acex-ai"
+version = "0.1.0"
+description = "ACE-X AI - the tool loop shared by the backend's assistant and the worker's AI agents"
+authors = ["Johan Lahti <johan.lahti@acebit.se>"]
+readme = "README.md"
+license = "AGPL-3.0"
+homepage = "https://github.com/acex-labs/acex"
+repository = "https://github.com/acex-labs/acex"
+keywords = ["automation", "ai", "agents", "mcp"]
+packages = [
+    { include = "acex_ai", from = "src" }
+]
+
+[tool.poetry.dependencies]
+python = "^3.13"
+fastmcp = ">=2.13.0.2"
+
+[tool.poetry.group.dev.dependencies]
+pytest = "^8.0.0"
+pytest-asyncio = "^0.23.0"
+
+[tool.poetry.plugins."acex.changelog"]
+acex-ai = "acex_ai"
+
+# Shown as the component's name in Settings > What's new.
+[tool.acex.changelog]
+name = "ACEX AI"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+python_functions = ["test_*", "should_*", "when_*"]
+
+[build-system]
+requires = ["poetry-core>=2.0.0,<3.0.0"]
+build-backend = "poetry.core.masonry.api"

@@ -54,6 +54,7 @@ jobs:
       client-result: ${{ steps.result-client.outputs.result }}
       mcp-result: ${{ steps.result-mcp.outputs.result }}
       devkit-result: ${{ steps.result-devkit.outputs.result }}
+      ai-result: ${{ steps.result-ai.outputs.result }}
       worker-result: ${{ steps.result-worker.outputs.result }}
       cisco-iosxe-cli-result: ${{ steps.result-cisco-iosxe-cli.outputs.result }}
       cisco-ios-cli-result: ${{ steps.result-cisco-ios-cli.outputs.result }}
@@ -64,7 +65,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        component: [backend, cli, client, mcp, devkit, worker, cisco-iosxe-cli, cisco-ios-cli, juniper-junos-cli, fortinet-fortios-cli, cisco-smb-cli, waystream-ibos-cli]
+        component: [backend, cli, client, mcp, devkit, ai, worker, cisco-iosxe-cli, cisco-ios-cli, juniper-junos-cli, fortinet-fortios-cli, cisco-smb-cli, waystream-ibos-cli]
         include:
           - component: backend
             working-dir: ./backend
@@ -76,6 +77,8 @@ jobs:
             working-dir: ./mcp
           - component: devkit
             working-dir: ./devkit
+          - component: ai
+            working-dir: ./ai
           - component: worker
             working-dir: ./worker
           - component: cisco-iosxe-cli
@@ -148,6 +151,11 @@ jobs:
         run: echo "result=${{ steps.result.outputs.result }}" >> $GITHUB_OUTPUT
 
       - name: Set matrix output
+        id: result-ai
+        if: always() && matrix.component == 'ai'
+        run: echo "result=${{ steps.result.outputs.result }}" >> $GITHUB_OUTPUT
+
+      - name: Set matrix output
         id: result-worker
         if: always() && matrix.component == 'worker'
         run: echo "result=${{ steps.result.outputs.result }}" >> $GITHUB_OUTPUT
@@ -192,11 +200,12 @@ jobs:
       client-result: ${{ steps.result-client.outputs.result }}
       mcp-result: ${{ steps.result-mcp.outputs.result }}
       devkit-result: ${{ steps.result-devkit.outputs.result }}
+      ai-result: ${{ steps.result-ai.outputs.result }}
       worker-result: ${{ steps.result-worker.outputs.result }}
     strategy:
       fail-fast: false
       matrix:
-        component: [backend, cli, client, mcp, devkit, worker]
+        component: [backend, cli, client, mcp, devkit, ai, worker]
         include:
           - component: backend
             working-dir: ./backend
@@ -208,6 +217,8 @@ jobs:
             working-dir: ./mcp
           - component: devkit
             working-dir: ./devkit
+          - component: ai
+            working-dir: ./ai
           - component: worker
             working-dir: ./worker
     steps:
@@ -285,6 +296,11 @@ jobs:
         run: echo "result=${{ steps.run-tests.outputs.result }}" >> $GITHUB_OUTPUT
 
       - name: Set matrix output
+        id: result-ai
+        if: always() && matrix.component == 'ai'
+        run: echo "result=${{ steps.run-tests.outputs.result }}" >> $GITHUB_OUTPUT
+
+      - name: Set matrix output
         id: result-worker
         if: always() && matrix.component == 'worker'
         run: echo "result=${{ steps.run-tests.outputs.result }}" >> $GITHUB_OUTPUT
@@ -342,6 +358,7 @@ jobs:
           LINT_CLIENT: ${{ needs.lint-per-package.outputs.client-result }}
           LINT_MCP: ${{ needs.lint-per-package.outputs.mcp-result }}
           LINT_DEVKIT: ${{ needs.lint-per-package.outputs.devkit-result }}
+          LINT_AI: ${{ needs.lint-per-package.outputs.ai-result }}
           LINT_WORKER: ${{ needs.lint-per-package.outputs.worker-result }}
           LINT_CISCO_IOSXE: ${{ needs.lint-per-package.outputs.cisco-iosxe-cli-result }}
           LINT_CISCO_IOS: ${{ needs.lint-per-package.outputs.cisco-ios-cli-result }}
@@ -354,6 +371,7 @@ jobs:
           UT_CLIENT: ${{ needs.unit-tests.outputs.client-result }}
           UT_MCP: ${{ needs.unit-tests.outputs.mcp-result }}
           UT_DEVKIT: ${{ needs.unit-tests.outputs.devkit-result }}
+          UT_AI: ${{ needs.unit-tests.outputs.ai-result }}
           UT_WORKER: ${{ needs.unit-tests.outputs.worker-result }}
           IT_RESULT: ${{ needs.integration-tests.outputs.result }}
         run: |
@@ -382,6 +400,7 @@ jobs:
           row "Lint: client" "$LINT_CLIENT"
           row "Lint: mcp" "$LINT_MCP"
           row "Lint: devkit" "$LINT_DEVKIT"
+          row "Lint: ai" "$LINT_AI"
           row "Lint: worker" "$LINT_WORKER"
           row "Lint: cisco-iosxe-cli" "$LINT_CISCO_IOSXE"
           row "Lint: cisco-ios-cli" "$LINT_CISCO_IOS"
@@ -394,6 +413,7 @@ jobs:
           row "Unit tests: client" "$UT_CLIENT"
           row "Unit tests: mcp" "$UT_MCP"
           row "Unit tests: devkit" "$UT_DEVKIT"
+          row "Unit tests: ai" "$UT_AI"
           row "Unit tests: worker" "$UT_WORKER"
           row "Integration tests" "$IT_RESULT"
 
@@ -419,6 +439,7 @@ jobs:
           LINT_CLIENT: ${{ needs.lint-per-package.outputs.client-result }}
           LINT_MCP: ${{ needs.lint-per-package.outputs.mcp-result }}
           LINT_DEVKIT: ${{ needs.lint-per-package.outputs.devkit-result }}
+          LINT_AI: ${{ needs.lint-per-package.outputs.ai-result }}
           LINT_WORKER: ${{ needs.lint-per-package.outputs.worker-result }}
           LINT_CISCO_IOSXE: ${{ needs.lint-per-package.outputs.cisco-iosxe-cli-result }}
           LINT_CISCO_IOS: ${{ needs.lint-per-package.outputs.cisco-ios-cli-result }}
@@ -431,6 +452,7 @@ jobs:
           UT_CLIENT: ${{ needs.unit-tests.outputs.client-result }}
           UT_MCP: ${{ needs.unit-tests.outputs.mcp-result }}
           UT_DEVKIT: ${{ needs.unit-tests.outputs.devkit-result }}
+          UT_AI: ${{ needs.unit-tests.outputs.ai-result }}
           UT_WORKER: ${{ needs.unit-tests.outputs.worker-result }}
           IT_RESULT: ${{ needs.integration-tests.outputs.result }}
         run: |
@@ -450,7 +472,7 @@ jobs:
           }
 
           overall="✅ Alla checks gröna"
-          for r in "$LINT_RESULT" "$LINT_BACKEND" "$LINT_CLI" "$LINT_CLIENT" "$LINT_MCP" "$LINT_DEVKIT" "$LINT_WORKER" "$LINT_CISCO_IOSXE" "$LINT_CISCO_IOS" "$LINT_JUNIPER" "$LINT_FORTINET" "$LINT_CISCO_SMB" "$LINT_WAYSTREAM" "$UT_BACKEND" "$UT_CLI" "$UT_CLIENT" "$UT_MCP" "$UT_DEVKIT" "$UT_WORKER" "$IT_RESULT"; do
+          for r in "$LINT_RESULT" "$LINT_BACKEND" "$LINT_CLI" "$LINT_CLIENT" "$LINT_MCP" "$LINT_DEVKIT" "$LINT_AI" "$LINT_WORKER" "$LINT_CISCO_IOSXE" "$LINT_CISCO_IOS" "$LINT_JUNIPER" "$LINT_FORTINET" "$LINT_CISCO_SMB" "$LINT_WAYSTREAM" "$UT_BACKEND" "$UT_CLI" "$UT_CLIENT" "$UT_MCP" "$UT_DEVKIT" "$UT_AI" "$UT_WORKER" "$IT_RESULT"; do
             case "$r" in
               success|ok|passed|no-tests|unformatted|"") ;;
               *) overall="❌ Minst en check failar"; break ;;
@@ -464,6 +486,7 @@ jobs:
           $(badge "$LINT_CLIENT") client
           $(badge "$LINT_MCP") mcp
           $(badge "$LINT_DEVKIT") devkit
+          $(badge "$LINT_AI") ai
           $(badge "$LINT_WORKER") worker
           $(badge "$LINT_CISCO_IOSXE") cisco-iosxe-cli
           $(badge "$LINT_CISCO_IOS") cisco-ios-cli
@@ -480,6 +503,7 @@ jobs:
           $(badge "$UT_CLIENT") client
           $(badge "$UT_MCP") mcp
           $(badge "$UT_DEVKIT") devkit
+          $(badge "$UT_AI") ai
           $(badge "$UT_WORKER") worker
           $(badge "$IT_RESULT") Integration tests
           EOF
@@ -530,10 +554,12 @@ jobs:
       mcp-should-publish: ${{ steps.check-mcp.outputs.should-publish }}
       mcp-version: ${{ steps.check-mcp.outputs.version }}
       devkit-should-publish: ${{ steps.check-devkit.outputs.should-publish }}
+      ai-should-publish: ${{ steps.check-ai.outputs.should-publish }}
       devkit-version: ${{ steps.check-devkit.outputs.version }}
+      ai-version: ${{ steps.check-ai.outputs.version }}
     strategy:
       matrix:
-        package: [backend, cli, client, mcp, devkit]
+        package: [backend, cli, client, mcp, devkit, ai]
         include:
           - package: backend
             pypi-name: acex
@@ -550,6 +576,9 @@ jobs:
           - package: devkit
             pypi-name: acex-devkit
             working-dir: ./devkit
+          - package: ai
+            pypi-name: acex-ai
+            working-dir: ./ai
     
     steps:
     - name: Checkout code
@@ -625,6 +654,13 @@ jobs:
         echo "should-publish=${{ steps.check-pypi.outputs.should-publish }}" >> $GITHUB_OUTPUT
         echo "version=${{ steps.get-version.outputs.version }}" >> $GITHUB_OUTPUT
 
+    - name: Set matrix output
+      id: check-ai
+      if: matrix.package == 'ai'
+      run: |
+        echo "should-publish=${{ steps.check-pypi.outputs.should-publish }}" >> $GITHUB_OUTPUT
+        echo "version=${{ steps.get-version.outputs.version }}" >> $GITHUB_OUTPUT
+
   build-packages:
     name: Build ${{ matrix.package }}
     needs: check-versions
@@ -633,7 +669,7 @@ jobs:
     strategy:
       fail-fast: false  # Fortsätt med andra paket även om ett failar
       matrix:
-        package: [backend, cli, client, mcp, devkit]
+        package: [backend, cli, client, mcp, devkit, ai]
         include:
           - package: backend
             pypi-name: acex
@@ -655,6 +691,10 @@ jobs:
             pypi-name: acex-devkit
             should-publish-output: devkit-should-publish
             working-dir: ./devkit
+          - package: ai
+            pypi-name: acex-ai
+            should-publish-output: ai-should-publish
+            working-dir: ./ai
 
     steps:
     - name: Check if should publish
@@ -750,7 +790,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        package: [backend, cli, client, mcp, devkit]
+        package: [backend, cli, client, mcp, devkit, ai]
         include:
           - package: backend
             pypi-name: acex
@@ -772,6 +812,10 @@ jobs:
             pypi-name: acex-devkit
             should-publish-output: devkit-should-publish
             working-dir: ./devkit
+          - package: ai
+            pypi-name: acex-ai
+            should-publish-output: ai-should-publish
+            working-dir: ./ai
 
     steps:
     - name: Check if should publish
@@ -925,7 +969,9 @@ jobs:
           MCP_VERSION: ${{ needs.check-versions.outputs.mcp-version }}
           MCP_SHOULD_PUBLISH: ${{ needs.check-versions.outputs.mcp-should-publish }}
           DEVKIT_VERSION: ${{ needs.check-versions.outputs.devkit-version }}
+          AI_VERSION: ${{ needs.check-versions.outputs.ai-version }}
           DEVKIT_SHOULD_PUBLISH: ${{ needs.check-versions.outputs.devkit-should-publish }}
+          AI_SHOULD_PUBLISH: ${{ needs.check-versions.outputs.ai-should-publish }}
           CISCO_IOSXE_VERSION: ${{ needs.check-driver-versions.outputs.cisco-iosxe-cli-version }}
           CISCO_IOSXE_SHOULD_PUBLISH: ${{ needs.check-driver-versions.outputs.cisco-iosxe-cli-should-publish }}
           CISCO_IOS_VERSION: ${{ needs.check-driver-versions.outputs.cisco-ios-cli-version }}
@@ -956,6 +1002,7 @@ jobs:
           row "acex-client" "$CLIENT_VERSION" "$CLIENT_SHOULD_PUBLISH"
           row "acex-mcp" "$MCP_VERSION" "$MCP_SHOULD_PUBLISH"
           row "acex-devkit" "$DEVKIT_VERSION" "$DEVKIT_SHOULD_PUBLISH"
+          row "acex-ai" "$AI_VERSION" "$AI_SHOULD_PUBLISH"
           row "acex-driver-cisco-iosxe-cli" "$CISCO_IOSXE_VERSION" "$CISCO_IOSXE_SHOULD_PUBLISH"
           row "acex-driver-cisco-ios-cli" "$CISCO_IOS_VERSION" "$CISCO_IOS_SHOULD_PUBLISH"
           row "acex-driver-juniper-junos-cli" "$JUNIPER_VERSION" "$JUNIPER_SHOULD_PUBLISH"

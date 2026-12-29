@@ -1,20 +1,25 @@
 """The agentic tool loop: let the model call tools, read the results and call
-more before answering, streaming every round as it is generated."""
+more before answering, streaming every round as it is generated.
+
+The loop runs a step at a time: one model round and the tool calls it made. Its
+state between steps (`LoopState`) is plain data, so a run can be carried on by
+another process: the backend's assistant runs every step of a request at once,
+a worker runs one step of an agent's run per job."""
 
 import logging
 import time
+from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal, Protocol
 
-from .catalog import ModelCatalog
 from .events import UsageEvent
-from .router import ModelSession
 from .tools import Toolbox
 from .types import (
     AssistantRound,
     ConversationItem,
     Message,
     RoundState,
+    StreamEvent,
     TextDelta,
     ToolCall,
     ToolResult,
@@ -22,7 +27,7 @@ from .types import (
     Usage,
 )
 
-logger = logging.getLogger("acex.ai_ops")
+logger = logging.getLogger("acex_ai")
 
 #: Sent when a model wrote its tool call into the text instead of making it.
 TOOL_CALL_AS_TEXT = (
@@ -92,6 +97,19 @@ class ToolSyntaxFilter:
         return buffer, ""
 
 
+class ModelSession(Protocol):
+    """The model a request talks to. The backend's is its router, with failover along a chain; a worker's is the
+    backend's gateway."""
+
+    #: What the request is for, in log lines: "chat", "analysis", an agent's run.
+    task: str
+
+    def stream(self, turn: Turn) -> AsyncIterator[StreamEvent]: ...
+
+    def usage_details(self, usage: Usage) -> dict | None:
+        """Who answered and what it cost: provider, model, cost, currency. None while no model has answered."""
+
+
 @dataclass(slots=True)
 class RoundResult:
     """What one round produced. `text` is what the user saw, `raw` all of it."""
@@ -103,6 +121,25 @@ class RoundResult:
     suppressed: bool = False
 
 
+@dataclass(slots=True)
+class LoopState:
+    """Where a request is between steps. Plain data, so another process can take the next step.
+
+    `tools` while the model may still call tools, `closing` once it must answer, `done` when it has.
+    """
+
+    phase: Literal["tools", "closing", "done"] = "tools"
+    #: Rounds taken while tools were offered, corrections included.
+    rounds: int = 0
+    corrections: int = 0
+    used_tools: bool = False
+    closing_attempts: int = 0
+    #: Some text was shown already: a later round's text is set apart from it.
+    answered: bool = False
+    usage: Usage = field(default_factory=Usage)
+    usage_reported: bool = False
+
+
 class ToolLoop:
     """Runs one request: rounds until the model answers in text, at most
     max_rounds of them, then a closing round that has to answer.
@@ -112,47 +149,62 @@ class ToolLoop:
     conversation it is given.
     """
 
+    #: Closing rounds that may come back empty before the loop gives up with NO_ANSWER.
+    CLOSING_ATTEMPTS = 2
+
     def __init__(
         self,
         session: ModelSession,
-        catalog: ModelCatalog,
         toolbox: Toolbox,
         max_rounds: int = 5,
         max_tokens: int | None = None,
     ):
         self.session = session
-        self.catalog = catalog
         self.toolbox = toolbox
         self.max_rounds = max_rounds
         self.max_tokens = max_tokens
-        self.usage = Usage()
-        self.usage_reported = False
         self.started_at = time.monotonic()
         self.first_output_at: float | None = None
-        self.answered = False
 
-    async def run(self, conversation: list[ConversationItem]):
-        corrections = 0
-        used_tools = False
-        for _ in range(self.max_rounds):
-            result = RoundResult()
-            async for piece in self._round(conversation, "auto", result):
+    async def run(self, conversation: list[ConversationItem], state: LoopState | None = None):
+        """Every step of the request, then its usage."""
+        state = state or LoopState()
+        while state.phase != "done":
+            async for piece in self.step(conversation, state):
+                yield piece
+        if usage := self.usage_event(state):
+            yield usage
+
+    async def step(self, conversation: list[ConversationItem], state: LoopState):
+        """One round, and the tool calls it made. Moves `state` on; the request is answered when its phase is
+        `done`."""
+        if state.phase == "tools":
+            async for piece in self._tools_step(conversation, state):
+                yield piece
+        elif state.phase == "closing":
+            async for piece in self._closing_step(conversation, state):
                 yield piece
 
-            if not result.tool_calls:
-                if result.suppressed and corrections < 1:
-                    corrections += 1
-                    logger.warning(f"[AI] model wrote a tool call as text for task '{self.session.task}'; asking again")
-                    conversation.append(AssistantRound(result.raw, []))
-                    conversation.append(Message("user", TOOL_CALL_AS_TEXT))
-                    continue
-                if result.text.strip():
-                    if usage := self.usage_event():
-                        yield usage
-                    return
-                break
+    async def _tools_step(self, conversation: list[ConversationItem], state: LoopState):
+        state.rounds += 1
+        result = RoundResult()
+        async for piece in self._round(conversation, "auto", result, state):
+            yield piece
 
-            used_tools = True
+        if not result.tool_calls:
+            if result.suppressed and state.corrections < 1:
+                state.corrections += 1
+                logger.warning(f"[AI] model wrote a tool call as text for task '{self.session.task}'; asking again")
+                conversation.append(AssistantRound(result.raw, []))
+                conversation.append(Message("user", TOOL_CALL_AS_TEXT))
+            elif result.text.strip():
+                state.phase = "done"
+                return
+            else:
+                self._close(conversation, state)
+                return
+        else:
+            state.used_tools = True
             conversation.append(AssistantRound(result.raw, result.tool_calls, result.state))
             for call in result.tool_calls:
                 async for item in self.toolbox.run(call):
@@ -161,26 +213,35 @@ class ToolLoop:
                     else:
                         yield item
 
-        # The model is told this is the closing turn; tools stay declared so it
-        # keeps their context, but tool_choice "none" makes it answer.
-        if used_tools:
-            conversation.append(Message("user", FINAL_ANSWER_NUDGE))
-        for attempt in range(2):
-            result = RoundResult()
-            async for piece in self._round(conversation, "none", result):
-                yield piece
-            if result.text.strip():
-                break
-            logger.warning(f"[AI] empty answer for task '{self.session.task}' (attempt {attempt + 1})")
-            if result.raw:
-                conversation.append(AssistantRound(result.raw, []))
-            conversation.append(Message("user", FINAL_ANSWER_RETRY))
-        else:
-            yield NO_ANSWER
-        if usage := self.usage_event():
-            yield usage
+        if state.rounds >= self.max_rounds:
+            self._close(conversation, state)
 
-    async def _round(self, conversation: list[ConversationItem], tool_choice: str, result: RoundResult):
+    def _close(self, conversation: list[ConversationItem], state: LoopState) -> None:
+        """From now on the model has to answer. It is told this is the closing turn; tools stay declared so it keeps
+        their context, but tool_choice "none" makes it answer."""
+        state.phase = "closing"
+        if state.used_tools:
+            conversation.append(Message("user", FINAL_ANSWER_NUDGE))
+
+    async def _closing_step(self, conversation: list[ConversationItem], state: LoopState):
+        result = RoundResult()
+        async for piece in self._round(conversation, "none", result, state):
+            yield piece
+        if result.text.strip():
+            state.phase = "done"
+            return
+        state.closing_attempts += 1
+        logger.warning(f"[AI] empty answer for task '{self.session.task}' (attempt {state.closing_attempts})")
+        if result.raw:
+            conversation.append(AssistantRound(result.raw, []))
+        conversation.append(Message("user", FINAL_ANSWER_RETRY))
+        if state.closing_attempts >= self.CLOSING_ATTEMPTS:
+            state.phase = "done"
+            yield NO_ANSWER
+
+    async def _round(
+        self, conversation: list[ConversationItem], tool_choice: str, result: RoundResult, state: LoopState
+    ):
         """Stream one round into `result`, yielding the text the user should see."""
         turn = Turn(
             model="",
@@ -197,57 +258,57 @@ class ToolLoop:
                 result.raw += event.text
                 text = syntax.feed(event.text)
                 if text:
-                    yield self._text(text, result)
+                    yield self._text(text, result, state)
             elif isinstance(event, ToolCall):
                 result.tool_calls.append(event)
             elif isinstance(event, RoundState):
                 result.state = event.data
             else:
-                self.usage.add(event)
-                self.usage_reported = True
+                state.usage.add(event)
+                state.usage_reported = True
         text = syntax.flush()
         if text:
-            yield self._text(text, result)
+            yield self._text(text, result, state)
         result.suppressed = syntax.suppressed
         if result.suppressed:
             logger.warning(f"[AI] suppressed tool-call syntax from the answer for task '{self.session.task}'")
 
-    def _text(self, text: str, result: RoundResult) -> str:
+    @staticmethod
+    def _text(text: str, result: RoundResult, state: LoopState) -> str:
         """Text for the user; a round's first text is set apart from an earlier round's."""
-        if not result.text and self.answered:
+        if not result.text and state.answered:
             text = "\n\n" + text
         result.text += text
-        self.answered = True
+        state.answered = True
         return text
 
-    def usage_event(self) -> UsageEvent | None:
-        """Usage summed over the request's rounds, with cost and throughput.
+    def usage_event(self, state: LoopState) -> UsageEvent | None:
+        """Usage summed over the request's rounds, with who answered, its cost and throughput.
 
         tokens_per_second covers generation (first output → end), which is the
         number users perceive as speed.
         """
-        if not self.usage_reported or self.session.target is None:
+        if not state.usage_reported:
             return None
-        level = self.session.target.level
+        details = self.session.usage_details(state.usage)
+        if details is None:
+            return None
+        usage = state.usage
         now = time.monotonic()
         generating = now - (self.first_output_at or self.started_at)
-        cost, currency = self.catalog.cost(level.provider, level.model, self.usage)
         return UsageEvent(
             {
-                "prompt_tokens": self.usage.prompt_tokens,
-                "completion_tokens": self.usage.completion_tokens,
-                "total_tokens": self.usage.total_tokens,
-                "reasoning_tokens": self.usage.reasoning_tokens,
-                "cached_tokens": self.usage.cached_tokens,
-                "co2_grams": self.usage.co2_grams,
-                "provider": level.provider,
-                "model": level.model,
-                "cost": cost,
-                "currency": currency,
+                "prompt_tokens": usage.prompt_tokens,
+                "completion_tokens": usage.completion_tokens,
+                "total_tokens": usage.total_tokens,
+                "reasoning_tokens": usage.reasoning_tokens,
+                "cached_tokens": usage.cached_tokens,
+                "co2_grams": usage.co2_grams,
+                **details,
                 "elapsed_seconds": round(now - self.started_at, 2),
                 "tokens_per_second": (
-                    round(self.usage.completion_tokens / generating, 1)
-                    if self.usage.completion_tokens and generating > 0
+                    round(usage.completion_tokens / generating, 1)
+                    if usage.completion_tokens and generating > 0
                     else None
                 ),
             }

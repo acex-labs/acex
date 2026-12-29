@@ -6,11 +6,13 @@ from unittest.mock import AsyncMock
 
 import mcp.types as mt
 import pytest
+from acex.ai_ops.ai_ops import ANALYSIS_LOCAL_TOOLS, CHAT_LOCAL_TOOLS
 from acex.ai_ops.config import AIModelConfig
-from acex.ai_ops.events import NavigateEvent, PlanEvent, ToolCallEvent, UsageEvent
-from acex.ai_ops.loop import FINAL_ANSWER_NUDGE, NO_ANSWER, TOOL_CALL_AS_TEXT, ToolSyntaxFilter
-from acex.ai_ops.tools import ANALYSIS_LOCAL_TOOLS, CHAT_LOCAL_TOOLS, LOCAL_TOOLS, Toolbox
-from acex.ai_ops.types import AssistantRound, Message, RoundState, TextDelta, ToolCall, ToolResult, Usage
+from acex.ai_ops.navigate import NavigateEvent
+from acex_ai.events import PlanEvent, ToolCallEvent, UsageEvent
+from acex_ai.loop import FINAL_ANSWER_NUDGE, NO_ANSWER, TOOL_CALL_AS_TEXT, ToolSyntaxFilter
+from acex_ai.tools import Toolbox
+from acex_ai.types import AssistantRound, Message, RoundState, TextDelta, ToolCall, ToolResult, Usage
 from ai_ops_fakes import FakeAdapter, manager
 
 pytestmark = pytest.mark.anyio
@@ -137,9 +139,9 @@ class TestUsage:
 
 class TestLocalTools:
     def test_offered_per_task(self):
-        assert "plan" in CHAT_LOCAL_TOOLS and "plan" in ANALYSIS_LOCAL_TOOLS
-        assert "navigate_to" in CHAT_LOCAL_TOOLS and "navigate_to" not in ANALYSIS_LOCAL_TOOLS
-        assert set(CHAT_LOCAL_TOOLS) | set(ANALYSIS_LOCAL_TOOLS) <= set(LOCAL_TOOLS)
+        chat = [tool.spec.name for tool in CHAT_LOCAL_TOOLS]
+        analysis = [tool.spec.name for tool in ANALYSIS_LOCAL_TOOLS]
+        assert chat == ["plan", "navigate_to"] and analysis == ["plan"]
 
     async def test_offered_without_mcp(self):
         p1 = FakeAdapter([TextDelta("ok")])

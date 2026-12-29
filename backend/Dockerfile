@@ -5,6 +5,7 @@ RUN apt-get update && apt-get install -y libpq-dev gcc git && rm -rf /var/lib/ap
 
 # Local dependencies
 COPY devkit/ /deps/devkit/
+COPY ai/ /deps/ai/
 COPY client/ /deps/client/
 COPY drivers/cisco-iosxe-cli/ /deps/cisco-iosxe-cli/
 COPY drivers/cisco-ios-cli/ /deps/cisco-ios-cli/
@@ -38,7 +39,8 @@ RUN sed -i 's|acex-devkit = .*|acex-devkit = ">=2"|' /deps/cisco-iosxe-cli/pypro
     sed -i 's|acex-devkit = .*|acex-devkit = ">=2"|' /deps/cisco-smb-cli/pyproject.toml && \
     sed -i 's|acex-devkit = .*|acex-devkit = ">=2"|' /deps/waystream-ibos-cli/pyproject.toml && \
     sed -i 's|acex-devkit = .*|acex-devkit = ">=2"|' /deps/backend/pyproject.toml && \
-    pip install --no-cache-dir -c /deps/constraints.txt /deps/devkit /deps/client /deps/cisco-iosxe-cli /deps/cisco-ios-cli /deps/juniper-junos-cli /deps/fortinet-fortios-cli /deps/cisco-smb-cli /deps/waystream-ibos-cli /deps/backend[vault]
+    sed -i 's|acex-ai = .*|acex-ai = ">=0"|' /deps/backend/pyproject.toml && \
+    pip install --no-cache-dir -c /deps/constraints.txt /deps/devkit /deps/ai /deps/client /deps/cisco-iosxe-cli /deps/cisco-ios-cli /deps/juniper-junos-cli /deps/fortinet-fortios-cli /deps/cisco-smb-cli /deps/waystream-ibos-cli /deps/backend[vault]
 
 
 ARG BUILD_ID=""

@@ -5,12 +5,13 @@ import logging
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 
+from acex_ai.types import StreamEvent, Turn, Usage
+
 from .adapters import ModelAdapter
 from .catalog import ModelCatalog
 from .config import AIChainLevel, AIOpsSettings
 from .endpoints import Endpoints
 from .errors import AllLevelsExhaustedError, ProviderError
-from .types import StreamEvent, Turn
 
 logger = logging.getLogger("acex.ai_ops")
 
@@ -142,6 +143,14 @@ class ModelSession:
         self.candidates = candidates
         self.pinned = pinned
         self.target: Target | None = None
+
+    def usage_details(self, usage: Usage) -> dict | None:
+        """Who answered and what it cost; None while no level has answered."""
+        if self.target is None:
+            return None
+        level = self.target.level
+        cost, currency = self.router.catalog.cost(level.provider, level.model, usage)
+        return {"provider": level.provider, "model": level.model, "cost": cost, "currency": currency}
 
     async def stream(self, turn: Turn) -> AsyncIterator[StreamEvent]:
         if self.target is not None:

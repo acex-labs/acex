@@ -4,10 +4,10 @@ import json
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from acex_ai.types import ToolCall
 from openai import APIConnectionError, APIError, APIStatusError, AsyncOpenAI
 
 from ..errors import ProviderError
-from ..types import ToolCall
 from .base import ModelAdapter
 
 #: Request fields a provider names when it refuses a feature rather than the

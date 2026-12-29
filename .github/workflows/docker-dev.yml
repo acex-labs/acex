@@ -39,7 +39,7 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        component: [backend, client, devkit, mcp, worker]
+        component: [backend, client, devkit, ai, mcp, worker]
         include:
           - component: backend
             working-dir: ./backend
@@ -47,6 +47,8 @@ jobs:
             working-dir: ./client
           - component: devkit
             working-dir: ./devkit
+          - component: ai
+            working-dir: ./ai
           - component: mcp
             working-dir: ./mcp
           - component: worker
