@@ -10,6 +10,7 @@ from acex_client.auth import NullAuthProvider
 from acex_client.exceptions import AcexConflictError
 from acex_client.http import RestClient
 from acex_client.resources.workers import Workers
+from acex_devkit.models.ai_run import AgentEvents, AgentRound
 from acex_devkit.models.worker import WorkerConnectRequest
 from httpx import Response
 from pydantic import BaseModel
@@ -123,3 +124,46 @@ def test_job_types_lists_job_types_and_queues(workers):
     [job_type] = workers.job_types()
 
     assert (job_type.name, job_type.queue) == ("acex.ztp.discover", "acex.ztp")
+
+
+STEP = {
+    "run_id": 3,
+    "step": 2,
+    "agent_name": "noc",
+    "conversation": [{"kind": "message", "role": "user", "text": "Check the core."}],
+    "loop_state": {"phase": "tools", "rounds": 1},
+    "max_rounds": 25,
+    "access_token": "agent-token",
+    "mcp_server_url": "http://mcp:8000/mcp",
+}
+
+
+@respx.mock
+def test_an_ai_run_step_is_what_the_worker_runs_it_with(workers):
+    respx.get(f"{API}/workers/ai_runs/3/steps/2").mock(return_value=Response(200, json=STEP))
+
+    step = workers.ai_runs.step(run_id=3, step=2)
+
+    assert (step.agent_name, step.loop_state.rounds, step.access_token) == ("noc", 1, "agent-token")
+
+
+@respx.mock
+def test_a_round_is_read_to_the_end_as_events(workers):
+    lines = '{"kind": "text", "text": "Hi"}\n\n{"kind": "usage", "prompt_tokens": 3}\n'
+    route = respx.post(f"{API}/workers/ai_runs/3/round").mock(return_value=Response(200, text=lines))
+
+    events = workers.ai_runs.round(3, AgentRound(step=2, tool_choice="none"))
+
+    assert events == [{"kind": "text", "text": "Hi"}, {"kind": "usage", "prompt_tokens": 3}]
+    assert json.loads(route.calls[0].request.content)["tool_choice"] == "none"
+    assert route.calls[0].request.extensions["timeout"]["read"] == workers.ai_runs.ROUND_TIMEOUT
+
+
+@respx.mock
+def test_events_are_added_to_the_transcript(workers):
+    route = respx.post(f"{API}/workers/ai_runs/3/events").mock(return_value=Response(204))
+
+    events = [{"kind": "plan", "data": {"steps": []}}]
+    workers.ai_runs.events(run_id=3, payload=AgentEvents(step=2, events=events))
+
+    assert json.loads(route.calls[0].request.content) == {"step": 2, "events": events}

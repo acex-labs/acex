@@ -1,8 +1,8 @@
 # AI agents
 
 Ideas and decisions for AI agents managed in ACEX. The agents themselves (step 1 under [Steps](#steps)) are built on
-`feat/ai-agents`; the backend of runs (steps 2 and 3) on `feat/ai-agent-runs`, where the worker's handler and the pages
-are next. Points still to settle are under [Open](#open).
+`feat/ai-agents`; runs (steps 2 and 3), in the backend and the worker, on `feat/ai-agent-runs`, where the pages are
+next. Points still to settle are under [Open](#open).
 
 ## Why
 
@@ -152,6 +152,12 @@ Transcripts hold what the agent read, so how long they are kept is a setting; th
   tool loop stands, the agent's token and the MCP server; `POST /workers/ai_runs/{id}/round` is the model gateway,
   streaming the round as lines of JSON; `POST /workers/ai_runs/{id}/events` writes the transcript. The step's job
   succeeds with the loop's state.
+- The worker's handler (`acex_worker.handlers.ai_agent_step`) takes one step of `acex_ai.loop.ToolLoop`. It offers the
+  MCP server's tools, called with the agent's token and the session `ai-run-<id>` so the run's calls are one session in
+  the audit log, and two local tools: `plan` and `report`. A report that does not fit `Report` goes back to the model
+  as the tool's error. What the step adds is written to the transcript as it happens, so a tool call shows as running
+  while it runs. Without an MCP server, or when it cannot be reached, the step fails: an agent without tools could only
+  guess. The MCP server's address is the backend's `ACEX_AI_OPS_MCP_SERVER_URL`, so workers must reach it too.
 - **The model sees only the transcript as stored**: the gateway builds the round's conversation from `ai_run_event`, not
   from what the worker sends, so the transcript is exactly what the model was given.
 - The run is pinned to the level of the agent's chain that answered its first round (`provider`, `model` and
@@ -161,8 +167,8 @@ Transcripts hold what the agent read, so how long they are kept is a setting; th
   without a report is stopped: the loop's closing round answers in prose, which cannot call `report`.
 - No JSON columns: what has a structure is columns and child tables (`ai_agent_model` for an agent's chain,
   `ai_run_tool_call`, `ai_run_plan_step`, `ai_finding`, `ai_finding_node`, the loop's state as `loop_*` columns), since
-  databases differ in how they support JSON. Tool arguments and a provider's reasoning state have no structure of their own and are serialized text the
-  database never looks into. The API still gives each entry as `kind` and `data`.
+  databases differ in how they support JSON. Tool arguments and a provider's reasoning state have no structure of their
+  own and are serialized text the database never looks into. The API still gives each entry as `kind` and `data`.
 - The nodes, sites and regions of a run are taken from the arguments of its tool calls (`node_id`, `node_ids`, `site`,
   `region`), not from their results: what the agent asked about, not every node a list returned.
 

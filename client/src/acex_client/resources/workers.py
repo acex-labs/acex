@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+
+from acex_devkit.models.ai_run import AgentEvents, AgentRound, AgentStep
 from acex_devkit.models.job import JobFailure, JobResponse, JobState, JobSummary, JobUpdate
 from acex_devkit.models.worker import JobTypeInfo, WorkerConnection, WorkerConnectRequest
 from pydantic import BaseModel
@@ -43,6 +46,36 @@ class Jobs(Resource, ListMixin, ActionMixin):
         return self.report(job_id=job_id, payload=payload)
 
 
+class AIRunSteps(Resource, ActionMixin):
+    """The steps of AI agents' runs — `/workers/ai_runs`. A worker runs a step with what `step()` gives, asks the
+    backend's model gateway for its round with `round()`, and writes the transcript with `events()`."""
+
+    path = "/workers/ai_runs"
+    #: Seconds a round may take: a reasoning model can think a long while before it answers.
+    ROUND_TIMEOUT = 600.0
+
+    @action("GET", "{run_id}/steps/{step}")
+    def step(self, run_id: int, step: int) -> AgentStep:
+        """What the step runs with, the agent's token among it. A run that is not at this step raises
+        AcexConflictError."""
+
+    @action("POST", "{run_id}/events")
+    def events(self, run_id: int, payload: AgentEvents) -> None:
+        """Add entries to the run's transcript."""
+
+    def round(self, run_id: int, payload: AgentRound) -> list[dict]:
+        """One model round, as `acex_ai.codec.Codec` events, read to the end. A model that failed ends them with an
+        event of kind `error`."""
+        text = self.rest.request(
+            "POST",
+            f"{self.path}/{run_id}/round",
+            json=payload.model_dump(mode="json"),
+            raw=True,
+            timeout=self.ROUND_TIMEOUT,
+        )
+        return [json.loads(line) for line in text.splitlines() if line.strip()]
+
+
 class Workers(Resource, ActionMixin):
     """Workers — `/workers`."""
 
@@ -51,6 +84,7 @@ class Workers(Resource, ActionMixin):
     def __init__(self, rest: RestClient):
         super().__init__(rest)
         self.jobs = Jobs(rest)
+        self.ai_runs = AIRunSteps(rest)
 
     @action("POST", "connect")
     def connect(self, payload: WorkerConnectRequest) -> WorkerConnection:

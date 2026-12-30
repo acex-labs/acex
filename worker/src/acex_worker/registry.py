@@ -5,6 +5,7 @@ class to handle the job event.
 
 from acex_devkit.models.actions import ACTIONS
 
+from acex_worker.handlers.ai_agent_step import HandleAgentStep
 from acex_worker.handlers.cve_sync import CveSyncHandler
 from acex_worker.handlers.execute import HandleAction, HandleExecute
 from acex_worker.handlers.patch import HandlePatchApply, HandlePatchRender
@@ -35,4 +36,5 @@ HANDLERS = {
     "acex.operations.workflow.assert": HandleWorkflowAssert,
     "acex.operations.workflow.condition": HandleWorkflowCondition,
     "acex.cve.sync": CveSyncHandler,
+    "acex.ai.agent_step": HandleAgentStep,
 }

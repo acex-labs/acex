@@ -16,6 +16,7 @@ packages = [
 python = "^3.13"
 acex-client = { path = "../client", develop = true }
 acex-devkit = { path = "../devkit", develop = true }
+acex-ai = { path = "../ai", develop = true }
 celery = ">=5.5"
 icmplib = "^3.0"
 requests = "^2.31.0"

@@ -36,6 +36,15 @@ queues that carry the job types it has code for.
 | `ACEX_BROKER_TLS_CA_FILE` | CA bundle that the broker's certificate is checked against, when the API says to use TLS. Default: the system's trusted roots. |
 | `ACEX_BROKER_TLS_CERT_FILE`, `ACEX_BROKER_TLS_KEY_FILE` | Client certificate and key to present to the broker, for a broker or gateway that requires one. Set both or neither. They are read at every reconnect, so a renewed certificate is used without a restart. |
 
+## AI agents
+
+A step of an AI agent's run (`acex.ai.agent_step`, queue `acex.ai`) is one model round and the tool calls it made.
+The worker asks the backend for the step (`GET /api/v1/workers/ai_runs/{id}/steps/{n}`), gets the model's round
+through the backend (`POST .../round`: provider keys stay in the backend) and calls ACE-X's tools through the MCP
+server with the agent's own token, which the backend hands out for the step. What the step adds is written to the
+run's transcript (`POST .../events`) as it happens. The worker's service account needs `ai.agents.report`, and the
+worker must reach the MCP server at the backend's `ACEX_AI_OPS_MCP_SERVER_URL`.
+
 ## CVE sync
 
 A sync job (`acex.cve.sync`) brings the CVEs of CPE products, e.g. `cpe:2.3:o:cisco:ios_xe`, up to date with NVD.

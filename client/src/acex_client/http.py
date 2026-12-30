@@ -119,9 +119,13 @@ class RestClient:
         params: dict[str, Any] | None = None,
         json: Any = None,
         raw: bool = False,
+        timeout: float | None = None,
     ) -> Any:
+        """`timeout`, in seconds, replaces the client's for this request."""
         try:
-            response = self._client.request(method, path, params=params, json=json)
+            response = self._client.request(
+                method, path, params=params, json=json, timeout=httpx.USE_CLIENT_DEFAULT if timeout is None else timeout
+            )
         except httpx.TimeoutException as e:
             raise AcexTimeoutError(str(e)) from e
         except httpx.ConnectError as e:
