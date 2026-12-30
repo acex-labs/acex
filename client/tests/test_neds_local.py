@@ -268,3 +268,11 @@ def test_installed_version_returns_the_local_version(mock_eps, neds):
     mock_eps.return_value = _make_eps({"CiscoIOS": {"package_name": "acex-driver-cisco-iosxe-cli", "version": "1.0.0"}})
     assert neds.installed_version("CiscoIOS") == "1.0.0"
     assert neds.installed_version("Nonexistent") is None
+
+
+@respx.mock
+def test_install_says_so_when_the_backend_has_no_wheel_of_the_ned(neds):
+    # A NED installed in the backend from source has no wheel; nothing is downloaded.
+    with pytest.raises(AcexNedInstallError, match="no wheel of NED"):
+        neds.install(CISCO_NED.model_copy(update={"filename": None}))
+    assert not respx.calls
