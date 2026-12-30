@@ -1,4 +1,4 @@
-"""Events the AI Ops streams yield next to the answer text.
+"""Events a tool loop yields next to the answer text.
 
 Everything that is not the assistant's prose arrives as one of these, so the
 API layer can send it as a typed SSE event and the UI can render it as its own
@@ -39,14 +39,3 @@ class ToolCallEvent:
     name: str
     status: str
     error: str | None = None
-
-
-@dataclass(slots=True)
-class NavigateEvent:
-    """A page the assistant suggests opening.
-
-    The frontend renders it as a link the user must click — navigation is
-    never automatic.
-    """
-
-    data: dict

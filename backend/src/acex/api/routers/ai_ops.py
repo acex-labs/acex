@@ -3,12 +3,13 @@ import logging
 from typing import Literal
 
 from acex.ai_ops.delegation import DelegationError
-from acex.ai_ops.events import NavigateEvent, PlanEvent, ToolCallEvent, UsageEvent
+from acex.ai_ops.navigate import NavigateEvent
 from acex.ai_ops.web_ui_context import WEB_UI_SYSTEM_PROMPTS
 from acex.api import auth as _auth
 from acex.api.auth import get_bearer_token
 from acex.audit.requests import SESSION_HEADER, session_id_from
 from acex.constants import BASE_URL
+from acex_ai.events import PlanEvent, ToolCallEvent, UsageEvent
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
@@ -88,7 +89,7 @@ def create_router(automation_engine):
         # Per-task chain overview so the frontend can pre-select defaults
         chains = {
             task: [{"provider": lvl.provider, "model": lvl.model} for lvl in aiom.settings.chain_for(task)]
-            for task in ("default", "chat", "analysis")
+            for task in ("default", "chat", "analysis", "agent")
             if aiom.settings.chains.get(task) or task == "default"
         }
 

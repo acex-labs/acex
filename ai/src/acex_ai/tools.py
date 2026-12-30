@@ -1,0 +1,144 @@
+"""The tools a model is offered: local ones handled in-process, and the MCP server's."""
+
+import json
+from collections.abc import AsyncIterator
+
+from fastmcp import Client
+
+from .events import PlanEvent, ToolCallEvent
+from .types import ToolCall, ToolResult, ToolSpec
+
+#: Commits the model to an approach before acting. The steps become a
+#: checklist in the UI that the following tool calls tick off. Planning also
+#: improves the work: naming the lookups up front is what turns "this might
+#: affect downstream devices" into actually checking each neighbour.
+PLAN_TOOL = ToolSpec(
+    name="plan",
+    description=(
+        "State the lookups you are about to make, before making them. Call this FIRST "
+        "whenever answering will take more than one tool call — for example a "
+        "configuration change whose impact depends on other devices, where you need to "
+        "work out which neighbours to check and then check each one. Listing the steps "
+        "is how you commit to verifying something instead of speculating about it. "
+        "The steps are shown to the user as a checklist which ticks off as you go, so "
+        "do not repeat the plan in your reply text. Skip this tool for anything a "
+        "single lookup answers."
+    ),
+    parameters={
+        "type": "object",
+        "properties": {
+            "goal": {
+                "type": "string",
+                "description": "One short line naming what you are trying to establish.",
+            },
+            "steps": {
+                "type": "array",
+                "description": (
+                    "The steps, in the order you will do them. Be concrete: name the "
+                    "device, port or snapshot each step concerns rather than writing "
+                    "'check the neighbours'. If a step depends on what an earlier step "
+                    "returns, say so in its description."
+                ),
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "description": {
+                            "type": "string",
+                            "description": "What this step establishes, in a few words.",
+                        },
+                        "tool": {
+                            "type": "string",
+                            "description": (
+                                "The tool you intend to use for this step, if you already "
+                                "know which one. Use the exact tool name."
+                            ),
+                        },
+                    },
+                    "required": ["description"],
+                },
+            },
+        },
+        "required": ["steps"],
+    },
+)
+
+
+class LocalTool:
+    """A tool handled in-process, never forwarded to MCP, so it works when MCP is unconfigured or unreachable. A
+    subclass gives its `spec` and runs a call whose arguments are a JSON object."""
+
+    spec: ToolSpec
+
+    async def run(self, call: ToolCall) -> AsyncIterator:
+        """Yields events for the UI, and the ToolResult for the model last."""
+        raise NotImplementedError
+        yield
+
+    @staticmethod
+    def shown(call: ToolCall, note: str) -> ToolResult:
+        """The result of a tool whose effect is something shown to the user."""
+        return ToolResult(call.id, call.name, json.dumps({"status": "shown_to_user", "note": note}))
+
+
+class PlanTool(LocalTool):
+    spec = PLAN_TOOL
+
+    async def run(self, call: ToolCall):
+        steps = [step for step in (call.arguments.get("steps") or []) if isinstance(step, dict)]
+        yield PlanEvent(call.arguments.get("goal"), steps)
+        yield self.shown(
+            call,
+            "The plan is now a checklist in the UI. Carry out step one; the checklist "
+            "ticks off as you call each tool. Don't restate the plan in your reply — "
+            "report what you found. If a lookup changes the picture, follow the new "
+            "lead rather than the original list.",
+        )
+
+
+class Toolbox:
+    """The tools of one request and how to run a call to each."""
+
+    def __init__(self, local: tuple[LocalTool, ...] = (), mcp: Client | None = None, mcp_tools: list | None = None):
+        self.mcp = mcp
+        self.local = {tool.spec.name: tool for tool in local}
+        self.specs = [self.from_mcp(tool) for tool in mcp_tools or []] + [tool.spec for tool in local]
+
+    @staticmethod
+    def from_mcp(tool) -> ToolSpec:
+        """MCP calls the JSON schema `inputSchema`; providers call it `parameters`."""
+        return ToolSpec(tool.name, tool.description or "", tool.inputSchema or {"type": "object", "properties": {}})
+
+    async def run(self, call: ToolCall):
+        """Run one call. Yields UI events, and the ToolResult for the model last."""
+        if call.arguments is None:
+            yield ToolResult(call.id, call.name, self.encode({"error": "arguments were not a valid JSON object"}))
+            return
+
+        if call.name in self.local:
+            async for item in self.local[call.name].run(call):
+                yield item
+            return
+
+        if self.mcp is None:
+            yield ToolCallEvent(call.name, "error", "MCP tool server unavailable")
+            yield ToolResult(call.id, call.name, self.encode({"error": "MCP tool server unavailable"}))
+            return
+
+        yield ToolCallEvent(call.name, "running")
+        try:
+            result = await self.mcp.call_tool(call.name, arguments=call.arguments)
+        except Exception as exc:
+            yield ToolCallEvent(call.name, "error", str(exc))
+            yield ToolResult(call.id, call.name, self.encode({"error": str(exc)}))
+            return
+        text = "".join(c.text for c in result.content if hasattr(c, "text")).strip()
+        try:
+            output = json.loads(text)
+        except json.JSONDecodeError:
+            output = text
+        yield ToolCallEvent(call.name, "ok")
+        yield ToolResult(call.id, call.name, self.encode(output))
+
+    @staticmethod
+    def encode(value) -> str:
+        return json.dumps(value)

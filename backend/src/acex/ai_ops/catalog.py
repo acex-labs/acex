@@ -3,10 +3,11 @@
 import logging
 import time
 
+from acex_ai.types import Usage
+
 from .config import AIModelConfig, AIOpsSettings, AIProvider
 from .endpoints import Endpoints
 from .errors import ProviderError
-from .types import Usage
 
 logger = logging.getLogger("acex.ai_ops")
 

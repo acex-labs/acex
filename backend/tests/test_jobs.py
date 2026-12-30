@@ -87,6 +87,7 @@ class TestRouting:
         assert queue_for("acex.ztp.provision") == "acex.ztp"
         assert queue_for("acex.operations.execute") == "acex.operations"
         assert queue_for("acex.cve.sync") == "acex.cve"
+        assert queue_for("acex.ai.agent_step") == "acex.ai"
 
     def should_refuse_a_job_type_no_queue_carries(self):
         with pytest.raises(UnroutedJobType):
@@ -121,7 +122,7 @@ class TestProducer:
         # Workers declare the same queues; RabbitMQ refuses a second declaration
         # with different arguments, so this is part of the contract with them.
         queues = {queue.name: queue for queue in JobProducer(RabbitMQSettings(host="rabbitmq"))._app.conf.task_queues}
-        assert set(queues) == {"acex.ztp", "acex.operations", "acex.cve"}
+        assert set(queues) == {"acex.ztp", "acex.operations", "acex.cve", "acex.ai"}
         assert all(queue.durable and queue.queue_arguments is None for queue in queues.values())
 
     def should_declare_every_queue_without_publishing(self):
@@ -130,8 +131,8 @@ class TestProducer:
         producer = JobProducer(RabbitMQSettings(host="rabbitmq"))
         producer._app.conf.broker_url = "memory://"
 
-        assert producer.declare_queues() == ["acex.ztp", "acex.operations", "acex.cve"]
-        assert sorted(Channel.queues) == ["acex.cve", "acex.operations", "acex.ztp"]
+        assert producer.declare_queues() == ["acex.ztp", "acex.operations", "acex.cve", "acex.ai"]
+        assert sorted(Channel.queues) == ["acex.ai", "acex.cve", "acex.operations", "acex.ztp"]
 
     def should_send_the_job_id_to_its_queue(self):
         # Through Celery's whole publish path, on kombu's in-memory broker.

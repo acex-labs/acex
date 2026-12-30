@@ -5,12 +5,13 @@ import logging
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 
+from acex_ai.types import StreamEvent, Turn, Usage
+
 from .adapters import ModelAdapter
 from .catalog import ModelCatalog
 from .config import AIChainLevel, AIOpsSettings
 from .endpoints import Endpoints
 from .errors import AllLevelsExhaustedError, ProviderError
-from .types import StreamEvent, Turn
 
 logger = logging.getLogger("acex.ai_ops")
 
@@ -65,9 +66,21 @@ class ModelRouter:
                 model_override.split("/", 1) if "/" in model_override else (chain[0].provider, model_override)
             )
             chain = [AIChainLevel(provider=provider, model=model)]
-        return [
-            Target(level, self.endpoints.adapter(self.settings.provider_for(level), level.model)) for level in chain
-        ]
+        return [self.target(level) for level in chain]
+
+    def session_over(
+        self, task: str, levels: list[AIChainLevel], answered: AIChainLevel | None = None
+    ) -> "ModelSession":
+        """A session over a chain of its own, such as an agent's. A request that goes on over several sessions, as a
+        run of an agent does a step at a time, gives the level that `answered` its first round: the session stays on
+        it, since the conversation is tied to it."""
+        session = ModelSession(self, task, [self.target(level) for level in levels], pinned=False)
+        if answered is not None:
+            session.target = self.target(answered)
+        return session
+
+    def target(self, level: AIChainLevel) -> Target:
+        return Target(level, self.endpoints.adapter(self.settings.provider_for(level), level.model))
 
     async def stream(self, target: Target, turn: Turn) -> AsyncIterator[StreamEvent]:
         """One round against one model, cut down as far as the model needs."""
@@ -142,6 +155,14 @@ class ModelSession:
         self.candidates = candidates
         self.pinned = pinned
         self.target: Target | None = None
+
+    def usage_details(self, usage: Usage) -> dict | None:
+        """Who answered and what it cost; None while no level has answered."""
+        if self.target is None:
+            return None
+        level = self.target.level
+        cost, currency = self.router.catalog.cost(level.provider, level.model, usage)
+        return {"provider": level.provider, "model": level.model, "cost": cost, "currency": currency}
 
     async def stream(self, turn: Turn) -> AsyncIterator[StreamEvent]:
         if self.target is not None:

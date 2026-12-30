@@ -61,6 +61,7 @@ SERVICE_HOLDS = frozenset(
         "collection.read",
         "collection.report",
         "ztp.read",
+        "ai.agents.report",
     }
 )
 

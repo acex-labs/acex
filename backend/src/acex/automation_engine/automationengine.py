@@ -2,7 +2,10 @@ import logging.config
 import warnings
 from typing import TYPE_CHECKING
 
+from acex.ai_agents import AIAgentManager
+from acex.ai_agents.runs import AIRuns
 from acex.ai_ops import AIOpsManager
+from acex.ai_ops.organization import OrganizationContext
 from acex.api.api import Api
 from acex.audit import AuditLog, RequestRecorder
 from acex.automation_engine.integrations import Integrations
@@ -107,6 +110,8 @@ class AutomationEngine:
         self.config_compiler = ConfigCompiler(self.db)
         self.mgmt_con_manager = ManagementConnectionManager(self.db)
         self.software_policies = SoftwarePolicyManager(self.db)
+        # What the administrators tell every AI about the organization.
+        self.organization_context = OrganizationContext(self.db)
         self.hardware_models = HardwareModelManager(self.db)
         self.influxdb_settings = self.settings.influxdb
         # Nothing connects to RabbitMQ until the first job is published.
@@ -170,6 +175,10 @@ class AutomationEngine:
         self.credential_manager = None
         # Built in create_app(), with the credential manager it reads tokens through.
         self.git_sync = None
+        # Built in create_app(), with the credential manager that keeps the secrets of the agents' clients.
+        self.ai_agents = None
+        # Built in create_app(), with the agents it runs.
+        self.ai_runs = None
 
         self._run_migrations()
 
@@ -214,14 +223,25 @@ class AutomationEngine:
         self.inventory.credential_manager = self.credential_manager
         # Reads its tokens through the credential manager, so it is built with it.
         self.git_sync = GitSyncManager(self.db, self.config_compiler, self.credential_manager, self.settings.git_sync)
+        # Keeps the secrets of the agents' clients in the credential manager, so it is built with it too.
+        self.ai_agents = AIAgentManager(self.db, self.credential_manager, self.settings.ai_ops)
+        if self.ai_runs is not None:
+            self.jobs.on_finished.remove(self.ai_runs.finished)
+        self.ai_runs = AIRuns(self.db, self.jobs, self.ai_agents, self.current_ai, self.settings.ai_ops)
         if not hasattr(self, "ai_ops_manager") and self.settings.ai_ops.enabled:
-            self.ai_ops_manager = AIOpsManager(settings=self.settings.ai_ops)
+            self.ai_ops_manager = AIOpsManager(
+                settings=self.settings.ai_ops, organization=self.organization_context.text
+            )
         if hasattr(self, "ai_ops_manager") and self.settings.authenticated and not self.settings.ai_ops.token_exchange:
             logging.getLogger("acex.ai_ops").warning(
                 "The AI assistant will answer no one: OIDC is on, and it needs a client to exchange tokens with. Set "
                 "ACEX_AI_OPS_TOKEN_EXCHANGE__CLIENT_ID and ACEX_AI_OPS_TOKEN_EXCHANGE__CLIENT_SECRET."
             )
         return self.api.create_app(self)
+
+    def current_ai(self) -> "AIOpsManager | None":
+        """The AI, or None while no provider is configured."""
+        return getattr(self, "ai_ops_manager", None)
 
     # ------------------------------------------------------------------
     # Code-level configuration: things only an integrator's app.py can express
@@ -307,7 +327,7 @@ class AutomationEngine:
                 "to ae.ai_ops(), or set ACEX_AI_OPS_* env vars (see docs/examples/ai_ops.md)."
             )
         self.settings.ai_ops = settings
-        self.ai_ops_manager = AIOpsManager(settings=settings)
+        self.ai_ops_manager = AIOpsManager(settings=settings, organization=self.organization_context.text)
 
     def set_influxdb(self, url: str, version: str = "v3", **output):
         """Deprecated: use Settings(influxdb=InfluxDBSettings(...)) or ACEX_INFLUXDB_*.

@@ -182,6 +182,12 @@ still read and write the inventory, so treat every such token as full access to 
 | `ztp.write` | change the zero-touch settings, approve or reject discovered devices, and enroll, provision, reset or cancel them |
 | `ai.read` | list the AI providers and their models |
 | `ai.use` | ask the AI assistant, and have it analyse a configuration |
+| `ai.settings.write` | write the organization context: what every AI is told about the organization |
+| `ai.agents.read` | read the AI agents: their persona, models, limits and identity |
+| `ai.agents.write` | create, change and delete AI agents, set the secret of their client and check their identity |
+| `ai.agents.runs.read` | read the runs of AI agents and their transcripts, which hold what the agents read |
+| `ai.agents.run` | run an AI agent on a task now, and cancel its runs |
+| `ai.agents.report` | run the steps of AI agents' runs, as a worker: get an agent's token, ask for model rounds and write the transcript |
 | `bug_reports.write` | send a bug report or a feature request |
 <!-- permissions:end -->
 
@@ -200,6 +206,11 @@ nothing changes while `ACEX_AUTHZ_OPERATIONS_MODE` is `off`, `log` writes a line
 `enforce` limits them. A role that holds `operations.*` or `*` already holds it. A role that lists `operations.jobs` by
 name does not, so add `operations.jobs.all` to the roles whose people should keep seeing everyone's jobs before you
 enforce. The runs under Operations and Workflows have permissions of their own, which this does not change.
+
+The runs of AI agents are shared, as the agents are: `ai.agents.runs.read` reads every run, whoever started it. A run's
+transcript holds what the agent read with its own roles, so whoever holds `ai.agents.runs.read` sees what the agent was
+allowed to read, which can be more than their own roles allow. Give it with the agents' roles in mind. Workers run the
+steps of a run with `ai.agents.report`, which hands out the agent's token; `*.report` covers it.
 
 `audit.read` lets a person read the audit log under Activity, which records who started, queued again, cancelled and
 deleted jobs, and who decided what about a vulnerability. `vulnerabilities.accept_risk` lets a person grant a
@@ -391,6 +402,11 @@ ACEX_AI_OPS_TOKEN_EXCHANGE__CLIENT_SECRET=...
 The client is confidential, has standard token exchange on (`standard.token.exchange.enabled`, Keycloak 26.2 or later)
 and is in the audience of the web interface's tokens (an audience mapper on the client `acex`). Without these settings,
 and with OIDC on, the assistant answers no one (503) and the API warns about it when it starts.
+
+The identity provider exchanges a token only while the person's session behind it is active, though the API accepts
+the token until it expires. Keep the session's idle timeout longer than the access token's lifetime (in Keycloak,
+**SSO Session Idle** longer than **Access Token Lifespan**), or the assistant stops answering before the token runs
+out. When that happens it answers 401, *Your session at the identity provider has ended: log in again.*
 
 **AI clients over MCP** (Claude, Cursor and the like). A person logs in to the MCP server through the public client
 `acex-mcp`, with PKCE, and the server passes the token on to ACEX. Set where clients reach the server, so that it tells

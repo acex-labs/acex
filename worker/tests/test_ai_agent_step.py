@@ -1,0 +1,201 @@
+"""A step of an AI agent's run: one round through the backend's gateway, the tool calls it made as the agent, and the
+entries it adds to the run's transcript, in the order they happened."""
+
+from types import SimpleNamespace
+
+import pytest
+from acex_devkit.models.ai_run import AgentStep
+from acex_worker.handlers.ai_agent_step import HandleAgentStep
+from acex_worker.registry import HANDLERS
+
+TASK = {"kind": "message", "role": "user", "text": "Check the core switches."}
+
+
+def step(**changes) -> AgentStep:
+    fields = {
+        "run_id": 3,
+        "step": 1,
+        "agent_name": "noc",
+        "conversation": [{"kind": "message", "role": "system", "text": "You are the NOC."}, TASK],
+        "max_rounds": 25,
+        "access_token": "agent-token",
+        "mcp_server_url": "http://mcp:8000/mcp",
+    }
+    return AgentStep(**{**fields, **changes})
+
+
+def calls(*calls) -> list[dict]:
+    """A round in which the model made these tool calls: (name, arguments)."""
+    return [
+        {"kind": "tool_call", "id": f"c{i}", "name": name, "arguments": arguments, "raw_arguments": ""}
+        for i, (name, arguments) in enumerate(calls)
+    ] + [{"kind": "usage", "prompt_tokens": 10, "completion_tokens": 5}]
+
+
+class FakeAIRuns:
+    """The backend's `/workers/ai_runs`, as `client.workers.ai_runs` reaches it."""
+
+    def __init__(self, step: AgentStep, rounds: list[list[dict]]):
+        self.spec = step
+        self.rounds = list(rounds)
+        self.asked: list = []
+        self.written: list = []
+
+    def step(self, run_id, step):
+        assert (run_id, step) == (self.spec.run_id, self.spec.step)
+        return self.spec
+
+    def round(self, run_id, request):
+        self.asked.append(request)
+        return self.rounds.pop(0)
+
+    def events(self, run_id, payload):
+        assert payload.step == self.spec.step
+        self.written.extend((event.kind, event.data) for event in payload.events)
+
+
+class FakeMcp:
+    """An MCP session with one tool, `get_node`, that answers every call with `{"hostname": "core-1"}`."""
+
+    TOOLS = [SimpleNamespace(name="get_node", description="A node.", inputSchema={"type": "object"})]
+
+    def __init__(self):
+        self.called: list = []
+
+    async def call_tool(self, name, arguments):
+        self.called.append((name, arguments))
+        return SimpleNamespace(content=[SimpleNamespace(text='{"hostname": "core-1"}')])
+
+
+@pytest.fixture
+def mcp(monkeypatch):
+    fake = FakeMcp()
+
+    async def open_mcp(stack, step):
+        return fake, FakeMcp.TOOLS
+
+    monkeypatch.setattr(HandleAgentStep, "open_mcp", staticmethod(open_mcp))
+    return fake
+
+
+def run(runs: FakeAIRuns):
+    client = SimpleNamespace(workers=SimpleNamespace(ai_runs=runs))
+    job = SimpleNamespace(id=9, type="acex.ai.agent_step", data={"run_id": runs.spec.run_id, "step": runs.spec.step})
+    return HandleAgentStep().handle_hook(client, job)
+
+
+def kinds(runs: FakeAIRuns) -> list[str]:
+    return [kind for kind, _ in runs.written]
+
+
+class TestAStep:
+    def test_be_the_handler_of_agent_steps(self):
+        assert HANDLERS["acex.ai.agent_step"] is HandleAgentStep
+
+    def test_call_the_tools_as_the_agent_and_write_what_happened_in_order(self, mcp):
+        runs = FakeAIRuns(step(), [calls(("get_node", {"node_id": 7}))])
+
+        response = run(runs)
+
+        assert response.success
+        assert mcp.called == [("get_node", {"node_id": 7})]
+        assert kinds(runs) == ["assistant", "tool_call", "tool_call", "tool_result"]
+        assert runs.written[0][1]["tool_calls"][0]["arguments"] == {"node_id": 7}
+        assert [data["status"] for kind, data in runs.written if kind == "tool_call"] == ["running", "ok"]
+        assert runs.written[-1][1] == {"call_id": "c0", "name": "get_node", "output": '{"hostname": "core-1"}'}
+        assert response.result["loop_state"] == {
+            "phase": "tools",
+            "rounds": 1,
+            "corrections": 0,
+            "used_tools": True,
+            "closing_attempts": 0,
+            "answered": False,
+        }
+
+    def test_offer_the_mcp_tools_plan_and_report_and_take_one_round(self, mcp):
+        runs = FakeAIRuns(step(), [calls(("get_node", {"node_id": 7}))])
+
+        run(runs)
+
+        [request] = runs.asked
+        assert (request.step, request.tool_choice) == (1, "auto")
+        assert [tool["name"] for tool in request.tools] == ["get_node", "plan", "report"]
+
+    def test_go_on_from_where_the_loop_stood(self, mcp):
+        runs = FakeAIRuns(step(loop_state={"phase": "closing", "rounds": 25, "used_tools": True}), [[]])
+        runs.rounds = [[{"kind": "text", "text": "The core is fine."}]]
+
+        response = run(runs)
+
+        assert runs.asked[0].tool_choice == "none"
+        assert response.result["loop_state"]["phase"] == "done"
+        assert runs.written == [("assistant", {"text": "The core is fine.", "tool_calls": [], "state": None})]
+
+    def test_keep_the_providers_state_with_the_answer(self, mcp):
+        state = {"kind": "state", "data": [{"type": "reasoning", "id": "rs_1"}]}
+        runs = FakeAIRuns(step(), [[*calls(("get_node", {"node_id": 7})), state]])
+
+        run(runs)
+
+        assert runs.written[0][1]["state"] == [{"type": "reasoning", "id": "rs_1"}]
+
+
+class TestAReport:
+    REPORT = {
+        "summary": "Two core switches run an old IOS-XE.",
+        "severity": "warning",
+        "findings": [{"title": "Old IOS-XE", "severity": "warning", "nodes": [7, 8], "suggested_action": "Upgrade."}],
+    }
+
+    def test_be_written_to_the_transcript(self, mcp):
+        runs = FakeAIRuns(step(), [calls(("report", self.REPORT))])
+
+        assert run(runs).success
+
+        assert kinds(runs) == ["assistant", "report", "tool_result"]
+        report = runs.written[1][1]
+        assert (report["severity"], report["findings"][0]["nodes"]) == ("warning", [7, 8])
+
+    def test_be_refused_back_to_the_model_when_it_is_not_valid(self, mcp):
+        runs = FakeAIRuns(step(), [calls(("report", {"summary": "All fine."}))])
+
+        assert run(runs).success
+
+        assert kinds(runs) == ["assistant", "tool_result"]
+        assert "Not a valid report" in runs.written[-1][1]["output"]
+
+
+class TestAPlan:
+    def test_be_written_with_the_steps_that_have_a_description(self, mcp):
+        plan = {"goal": "Check the core", "steps": [{"description": "Read core-1", "tool": "get_node"}, {"tool": 4}]}
+        runs = FakeAIRuns(step(), [calls(("plan", plan))])
+
+        run(runs)
+
+        assert runs.written[1] == (
+            "plan",
+            {"goal": "Check the core", "steps": [{"description": "Read core-1", "tool": "get_node"}]},
+        )
+
+
+class TestAFailedStep:
+    def test_fail_with_what_the_gateway_said_when_the_model_failed(self, mcp):
+        runs = FakeAIRuns(step(), [[{"kind": "error", "message": "every model in the chain failed"}]])
+
+        response = run(runs)
+
+        assert not response.success
+        assert response.error == "The model failed: every model in the chain failed"
+        assert runs.written == []
+
+    def test_fail_when_no_mcp_server_is_configured(self):
+        response = run(FakeAIRuns(step(mcp_server_url=None), []))
+
+        assert not response.success
+        assert "No MCP server is configured" in response.error
+
+    def test_fail_when_the_mcp_server_cannot_be_reached(self):
+        response = run(FakeAIRuns(step(mcp_server_url="http://127.0.0.1:9/mcp"), []))
+
+        assert not response.success
+        assert response.error.startswith("The MCP server at http://127.0.0.1:9/mcp could not be reached")

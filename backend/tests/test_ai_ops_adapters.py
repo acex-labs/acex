@@ -9,7 +9,7 @@ import pytest
 from acex.ai_ops.adapters import ChatCompletionsAdapter, ResponsesAdapter
 from acex.ai_ops.adapters.openai_sdk import OpenAISDKAdapter
 from acex.ai_ops.errors import ProviderError
-from acex.ai_ops.types import (
+from acex_ai.types import (
     AssistantRound,
     Message,
     RoundState,

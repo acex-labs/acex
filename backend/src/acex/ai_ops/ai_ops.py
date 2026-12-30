@@ -1,15 +1,21 @@
 """AI Ops: the chat and config-analysis tasks, on top of the provider layer.
 
 AIOpsManager   tasks, prompts, MCP session
-  ToolLoop     rounds, tool calls, UI events          (loop.py)
+  ToolLoop     rounds, tool calls, UI events          (acex_ai.loop, shared with the worker)
     ModelRouter  chains, failover, settings, cut-downs (router.py)
       adapter    one wire protocol to one endpoint     (adapters/)
 """
 
 import logging
+from collections.abc import Callable
 from contextlib import AsyncExitStack
 
 from acex.audit.requests import SESSION_HEADER
+from acex_ai.events import PlanEvent, ToolCallEvent, UsageEvent
+from acex_ai.loop import ToolLoop
+from acex_ai.tools import LocalTool, PlanTool, Toolbox
+from acex_ai.types import ConversationItem, Message
+from acex_devkit.knowledge import Knowledge
 from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
 
@@ -18,20 +24,17 @@ from .config import AIOpsSettings
 from .delegation import Delegation
 from .endpoints import Endpoints
 from .errors import AllLevelsExhaustedError, ProviderError
-from .events import NavigateEvent, PlanEvent, ToolCallEvent, UsageEvent
-from .loop import ToolLoop
+from .navigate import NavigateEvent, NavigateTool
+from .prompts import Prompts
 from .router import ModelRouter
-from .settings import (
-    ANALYSIS_MAX_TOKENS,
-    CHAT_MAX_TOKENS,
-    CONFIG_ANALYSIS_SYSTEM_PROMPT,
-    CONFIG_ANALYSIS_TASK_PROMPTS,
-    DEFAULT_SYSTEM_PROMPTS,
-)
-from .tools import ANALYSIS_LOCAL_TOOLS, CHAT_LOCAL_TOOLS, Toolbox
-from .types import ConversationItem, Message
+from .settings import ANALYSIS_MAX_TOKENS, CHAT_MAX_TOKENS
 
 logger = logging.getLogger("acex.ai_ops")
+
+#: The local tools each task is offered. `navigate_to` is a web-UI affordance and has no meaning in an analysis;
+#: planning helps both.
+CHAT_LOCAL_TOOLS: tuple[LocalTool, ...] = (PlanTool(), NavigateTool())
+ANALYSIS_LOCAL_TOOLS: tuple[LocalTool, ...] = (PlanTool(),)
 
 __all__ = [
     "AIOpsManager",
@@ -45,12 +48,18 @@ __all__ = [
 
 
 class AIOpsManager:
-    def __init__(self, settings: AIOpsSettings, system_prompt: str | list[str] | None = None):
+    def __init__(
+        self,
+        settings: AIOpsSettings,
+        system_prompt: str | list[str] | None = None,
+        organization: Callable[[], str | None] | None = None,
+    ):
         """
         Args:
             settings: Providers, models and per-task failover chains (see acex.settings.ai_ops).
-            system_prompt: System prompt(s) for the chat assistant. Without them, DEFAULT_SYSTEM_PROMPTS: who the
-                assistant is, ACE-X's configuration vocabulary and how to use the tools.
+            system_prompt: Who the assistant is in a chat; ASSISTANT_PROMPTS without it. What ACE-X is comes first
+                in every prompt whatever this says (see acex.ai_ops.prompts).
+            organization: Gives the organization context as it is now, read for every request.
         """
         self.settings = settings
         self.endpoints = Endpoints(settings)
@@ -61,11 +70,8 @@ class AIOpsManager:
         if settings.mcp_server_url is None:
             logger.info("[AI] no MCP server url configured — starting with local tools only")
 
-        if system_prompt is None:
-            prompts = DEFAULT_SYSTEM_PROMPTS
-        else:
-            prompts = system_prompt if isinstance(system_prompt, list) else [system_prompt]
-        self.system_messages = [Message("system", prompt) for prompt in prompts]
+        assistant = [system_prompt] if isinstance(system_prompt, str) else system_prompt
+        self.prompts = Prompts(organization, assistant)
 
     # ------------------------------------------------------------------
     # Providers and models
@@ -111,7 +117,7 @@ class AIOpsManager:
                 the audit log counts the lookups to it.
         """
         conversation: list[ConversationItem] = [
-            *self.system_messages,
+            *(Message("system", p) for p in self.prompts.chat()),
             *(Message("system", p) for p in extra_system_prompts or []),
             *([Message("system", f"Page context:\n{context}")] if context else []),
             *(
@@ -150,12 +156,10 @@ class AIOpsManager:
             access_token: The token the assistant acts with for the user, forwarded to MCP.
             session_id: The requesting user's session, forwarded to MCP.
         """
-        template = CONFIG_ANALYSIS_TASK_PROMPTS.get(task)
-        if template is None:
-            raise ValueError(f"Unknown analysis task '{task}'. Valid tasks: {list(CONFIG_ANALYSIS_TASK_PROMPTS)}")
+        request = Knowledge.analysis_task(task, diff, f"{context}\n" if context else "")
         conversation: list[ConversationItem] = [
-            Message("system", CONFIG_ANALYSIS_SYSTEM_PROMPT),
-            Message("user", template.format(diff=diff, context=f"{context}\n" if context else "")),
+            *(Message("system", p) for p in self.prompts.analysis()),
+            Message("user", request),
         ]
         logger.info(f"[AI] analyze_config_diff: task={task} diff_len={len(diff)}")
         async for chunk in self._run(
@@ -168,7 +172,7 @@ class AIOpsManager:
         task: str,
         model: str | None,
         conversation: list[ConversationItem],
-        local_tools: tuple[str, ...],
+        local_tools: tuple[LocalTool, ...],
         access_token: str | None,
         max_tokens: int | None,
         session_id: str | None,
@@ -177,7 +181,6 @@ class AIOpsManager:
             mcp, mcp_tools = await self._open_mcp(stack, access_token, session_id)
             loop = ToolLoop(
                 self.router.session(task, model),
-                self.catalog,
                 Toolbox(local_tools, mcp, mcp_tools),
                 max_tokens=max_tokens,
             )

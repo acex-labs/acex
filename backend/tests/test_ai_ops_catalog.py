@@ -3,7 +3,7 @@
 import pytest
 from acex.ai_ops.config import AIModelConfig, AIProvider
 from acex.ai_ops.errors import ProviderError
-from acex.ai_ops.types import Usage
+from acex_ai.types import Usage
 from ai_ops_fakes import FakeAdapter, manager
 
 pytestmark = pytest.mark.anyio

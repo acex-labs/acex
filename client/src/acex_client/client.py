@@ -22,9 +22,10 @@ Namespaces:
     client.neds              — list, get, download
     client.ai                — ask, analyze (SSE-streamed) or None if backend
                               does not mount ai_ops
+    client.ai_agents         — query, get, create, update, delete, verify (AI agents and their identity)
     client.system            — auth_config
     client.topology          — graph (links over layers, by region or site), layers
-    client.workers           — connect, job_types, jobs (query, get, claim, succeed, fail)
+    client.workers           — connect, job_types, jobs (claim, succeed, fail, ...), ai_runs (step, round, events)
     client.ztp_methods       — query, get, update (the NED and bootstrap login of each ZTP method)
     client.ztp_vendor_classes — query, create, update, delete (DHCP vendor class → ZTP method)
     client.ztp_dhcp_scopes   — query, create, update, delete (IPv4 networks the ZTP DHCP server serves)
@@ -38,6 +39,7 @@ from collections.abc import Callable, Iterable
 from acex_client.auth import AuthProvider, create_auth_provider
 from acex_client.http import RestClient
 from acex_client.resources.ai import Ai
+from acex_client.resources.ai_agents import AIAgents
 from acex_client.resources.compliance import Compliance
 from acex_client.resources.config_components import ConfigComponents
 from acex_client.resources.cve import Cves
@@ -100,6 +102,7 @@ class Acex:
         self.ztp_vendor_classes = ZtpVendorClasses(self.rest)
         self.ztp_dhcp_scopes = ZtpDhcpScopes(self.rest)
         self.ztp_dhcp = ZtpDhcp(self.rest)
+        self.ai_agents = AIAgents(self.rest)
 
         # AI is optional — HEAD-probe /ai_ops/ai/ask/. If the backend doesn't
         # mount ai_ops, set self.ai to None so callers can `if client.ai:`.

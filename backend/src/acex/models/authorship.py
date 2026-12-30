@@ -44,6 +44,8 @@ OPERATIONAL: dict[str, frozenset[str]] = {
     "node": frozenset({"provision_status", "ztp_previous_status"}),
     "collectionagent": frozenset({*_AGENT_WORK, "last_manifest_poll"}),
     "telemetryagent": frozenset({*_AGENT_WORK, "last_config_poll", "config_digest"}),
+    # Checking an AI agent's identity records what was found; it is not an edit of the agent.
+    "ai_agent": frozenset({"verified_at", "verification_error"}),
 }
 
 

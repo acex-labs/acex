@@ -9,8 +9,9 @@
   provider's /models listing when it has one.
 - **AIChainLevel**: one level in a failover chain — (provider, model), plus
   call settings that apply to that task only.
-- **chains**: task name → ordered list of levels. Supported tasks are "chat"
-  and "analysis"; "default" is the chain other tasks inherit from.
+- **chains**: task name → ordered list of levels. Supported tasks are "chat",
+  "analysis" and "agent" (an AI agent without models of its own); "default" is
+  the chain other tasks inherit from.
 
 In the environment, providers and chains are keyed by name:
 
@@ -35,10 +36,10 @@ import json
 from typing import Any, Literal
 
 from acex.settings.section import Section
-from pydantic import BaseModel, ConfigDict, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 #: Tasks with dedicated chains. Any other task name inherits "default".
-KNOWN_TASKS = ("chat", "analysis")
+KNOWN_TASKS = ("chat", "analysis", "agent")
 
 #: Wire protocols. chat_completions is what OpenAI-compatible servers speak;
 #: responses is OpenAI's newer API, the only one on which OpenAI and Azure
@@ -187,6 +188,18 @@ class TokenExchange(BaseModel):
     client_secret: str
 
 
+class AgentLimits(_Strict):
+    """The most a run of any AI agent may take: the installation's ceiling. An agent's own limits apply within it."""
+
+    max_rounds: int = Field(25, ge=1)
+    #: Tokens in and out, summed over the run's rounds. Every round sends the whole conversation again, so a run of
+    #: many rounds adds up fast.
+    max_tokens: int | None = Field(2_000_000, ge=1)
+    max_seconds: int = Field(1800, ge=1)
+    #: The most one round's answer may be; None leaves it to the model.
+    max_output_tokens: int | None = Field(None, ge=1)
+
+
 class AIOpsSettings(Section, name="ai_ops"):
     """Providers + per-task failover chains."""
 
@@ -196,6 +209,8 @@ class AIOpsSettings(Section, name="ai_ops"):
     mcp_server_url: str | None = None
     #: Needed when OIDC is on: without it, the assistant answers no one.
     token_exchange: TokenExchange | None = None
+    #: ACEX_AI_OPS_AGENT_LIMITS__MAX_ROUNDS and so on.
+    agent_limits: AgentLimits = AgentLimits()
 
     @field_validator("chains", mode="before")
     @classmethod

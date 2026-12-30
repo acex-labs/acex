@@ -3,7 +3,7 @@
 import pytest
 from acex.ai_ops.config import AIChainLevel, AIModelConfig
 from acex.ai_ops.errors import AllLevelsExhaustedError, ProviderError
-from acex.ai_ops.types import TextDelta, ToolSpec, Turn
+from acex_ai.types import TextDelta, ToolSpec, Turn
 from ai_ops_fakes import FakeAdapter, manager
 
 pytestmark = pytest.mark.anyio
