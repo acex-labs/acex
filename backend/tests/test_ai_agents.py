@@ -15,6 +15,7 @@ from acex.ai_agents import AIAgentConflict, AIAgentInvalid, AIAgentManager, AIAg
 from acex.api import auth
 from acex.api.routers import ai_agents as ai_agents_router
 from acex.credentials.credential_manager import CredentialManager
+from acex.models.ai_agent import AIAgentLevel
 from acex_devkit.models.ai_agent import AIAgentCreate, AIAgentUpdate
 from acex_devkit.models.credential import CredentialCreate
 from cryptography.fernet import Fernet
@@ -22,7 +23,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from jose import JWTError
 from sqlalchemy.pool import StaticPool
-from sqlmodel import Session, SQLModel, create_engine
+from sqlmodel import Session, SQLModel, create_engine, select
 
 ISSUER = "https://idp.example/realms/acex"
 ENDPOINT = f"{ISSUER}/protocol/openid-connect/token"
@@ -178,10 +179,22 @@ class TestChangingAnAgent:
         with pytest.raises(AIAgentInvalid):
             agents.update(agent.id, AIAgentUpdate(models=[{"provider": "groq", "model": "x"}]))
 
-    def should_take_its_credential_with_it_when_deleted(self, agents, credentials):
+    def should_replace_its_chain_of_models_and_keep_it_when_not_sent(self, agents):
+        agent = agents.create(noc(models=[{"provider": "azure", "model": "gpt-6.1"}]))
+        chain = [{"provider": "local", "model": "qwen3:32b"}, {"provider": "azure", "model": "gpt-6.1"}]
+        agents.update(agent.id, AIAgentUpdate(models=chain))
+        agents.update(agent.id, AIAgentUpdate(description="NOC"))
+        assert [(m.provider, m.model) for m in agents.get(agent.id).models] == [
+            ("local", "qwen3:32b"),
+            ("azure", "gpt-6.1"),
+        ]
+
+    def should_take_its_credential_and_its_models_with_it_when_deleted(self, agents, credentials):
         agent = agents.create(noc())
         agents.delete(agent.id)
         assert agents.list() == [] and credentials.query() == []
+        with agents.session() as session:
+            assert session.exec(select(AIAgentLevel)).all() == []
 
 
 @pytest.mark.anyio

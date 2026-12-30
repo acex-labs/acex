@@ -1,7 +1,7 @@
 from datetime import datetime
 
 from acex.models.authorship import Authored
-from sqlalchemy import JSON, Column, DateTime, Text
+from sqlalchemy import Column, DateTime, ForeignKey, Integer, Text, UniqueConstraint
 from sqlmodel import Field, SQLModel
 
 
@@ -17,8 +17,7 @@ class AIAgent(SQLModel, Authored, table=True):
     system_prompt: str = Field(default="", sa_column=Column(Text, nullable=False, default=""))
     #: Goes up each time the system prompt changes.
     revision: int = 1
-    #: `AIAgentModel`s as dicts, in the order they are tried.
-    models: list[dict] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+    # Its chain of models is `AIAgentLevel`s.
     max_rounds: int | None = None
     max_tokens: int | None = None
     max_seconds: int | None = None
@@ -31,6 +30,22 @@ class AIAgent(SQLModel, Authored, table=True):
     verification_error: str | None = None
 
 
+class AIAgentLevel(SQLModel, table=True):
+    """One level of an agent's chain of models. The levels are tried by position, from 0."""
+
+    __tablename__ = "ai_agent_model"
+    __table_args__ = (UniqueConstraint("agent_id", "position", name="uq_ai_agent_model_position"),)
+
+    id: int | None = Field(default=None, primary_key=True)
+    agent_id: int = Field(
+        sa_column=Column(Integer, ForeignKey("ai_agent.id", ondelete="CASCADE"), nullable=False, index=True)
+    )
+    position: int
+    provider: str
+    model: str
+    reasoning_effort: str | None = None
+
+
 class AIOrganizationContext(SQLModel, Authored, table=True):
     """What the administrators tell every AI about the organization. One row, id 1."""
 
@@ -40,4 +55,4 @@ class AIOrganizationContext(SQLModel, Authored, table=True):
     text: str = Field(default="", sa_column=Column(Text, nullable=False, default=""))
 
 
-__all__ = ["AIAgent", "AIOrganizationContext"]
+__all__ = ["AIAgent", "AIAgentLevel", "AIOrganizationContext"]

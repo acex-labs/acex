@@ -13,8 +13,8 @@ from datetime import UTC, datetime
 
 import httpx
 from acex.api import auth
-from acex.models.ai_agent import AIAgent
-from acex.models.authorship import dump_with_audit
+from acex.models.ai_agent import AIAgent, AIAgentLevel
+from acex.models.authorship import dump_with_audit, touch
 from acex.settings.ai_ops import AIOpsSettings
 from acex_devkit.models.ai_agent import (
     AIAgentCreate,
@@ -65,11 +65,13 @@ class AIAgentManager:
 
     def list(self) -> list[AIAgentResponse]:
         with self.session() as session:
-            return [self.response(row) for row in session.exec(select(AIAgent).order_by(AIAgent.name)).all()]
+            rows = session.exec(select(AIAgent).order_by(AIAgent.name)).all()
+            chains = self.chains(session, [row.id for row in rows])
+            return [self.response(row, chains[row.id]) for row in rows]
 
     def get(self, id: int) -> AIAgentResponse:
         with self.session() as session:
-            return self.response(self.row(session, id))
+            return self.response(self.row(session, id), self.chain(session, id))
 
     def create(self, payload: AIAgentCreate) -> AIAgentResponse:
         self.check_models(payload.models)
@@ -83,20 +85,23 @@ class AIAgentManager:
                 )
             )
             row = AIAgent(
-                **payload.model_dump(mode="json", exclude={"client_secret"}),
+                **payload.model_dump(mode="json", exclude={"client_secret", "models"}),
                 credential_id=credential.id,
             )
             session.add(row)
+            session.flush()
+            self.keep_chain(session, row.id, payload.models)
             session.commit()
             session.refresh(row)
-            return self.response(row)
+            return self.response(row, self.chain(session, row.id))
 
     def update(self, id: int, payload: AIAgentUpdate) -> AIAgentResponse:
         sent = payload.model_dump(mode="json", exclude_unset=True)
         secret = sent.pop("client_secret", None)
         changes = {key: value for key, value in sent.items() if value is not None or key not in self.REQUIRED}
-        if "models" in changes:
-            self.check_models(payload.models or [])
+        models = changes.pop("models", None)
+        if models is not None:
+            self.check_models(payload.models)
         with self.session() as session:
             row = self.row(session, id)
             self.check_free(session, changes.get("name", row.name), changes.get("client_id", row.client_id), but=id)
@@ -110,15 +115,19 @@ class AIAgentManager:
                 row.verified_at, row.verification_error = None, None
             if identity_changed or renamed:
                 row.credential_id = self.save_credential(row, secret)
+            if models is not None and payload.models != self.chain(session, id):
+                self.keep_chain(session, id, payload.models)
+                touch(session, row)
             session.add(row)
             session.commit()
             session.refresh(row)
-            return self.response(row)
+            return self.response(row, self.chain(session, id))
 
     def delete(self, id: int) -> None:
         with self.session() as session:
             row = self.row(session, id)
             credential_id = row.credential_id
+            self.keep_chain(session, id, [])
             session.delete(row)
             session.commit()
         if credential_id is not None:
@@ -194,6 +203,35 @@ class AIAgentManager:
             raise AIAgentInvalid(f"No AI provider named {', '.join(unknown)}. The providers are: {configured}.")
 
     @staticmethod
+    def chains(session, ids: builtins.list[int]) -> dict[int, builtins.list[AIAgentModel]]:
+        """The chains of models of the agents `ids`, each in the order its levels are tried."""
+        chains: dict[int, builtins.list[AIAgentModel]] = {id: [] for id in ids}
+        levels = session.exec(
+            select(AIAgentLevel)
+            .where(AIAgentLevel.agent_id.in_(ids))
+            .order_by(AIAgentLevel.agent_id, AIAgentLevel.position)
+        ).all()
+        for level in levels:
+            chains[level.agent_id].append(
+                AIAgentModel(provider=level.provider, model=level.model, reasoning_effort=level.reasoning_effort)
+            )
+        return chains
+
+    @classmethod
+    def chain(cls, session, id: int) -> builtins.list[AIAgentModel]:
+        """The chain of models of the agent `id`; empty when it has none of its own."""
+        return cls.chains(session, [id])[id]
+
+    @staticmethod
+    def keep_chain(session, id: int, models: builtins.list[AIAgentModel]) -> None:
+        """Make `models` the chain of the agent `id`, in their order."""
+        for level in session.exec(select(AIAgentLevel).where(AIAgentLevel.agent_id == id)).all():
+            session.delete(level)
+        session.flush()
+        for position, level in enumerate(models):
+            session.add(AIAgentLevel(agent_id=id, position=position, **level.model_dump()))
+
+    @staticmethod
     def check_free(session, name: str, client_id: str, but: int | None = None) -> None:
         for column, value, what in ((AIAgent.name, name, "name"), (AIAgent.client_id, client_id, "client id")):
             other = session.exec(select(AIAgent).where(column == value)).first()
@@ -234,8 +272,8 @@ class AIAgentManager:
         return row
 
     @staticmethod
-    def response(row: AIAgent) -> AIAgentResponse:
-        return AIAgentResponse.model_validate(dump_with_audit(row))
+    def response(row: AIAgent, models: builtins.list[AIAgentModel]) -> AIAgentResponse:
+        return AIAgentResponse.model_validate({**dump_with_audit(row), "models": models})
 
     @staticmethod
     def reason_of(response: httpx.Response) -> str:

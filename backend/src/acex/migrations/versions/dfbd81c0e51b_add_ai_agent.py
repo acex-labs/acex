@@ -30,7 +30,6 @@ def upgrade() -> None:
         sa.Column("enabled", sa.Boolean(), nullable=False, server_default=sa.true()),
         sa.Column("system_prompt", sa.Text(), nullable=False, server_default=""),
         sa.Column("revision", sa.Integer(), nullable=False, server_default="1"),
-        sa.Column("models", sa.JSON(), nullable=False),
         sa.Column("max_rounds", sa.Integer(), nullable=True),
         sa.Column("max_tokens", sa.Integer(), nullable=True),
         sa.Column("max_seconds", sa.Integer(), nullable=True),
@@ -46,6 +45,17 @@ def upgrade() -> None:
     op.create_index("ix_ai_agent_name", "ai_agent", ["name"], unique=True)
     op.create_index("ix_ai_agent_client_id", "ai_agent", ["client_id"], unique=True)
     op.create_table(
+        "ai_agent_model",
+        sa.Column("id", sa.Integer(), primary_key=True),
+        sa.Column("agent_id", sa.Integer(), sa.ForeignKey("ai_agent.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("position", sa.Integer(), nullable=False),
+        sa.Column("provider", TEXT(), nullable=False),
+        sa.Column("model", TEXT(), nullable=False),
+        sa.Column("reasoning_effort", TEXT(), nullable=True),
+        sa.UniqueConstraint("agent_id", "position", name="uq_ai_agent_model_position"),
+    )
+    op.create_index("ix_ai_agent_model_agent_id", "ai_agent_model", ["agent_id"])
+    op.create_table(
         "ai_organization_context",
         sa.Column("id", sa.Integer(), primary_key=True),
         sa.Column("text", sa.Text(), nullable=False, server_default=""),
@@ -58,6 +68,8 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.drop_table("ai_organization_context")
+    op.drop_index("ix_ai_agent_model_agent_id", table_name="ai_agent_model")
+    op.drop_table("ai_agent_model")
     op.drop_index("ix_ai_agent_client_id", table_name="ai_agent")
     op.drop_index("ix_ai_agent_name", table_name="ai_agent")
     op.drop_table("ai_agent")
