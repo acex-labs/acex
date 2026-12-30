@@ -36,6 +36,7 @@ FULL_TABLES |= {
     "mgmt_connection",
     "ai_agent",
     "ai_organization_context",
+    "notification_destination",
 }
 
 

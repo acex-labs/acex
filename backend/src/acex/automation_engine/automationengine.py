@@ -25,6 +25,7 @@ from acex.messaging import JobProducer
 from acex.metrics.publisher import MetricsPublisher
 from acex.metrics.service import MetricsService
 from acex.metrics.writer import InfluxWriter
+from acex.notifications import NotificationManager
 from acex.oper.state import OperState
 from acex.operations.runs import OperationRuns
 from acex.platforms import HardwareModelManager
@@ -179,6 +180,8 @@ class AutomationEngine:
         self.ai_agents = None
         # Built in create_app(), with the agents it runs.
         self.ai_runs = None
+        # Built in create_app(), with the credential manager that keeps the destinations' URLs.
+        self.notifications = None
 
         self._run_migrations()
 
@@ -225,9 +228,23 @@ class AutomationEngine:
         self.git_sync = GitSyncManager(self.db, self.config_compiler, self.credential_manager, self.settings.git_sync)
         # Keeps the secrets of the agents' clients in the credential manager, so it is built with it too.
         self.ai_agents = AIAgentManager(self.db, self.credential_manager, self.settings.ai_ops)
+        # Keeps the destinations' URLs in the credential manager too, and listens for its deliveries' jobs.
+        if self.notifications is not None:
+            self.jobs.on_finished.remove(self.notifications.finished)
+        self.notifications = NotificationManager(
+            self.db, self.credential_manager, self.jobs, self.settings.notifications
+        )
         if self.ai_runs is not None:
             self.jobs.on_finished.remove(self.ai_runs.finished)
-        self.ai_runs = AIRuns(self.db, self.jobs, self.ai_agents, self.current_ai, self.settings.ai_ops)
+        self.ai_runs = AIRuns(
+            self.db,
+            self.jobs,
+            self.ai_agents,
+            self.current_ai,
+            self.settings.ai_ops,
+            self.notifications,
+            self.settings.notifications,
+        )
         if not hasattr(self, "ai_ops_manager") and self.settings.ai_ops.enabled:
             self.ai_ops_manager = AIOpsManager(
                 settings=self.settings.ai_ops, organization=self.organization_context.text

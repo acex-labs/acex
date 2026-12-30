@@ -309,3 +309,21 @@ class ChangelogSettings(Section, name="changelog"):
     """
 
     extra_dir: str | None = None
+
+
+class NotificationSettings(Section, name="notifications"):
+    """Messages ACE-X sends to its notification destinations, such as Teams and Slack channels."""
+
+    #: The web interface's address as people reach it, e.g. "https://acex.example.net", for the links in messages
+    #: back to ACE-X: ACEX_NOTIFICATIONS_WEB_URL. Unset, messages have no links.
+    web_url: str | None = None
+
+    @field_validator("web_url")
+    @classmethod
+    def _http_url(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        parts = urlsplit(value)
+        if parts.scheme not in ("http", "https") or not parts.netloc or parts.query or parts.fragment:
+            raise ValueError(f"must be a plain http(s) URL, got {value!r}")
+        return value.rstrip("/")

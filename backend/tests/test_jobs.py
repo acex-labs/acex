@@ -122,7 +122,7 @@ class TestProducer:
         # Workers declare the same queues; RabbitMQ refuses a second declaration
         # with different arguments, so this is part of the contract with them.
         queues = {queue.name: queue for queue in JobProducer(RabbitMQSettings(host="rabbitmq"))._app.conf.task_queues}
-        assert set(queues) == {"acex.ztp", "acex.operations", "acex.cve", "acex.ai"}
+        assert set(queues) == {"acex.ztp", "acex.operations", "acex.cve", "acex.ai", "acex.notifications.webhooks"}
         assert all(queue.durable and queue.queue_arguments is None for queue in queues.values())
 
     def should_declare_every_queue_without_publishing(self):
@@ -131,8 +131,20 @@ class TestProducer:
         producer = JobProducer(RabbitMQSettings(host="rabbitmq"))
         producer._app.conf.broker_url = "memory://"
 
-        assert producer.declare_queues() == ["acex.ztp", "acex.operations", "acex.cve", "acex.ai"]
-        assert sorted(Channel.queues) == ["acex.ai", "acex.cve", "acex.operations", "acex.ztp"]
+        assert producer.declare_queues() == [
+            "acex.ztp",
+            "acex.operations",
+            "acex.cve",
+            "acex.ai",
+            "acex.notifications.webhooks",
+        ]
+        assert sorted(Channel.queues) == [
+            "acex.ai",
+            "acex.cve",
+            "acex.notifications.webhooks",
+            "acex.operations",
+            "acex.ztp",
+        ]
 
     def should_send_the_job_id_to_its_queue(self):
         # Through Celery's whole publish path, on kombu's in-memory broker.

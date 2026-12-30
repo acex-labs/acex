@@ -6,6 +6,7 @@ import json
 
 from acex_devkit.models.ai_run import AgentEvents, AgentRound, AgentStep
 from acex_devkit.models.job import JobFailure, JobResponse, JobState, JobSummary, JobUpdate
+from acex_devkit.models.notification import WebhookRequest
 from acex_devkit.models.worker import JobTypeInfo, WorkerConnection, WorkerConnectRequest
 from pydantic import BaseModel
 
@@ -76,6 +77,17 @@ class AIRunSteps(Resource, ActionMixin):
         return [json.loads(line) for line in text.splitlines() if line.strip()]
 
 
+class NotificationDeliveries(Resource, ActionMixin):
+    """The deliveries of notifications — `/workers/notifications/deliveries`: what a worker posts for each."""
+
+    path = "/workers/notifications/deliveries"
+
+    @action("GET", "{delivery_id}")
+    def request(self, delivery_id: int) -> WebhookRequest:
+        """Where the delivery goes, the message and its headers. The URL carries the right to post: never log it. A
+        delivery that is not waiting to be sent raises AcexConflictError."""
+
+
 class Workers(Resource, ActionMixin):
     """Workers — `/workers`."""
 
@@ -85,6 +97,7 @@ class Workers(Resource, ActionMixin):
         super().__init__(rest)
         self.jobs = Jobs(rest)
         self.ai_runs = AIRunSteps(rest)
+        self.notifications = NotificationDeliveries(rest)
 
     @action("POST", "connect")
     def connect(self, payload: WorkerConnectRequest) -> WorkerConnection:

@@ -52,7 +52,7 @@ class AIRunRoutes:
         user: dict = Depends(_auth.get_current_user),  # noqa: B008
     ) -> AIRunDetail:
         """Run the agent on a task now. The run is queued and goes on by itself; follow it with `/stream`."""
-        return await self.answer(self.runs.start, id, payload.task, _auth.actor_of(user))
+        return await self.answer(self.runs.start, id, payload.task, _auth.actor_of(user), payload.destination_ids)
 
     async def page(
         self,

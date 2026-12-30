@@ -24,11 +24,15 @@ from acex.jobs import JobManager
 from acex.jobs.types import AGENT_RUN, AGENT_STEP
 from acex.models.ai_run import AIRun
 from acex.models.job import Job
+from acex.models.notification import NotificationDelivery
+from acex.notifications import NotificationManager
+from acex.settings.sections import NotificationSettings
 from acex_ai.loop import LoopState
 from acex_ai.types import TextDelta, ToolCall, Usage
 from acex_devkit.models.ai_agent import AIAgentCreate
 from acex_devkit.models.ai_run import AgentEventIn, AgentEvents, AgentRound
 from acex_devkit.models.job import JobState, JobUpdate
+from acex_devkit.models.notification import DestinationCreate
 from ai_ops_fakes import FakeAdapter, manager
 from cryptography.fernet import Fernet
 from fastapi import FastAPI
@@ -65,11 +69,15 @@ class _Lab:
         self.db = _Db()
         self.jobs = JobManager(self.db, _Producer())
         credentials = CredentialManager(self.db, Fernet.generate_key().decode())
+        settings = NotificationSettings(web_url="https://acex.example")
+        self.notifications = NotificationManager(self.db, credentials, self.jobs, settings)
         idp = httpx.MockTransport(lambda request: httpx.Response(200, json={"access_token": "agent-token"}))
         self.ai = manager(p1=p1 or FakeAdapter(), p2=p2 or FakeAdapter(), mcp_server_url="http://mcp/mcp")
         self.ai.settings.agent_limits = self.ai.settings.agent_limits.model_copy(update=limits)
         self.agents = AIAgentManager(self.db, credentials, self.ai.settings, transport=idp)
-        self.runs = AIRuns(self.db, self.jobs, self.agents, lambda: self.ai, self.ai.settings)
+        self.runs = AIRuns(
+            self.db, self.jobs, self.agents, lambda: self.ai, self.ai.settings, self.notifications, settings
+        )
         self.runs.POLL_SECONDS = 0
 
     def agent(self, **fields) -> int:
@@ -470,3 +478,67 @@ class TestTheApi:
 def test_a_run_that_is_not_there_is_not_found(lab):
     with pytest.raises(AIRunNotFound):
         lab.runs.get(1)
+
+
+class TestWhereAReportGoes:
+    WARNING = {
+        "summary": "One uplink is down.",
+        "severity": "warning",
+        "findings": [{"title": "Gi1/0/1 down", "severity": "warning", "nodes": [7], "suggested_action": "Check it."}],
+    }
+
+    @staticmethod
+    def destination(lab, name: str) -> int:
+        body = DestinationCreate(name=name, kind="slack", url=f"https://hooks.slack.com/services/{name}")
+        return lab.notifications.create(body).id
+
+    @staticmethod
+    def finish(lab, report: dict) -> None:
+        lab.work(1, tools_phase(1), events=[("report", report)])
+
+    @staticmethod
+    def sent_to(lab, run_id: int) -> list[str]:
+        return [delivery.destination_name for delivery in lab.runs.get(run_id).deliveries]
+
+    def should_go_to_the_agents_destinations_its_severity_reaches(self, lab):
+        warn, crit = self.destination(lab, "warn"), self.destination(lab, "crit")
+        run_id = lab.start(
+            destinations=[
+                {"destination_id": warn, "min_severity": "warning"},
+                {"destination_id": crit, "min_severity": "critical"},
+            ]
+        )
+        self.finish(lab, self.WARNING)
+        assert self.sent_to(lab, run_id) == ["warn"]
+
+    def should_not_send_nothing_to_report_unless_told_to(self, lab):
+        run_id = lab.start(destinations=[{"destination_id": self.destination(lab, "noc")}])
+        self.finish(lab, REPORT)
+        assert self.sent_to(lab, run_id) == []
+
+    def should_go_to_the_destinations_chosen_for_the_task_whatever_its_severity(self, lab):
+        chosen, agents = self.destination(lab, "chosen"), self.destination(lab, "agents")
+        agent_id = lab.agent(destinations=[{"destination_id": agents, "min_severity": "ok"}])
+        run_id = lab.runs.start(agent_id, "Check the uplinks.", "alice", destination_ids=[chosen]).id
+        self.finish(lab, REPORT)
+        assert self.sent_to(lab, run_id) == ["chosen"]
+
+    def should_go_nowhere_when_the_task_is_given_no_destination(self, lab):
+        agent_id = lab.agent(destinations=[{"destination_id": self.destination(lab, "noc"), "min_severity": "ok"}])
+        run_id = lab.runs.start(agent_id, "Check the uplinks.", "alice", destination_ids=[]).id
+        self.finish(lab, REPORT)
+        assert self.sent_to(lab, run_id) == []
+
+    def should_refuse_a_destination_that_does_not_exist(self, lab):
+        with pytest.raises(AIRunInvalid, match="id 99"):
+            lab.runs.start(lab.agent(), "Check the uplinks.", "alice", destination_ids=[99])
+
+    def should_say_what_it_found_and_link_to_the_task(self, lab):
+        run_id = lab.start(destinations=[{"destination_id": self.destination(lab, "noc")}])
+        self.finish(lab, self.WARNING)
+        [delivery] = lab.runs.get(run_id).deliveries
+        with Session(lab.db.engine) as session:
+            message = json.loads(session.get(NotificationDelivery, delivery.id).body)
+        assert message["blocks"][0]["text"]["text"] == "noc: Warning · 1 finding"
+        assert "`node 7`" in message["blocks"][4]["text"]["text"]
+        assert message["blocks"][-1]["elements"][0]["url"] == f"https://acex.example/autopilot/tasks/{run_id}"

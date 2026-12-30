@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from importlib.metadata import PackageNotFoundError, version
 
+from acex.ai_agents.delivery import ReportDelivery
 from acex.ai_agents.manager import AIAgentManager, IdentityError
 from acex.ai_agents.transcript import Transcript, TranscriptInvalid
 from acex.jobs import JobConflict, JobManager, JobPublishError
@@ -25,7 +26,9 @@ from acex.jobs.types import AGENT_RUN, AGENT_STEP
 from acex.models.ai_agent import AIAgent
 from acex.models.ai_run import AIRun
 from acex.models.job import Job
+from acex.notifications import DestinationInvalid
 from acex.settings.ai_ops import AIChainLevel, AIOpsSettings
+from acex.settings.sections import NotificationSettings
 from acex_ai.codec import Codec
 from acex_ai.types import Message, Turn, Usage
 from acex_devkit.models.ai_agent import AIAgentResponse
@@ -101,28 +104,38 @@ class AIRuns:
         agents: AIAgentManager,
         ai: Callable[[], object | None],
         settings: AIOpsSettings,
+        notifications=None,
+        notification_settings: NotificationSettings | None = None,
     ):
         """
         Args:
             ai: Gives the AIOpsManager, or None while no AI provider is configured.
+            notifications: The NotificationManager the runs' reports are sent through; without it they go nowhere.
         """
         self.db = db
         self.jobs = jobs
         self.agents = agents
         self.ai = ai
         self.settings = settings
+        web_url = notification_settings.web_url if notification_settings is not None else None
+        self.delivery = ReportDelivery(db, notifications, web_url)
         jobs.on_finished.append(self.finished)
 
     # ------------------------------------------------------------------
     # People: start, follow, cancel
     # ------------------------------------------------------------------
 
-    def start(self, agent_id: int, task: str, started_by: str) -> AIRunDetail:
-        """Start a run of the agent on `task`. Its first step is queued at once."""
+    def start(self, agent_id: int, task: str, started_by: str, destination_ids: list[int] | None = None) -> AIRunDetail:
+        """Start a run of the agent on `task`. Its first step is queued at once. Its report goes to the agent's
+        notification destinations, or to `destination_ids` when given."""
         ai = self.available()
         agent = self.agents.get(agent_id)
         if not agent.enabled:
             raise AIRunConflict(f"The agent {agent.name!r} is disabled.")
+        try:
+            self.delivery.check(destination_ids)
+        except DestinationInvalid as exc:
+            raise AIRunInvalid(str(exc)) from exc
         max_rounds, max_tokens, max_seconds = self.limits(agent)
         now = datetime.now(UTC)
         with self.session() as session:
@@ -150,6 +163,7 @@ class AIRuns:
             run.job_id = job.id
             items = [*(Message("system", p) for p in ai.prompts.agent(agent.system_prompt)), Message("user", task)]
             Transcript.write(session, run, [*map(self.entry, items), self.state_event(AIRunState.queued)])
+            self.delivery.choose(session, run_id, agent, destination_ids)
             session.add(run)
             session.commit()
         self.enqueue(run_id, 1, started_by, job.id)
@@ -193,6 +207,7 @@ class AIRuns:
                 **self.response(run).model_dump(),
                 report=Transcript.report(session, run),
                 entities=Transcript.entities(session, run_id),
+                deliveries=self.delivery.deliveries(run_id),
             )
 
     def events(self, run_id: int, after: int = 0, limit: int = 500) -> list[AIRunEventResponse]:
@@ -359,8 +374,10 @@ class AIRuns:
             job_id, step, created_by = run.job_id, run.step, run.started_by
         if go_on:
             self.enqueue(ref.run_id, step, created_by, job_id)
-        elif ended is not None and job_id is not None:
-            self.jobs.set_state(job_id, self.JOB_STATES[ended[0]], error=ended[1])
+        elif ended is not None:
+            if job_id is not None:
+                self.jobs.set_state(job_id, self.JOB_STATES[ended[0]], error=ended[1])
+            self.delivery.send(ref.run_id)
 
     def outcome(self, run: AIRun) -> tuple[AIRunState, str | None] | None:
         """How the run ends after its last step, or None when it goes on."""

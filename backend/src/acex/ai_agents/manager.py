@@ -13,8 +13,9 @@ from datetime import UTC, datetime
 
 import httpx
 from acex.api import auth
-from acex.models.ai_agent import AIAgent, AIAgentLevel
+from acex.models.ai_agent import AIAgent, AIAgentDestination, AIAgentLevel
 from acex.models.authorship import dump_with_audit, touch
+from acex.models.notification import NotificationDestination
 from acex.settings.ai_ops import AIOpsSettings
 from acex_devkit.models.ai_agent import (
     AIAgentCreate,
@@ -22,6 +23,9 @@ from acex_devkit.models.ai_agent import (
     AIAgentResponse,
     AIAgentUpdate,
     AIAgentVerification,
+)
+from acex_devkit.models.ai_agent import (
+    AIAgentDestination as AIAgentDestinationSchema,
 )
 from acex_devkit.models.credential import CredentialCreate, CredentialUpdate
 from jose import JWTError
@@ -39,7 +43,7 @@ class AIAgentConflict(ValueError):
 
 
 class AIAgentInvalid(ValueError):
-    """The agent names a provider that is not configured."""
+    """The agent names a provider that is not configured, or a notification destination that does not exist."""
 
 
 class AIAgentManager:
@@ -66,16 +70,18 @@ class AIAgentManager:
     def list(self) -> list[AIAgentResponse]:
         with self.session() as session:
             rows = session.exec(select(AIAgent).order_by(AIAgent.name)).all()
-            chains = self.chains(session, [row.id for row in rows])
-            return [self.response(row, chains[row.id]) for row in rows]
+            ids = [row.id for row in rows]
+            chains, destinations = self.chains(session, ids), self.destinations(session, ids)
+            return [self.response(row, chains[row.id], destinations[row.id]) for row in rows]
 
     def get(self, id: int) -> AIAgentResponse:
         with self.session() as session:
-            return self.response(self.row(session, id), self.chain(session, id))
+            return self.full_response(session, self.row(session, id))
 
     def create(self, payload: AIAgentCreate) -> AIAgentResponse:
         self.check_models(payload.models)
         with self.session() as session:
+            self.check_destinations(session, payload.destinations)
             self.check_free(session, payload.name, payload.client_id)
             credential = self.credentials.create(
                 CredentialCreate(
@@ -85,25 +91,29 @@ class AIAgentManager:
                 )
             )
             row = AIAgent(
-                **payload.model_dump(mode="json", exclude={"client_secret", "models"}),
+                **payload.model_dump(mode="json", exclude={"client_secret", "models", "destinations"}),
                 credential_id=credential.id,
             )
             session.add(row)
             session.flush()
             self.keep_chain(session, row.id, payload.models)
+            self.keep_destinations(session, row.id, payload.destinations)
             session.commit()
             session.refresh(row)
-            return self.response(row, self.chain(session, row.id))
+            return self.full_response(session, row)
 
     def update(self, id: int, payload: AIAgentUpdate) -> AIAgentResponse:
         sent = payload.model_dump(mode="json", exclude_unset=True)
         secret = sent.pop("client_secret", None)
         changes = {key: value for key, value in sent.items() if value is not None or key not in self.REQUIRED}
         models = changes.pop("models", None)
+        destinations = changes.pop("destinations", None)
         if models is not None:
             self.check_models(payload.models)
         with self.session() as session:
             row = self.row(session, id)
+            if destinations is not None:
+                self.check_destinations(session, payload.destinations)
             self.check_free(session, changes.get("name", row.name), changes.get("client_id", row.client_id), but=id)
             if "system_prompt" in changes and changes["system_prompt"] != row.system_prompt:
                 row.revision += 1
@@ -118,16 +128,20 @@ class AIAgentManager:
             if models is not None and payload.models != self.chain(session, id):
                 self.keep_chain(session, id, payload.models)
                 touch(session, row)
+            if destinations is not None and payload.destinations != self.destinations(session, [id])[id]:
+                self.keep_destinations(session, id, payload.destinations)
+                touch(session, row)
             session.add(row)
             session.commit()
             session.refresh(row)
-            return self.response(row, self.chain(session, id))
+            return self.full_response(session, row)
 
     def delete(self, id: int) -> None:
         with self.session() as session:
             row = self.row(session, id)
             credential_id = row.credential_id
             self.keep_chain(session, id, [])
+            self.keep_destinations(session, id, [])
             session.delete(row)
             session.commit()
         if credential_id is not None:
@@ -241,6 +255,44 @@ class AIAgentManager:
             session.add(AIAgentLevel(agent_id=id, position=position, **level.model_dump()))
 
     @staticmethod
+    def destinations(session, ids: builtins.list[int]) -> dict[int, builtins.list[AIAgentDestinationSchema]]:
+        """Where the reports of the agents `ids` go, each by destination id."""
+        found: dict[int, builtins.list[AIAgentDestinationSchema]] = {id: [] for id in ids}
+        query = (
+            select(AIAgentDestination)
+            .where(AIAgentDestination.agent_id.in_(ids))
+            .order_by(AIAgentDestination.agent_id, AIAgentDestination.destination_id)
+        )
+        for row in session.exec(query).all():
+            found[row.agent_id].append(
+                AIAgentDestinationSchema(destination_id=row.destination_id, min_severity=row.min_severity)
+            )
+        return found
+
+    @staticmethod
+    def keep_destinations(session, id: int, destinations: builtins.list[AIAgentDestinationSchema]) -> None:
+        """Make `destinations` where the reports of the agent `id` go."""
+        for row in session.exec(select(AIAgentDestination).where(AIAgentDestination.agent_id == id)).all():
+            session.delete(row)
+        session.flush()
+        for destination in {d.destination_id: d for d in destinations}.values():
+            session.add(
+                AIAgentDestination(
+                    agent_id=id, destination_id=destination.destination_id, min_severity=destination.min_severity
+                )
+            )
+
+    @staticmethod
+    def check_destinations(session, destinations: builtins.list[AIAgentDestinationSchema]) -> None:
+        ids = {d.destination_id for d in destinations}
+        if not ids:
+            return
+        query = select(NotificationDestination.id).where(NotificationDestination.id.in_(ids))
+        missing = sorted(ids - set(session.exec(query).all()))
+        if missing:
+            raise AIAgentInvalid(f"No notification destination with id {', '.join(map(str, missing))}.")
+
+    @staticmethod
     def check_free(session, name: str, client_id: str, but: int | None = None) -> None:
         for column, value, what in ((AIAgent.name, name, "name"), (AIAgent.client_id, client_id, "client id")):
             other = session.exec(select(AIAgent).where(column == value)).first()
@@ -280,9 +332,16 @@ class AIAgentManager:
             raise AIAgentNotFound(f"No AI agent with id {id}.")
         return row
 
+    def full_response(self, session, row: AIAgent) -> AIAgentResponse:
+        return self.response(row, self.chain(session, row.id), self.destinations(session, [row.id])[row.id])
+
     @staticmethod
-    def response(row: AIAgent, models: builtins.list[AIAgentModel]) -> AIAgentResponse:
-        return AIAgentResponse.model_validate({**dump_with_audit(row), "models": models})
+    def response(
+        row: AIAgent,
+        models: builtins.list[AIAgentModel],
+        destinations: builtins.list[AIAgentDestinationSchema],
+    ) -> AIAgentResponse:
+        return AIAgentResponse.model_validate({**dump_with_audit(row), "models": models, "destinations": destinations})
 
     @staticmethod
     def reason_of(response: httpx.Response) -> str:

@@ -12,6 +12,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from acex_devkit.models.base import PersistedResponse
+from acex_devkit.models.notification import DeliveryResponse
 
 
 class AIRunState(StrEnum):
@@ -60,6 +61,9 @@ class Report(BaseModel):
 class AIRunStart(BaseModel):
     #: What the agent is to do, as a person would ask it.
     task: str = Field(min_length=1)
+    #: The notification destinations its report goes to, whatever its severity. None: the agent's own, each with its
+    #: least severity. []: none.
+    destination_ids: list[int] | None = None
 
 
 class AIRunEntity(BaseModel):
@@ -109,6 +113,8 @@ class AIRunResponse(PersistedResponse):
 class AIRunDetail(AIRunResponse):
     report: Report | None = None
     entities: list[AIRunEntity] = []
+    #: Where its report is to go, and has gone.
+    deliveries: list[DeliveryResponse] = []
 
 
 class AIRunEventKind(StrEnum):

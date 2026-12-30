@@ -188,6 +188,9 @@ still read and write the inventory, so treat every such token as full access to 
 | `ai.agents.runs.read` | read the runs of AI agents and their transcripts, which hold what the agents read |
 | `ai.agents.run` | run an AI agent on a task now, and cancel its runs |
 | `ai.agents.report` | run the steps of AI agents' runs, as a worker: get an agent's token, ask for model rounds and write the transcript |
+| `notifications.read` | read the notification destinations and the messages sent to them |
+| `notifications.write` | create, change, test and delete notification destinations, and set where they post and how they sign |
+| `notifications.report` | send notifications, as a worker: get where a message goes and what it says |
 | `bug_reports.write` | send a bug report or a feature request |
 <!-- permissions:end -->
 

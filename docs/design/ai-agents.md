@@ -209,7 +209,12 @@ class Report(BaseModel):
     findings: list[Finding] = []
 ```
 
-No report, or an explicit "nothing to report", sends nothing.
+Where a report goes is ACE-X's to decide, never the agent's. Each agent names notification destinations (see
+[notifications](../guides/notifications.md)) with the least severity a report needs to go to each, `warning` unless
+told otherwise, so "nothing to report" goes only where it was asked for. A person who assigns a task can choose its
+destinations instead, and those get the report whatever its severity. The run keeps its destinations when it starts
+(`ai_run_destination`) and, when it ends with a report, a delivery goes to each one the report's severity reaches. The
+task shows its deliveries and how they went.
 
 ## Out of scope for now
 
@@ -241,12 +246,12 @@ they give. A new client id or secret clears the last result. Checking is not an 
 2. Tokens for runs and the model gateway in the backend; the loop in its own package.
 3. Runs: the state machine and its tables, the step job and the worker's handler, Run now, the Runs tab over SSE.
 4. Skills from git.
-5. Routines, and report destinations.
+5. Report destinations (built: global notification destinations, per agent and per task), then routines.
 
 ## Open
 
 - **Overlap policy**: skip by default, or configurable per routine (skip | queue)?
-- **Report destinations**: which chat connectors come first, and how a destination is configured and shared between
-  routines.
+- **Dialog in chat**: a Slack app (Socket Mode) or a Teams bot, so that a reply in a report's thread goes on with its
+  task. Needs follow-up questions on a task first, and a rule for who may talk to an agent from a channel.
 - **Finding deduplication across runs**: whether repeated findings are suppressed in code (fingerprints) before
   alerts exist, or left to the skill.
