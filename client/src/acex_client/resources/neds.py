@@ -191,6 +191,10 @@ class Neds(Resource, ActionMixin):
             self._note(self._published_problems, ned.name, problem)
             raise AcexNedIncompatibleError(problem)
 
+        if not ned.filename:
+            raise AcexNedInstallError(
+                f"The backend has no wheel of NED {ned.name}: it is installed there from source, or could not be loaded"
+            )
         wheel_bytes = self.download(filename=ned.filename)
 
         # Installing an upgrade over an already-imported package cannot take
