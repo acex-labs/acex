@@ -72,7 +72,17 @@ class CredentialResponse(PersistedResponse, CredentialBase, AuthoredResponse):
 
 
 class CredentialCreate(CredentialBase):
-    fields: dict[str, str]
+    #: The values to store. A credential that lives in Vault holds none: it names `vault_path` instead.
+    fields: dict[str, str] = {}
+
+    @model_validator(mode="after")
+    def _check_source(self):
+        if self.source == "vault":
+            if not (self.vault_path or "").strip():
+                raise ValueError("A credential with source vault needs a vault_path")
+        elif "fields" not in self.model_fields_set:
+            raise ValueError("fields is required unless the source is vault")
+        return self
 
     @model_validator(mode="after")
     def _check_field_values(self):
