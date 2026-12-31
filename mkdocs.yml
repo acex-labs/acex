@@ -68,6 +68,8 @@ nav:
     - Config Maps: guides/config-maps.md
     - Filters: guides/filters.md
     - Integrations: guides/integrations.md
+    - Notifications: guides/notifications.md
+    - Skills of the AI: guides/ai-skills.md
     - API FAQ: guides/api-faq.md
     - Release notes: guides/changelog.md
     - Image builds: guides/image-builds.md

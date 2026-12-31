@@ -199,3 +199,23 @@ class TestAFailedStep:
 
         assert not response.success
         assert response.error.startswith("The MCP server at http://127.0.0.1:9/mcp could not be reached")
+
+
+class TestSkills:
+    SKILLS = [{"name": "uplink-check", "description": "How to check uplinks.", "instructions": "1. List the nodes."}]
+
+    def test_offer_load_skill_only_to_an_agent_with_skills(self, mcp):
+        without, with_skills = FakeAIRuns(step(), [calls()]), FakeAIRuns(step(skills=self.SKILLS), [calls()])
+        run(without)
+        run(with_skills)
+        assert "load_skill" not in [tool["name"] for tool in without.asked[0].tools]
+        assert [tool["name"] for tool in with_skills.asked[0].tools] == ["get_node", "plan", "report", "load_skill"]
+
+    def test_give_the_model_the_instructions_of_the_skill_it_loads(self, mcp):
+        runs = FakeAIRuns(step(skills=self.SKILLS), [calls(("load_skill", {"name": "uplink-check"}))])
+
+        run(runs)
+
+        assert mcp.called == []
+        assert [data["status"] for kind, data in runs.written if kind == "tool_call"] == ["ok"]
+        assert '"instructions": "1. List the nodes."' in runs.written[-1][1]["output"]

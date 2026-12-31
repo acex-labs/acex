@@ -5,6 +5,7 @@
 2. What the organization says about itself: the organization context that its administrators write, for every AI
    that works in ACE-X (the assistant, the analysis and the AI agents).
 3. The task's own: who the assistant is, how to analyse a change, or an agent's persona and the rules of a run.
+4. The skills it has: each one's name and description (`acex_ai.skills.SkillTool.catalog`), loaded with `load_skill`.
 """
 
 from collections.abc import Callable
@@ -24,17 +25,18 @@ class Prompts:
         self.organization = organization or (lambda: None)
         self.assistant = assistant if assistant is not None else ASSISTANT_PROMPTS
 
-    def chat(self) -> list[str]:
-        """The system prompts of the assistant in a chat."""
-        return [*self.general(), *self.assistant]
+    def chat(self, skills: str | None = None) -> list[str]:
+        """The system prompts of the assistant in a chat, and the catalog of its `skills` when it has any."""
+        return [*self.general(), *self.assistant, *([skills] if skills else [])]
 
-    def analysis(self) -> list[str]:
+    def analysis(self, skills: str | None = None) -> list[str]:
         """The system prompts of the analysis of a configuration change."""
-        return [*self.general(), Knowledge.analysis(), *ANALYSIS_PROMPTS]
+        return [*self.general(), Knowledge.analysis(), *ANALYSIS_PROMPTS, *([skills] if skills else [])]
 
-    def agent(self, persona: str) -> list[str]:
-        """The system prompts of a run of an AI agent: its persona, then how a run goes."""
-        return [*self.general(), *([persona.strip()] if persona.strip() else []), *AGENT_RUN_PROMPTS]
+    def agent(self, persona: str, skills: str | None = None) -> list[str]:
+        """The system prompts of a run of an AI agent: its persona, its skills, then how a run goes."""
+        persona = [persona.strip()] if persona.strip() else []
+        return [*self.general(), *persona, *([skills] if skills else []), *AGENT_RUN_PROMPTS]
 
     def general(self) -> list[str]:
         """What every AI in ACE-X is told first: what ACE-X is, then what the organization says about itself."""

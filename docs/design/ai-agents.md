@@ -38,7 +38,8 @@ exists: the job queue, the workers and the inference providers.
 - **Skills follow the Agent Skills standard** (`SKILL.md` with `name` and `description` frontmatter, optional resource
   files), so a skill library also works in Claude Code and other harnesses. How a skill is written is up to the
   admin.
-- **Skills are synced from git**, reusing git sync.
+- **Skills are kept in ACE-X first**, written under Autopilot › Skills or imported as a `SKILL.md`; syncing them from
+  git, reusing git sync, comes later.
 - **Identity is an OAuth client of the identity provider** (client credentials), which the admin creates there and
   links to the agent with its client id and secret. Nothing is specific to Keycloak. ACEX keeps the secret in its
   credential store (an `oauth_client` credential the agent owns) and never returns it.
@@ -54,7 +55,7 @@ exists: the job queue, the workers and the inference providers.
 | Concept | What it is |
 |---|---|
 | **AI agent** | Persona (system prompt), chain of models, limits of a run, OAuth identity, the skills mapped to it |
-| **Skill** | Knowledge or instructions (`SKILL.md` + resources) from a git repository, in one library, mapped by an administrator to agents or to all AI |
+| **Skill** | Knowledge or instructions (a `SKILL.md`), in one library, assigned by an administrator to agents or to all AI |
 | **Routine** | A schedule (cron) for when a prompt runs on an agent, with its budget and report destinations |
 | **Trigger** | An inbound hook that runs a routine (later) |
 | **Run** | One execution: a job on the queue, a stored transcript, a report or nothing |
@@ -81,17 +82,23 @@ relevant (naming standard, network design, change process, region notes) is a sk
 
 ## Skills
 
-Skills follow the Agent Skills standard (`SKILL.md` with `name` and `description`, optional resources) and are synced
-from git, reusing git sync: a repository gets a **content kind** (`configmaps` | `skills`) with a loader per kind. A
-broken skill does not unload the ones already loaded, and the commit SHA is the skill's version, recorded by each run.
+Skills follow the Agent Skills standard (`SKILL.md` with `name` and `description`, then the instructions). See the
+[guide](../guides/ai-skills.md) for how they are written and used.
 
-The skills form one library. An administrator maps each skill in ACE-X (kept in the database) to the agents that
-should have it, or to **all AI**, which also covers the assistant and the analysis: for domain knowledge everyone
-should have, such as the naming standard or the change process, without mapping every agent. Git holds only the
-knowledge; who gets it is decided in ACE-X.
-
-The context lists only each skill's name and description; the full `SKILL.md` and its resources are loaded on demand
-through a `load_skill` tool. That keeps the context small however large the library grows.
+- **Built: kept in ACE-X** (`ai_skill`, source `local`). A skill is written under Autopilot › Skills, or imported as a
+  `SKILL.md` (a skill of the same name is updated) and exported as one, so a library also works in Claude Code and
+  other harnesses. Its `revision` goes up when what the AI reads changes.
+- The skills form one library. An administrator assigns each skill to the agents that should have it
+  (`ai_skill_agent`), or to **all AI**, which also covers the assistant and the analysis: for domain knowledge
+  everyone should have, such as the naming standard or the change process, without assigning every agent.
+- The context lists only each skill's name and description, after the task's own prompt; the instructions are loaded
+  on demand through the `load_skill` tool (`acex_ai.skills.SkillTool`). That keeps the context small however large the
+  library grows. A run is told its catalog when it starts (in its transcript), and each step gives the worker the
+  agent's skills as they are then.
+- **Later: from git**, reusing git sync: a repository gets a **content kind** (`configmaps` | `skills`) with a loader
+  per kind, and resource files next to `SKILL.md`. A broken skill does not unload the ones already loaded, and the
+  commit SHA is the skill's version, recorded by each run. Git holds only the knowledge; who gets it is still decided
+  in ACE-X.
 
 ## Runs (steps 2 and 3)
 
@@ -245,7 +252,7 @@ they give. A new client id or secret clears the last result. Checking is not an 
 1. The agent: model, API, OAuth identity and its check, client resource, the pages under Autopilot › AI agents.
 2. Tokens for runs and the model gateway in the backend; the loop in its own package.
 3. Runs: the state machine and its tables, the step job and the worker's handler, Run now, the Runs tab over SSE.
-4. Skills from git.
+4. Skills (built: kept in ACE-X, assigned to agents or all AI, `load_skill`, SKILL.md import and export); from git later.
 5. Report destinations (built: global notification destinations, per agent and per task), then routines.
 
 ## Open

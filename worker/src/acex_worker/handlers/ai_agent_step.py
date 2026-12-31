@@ -13,6 +13,7 @@ from contextlib import AsyncExitStack
 from acex_ai.codec import Codec
 from acex_ai.events import PlanEvent, ToolCallEvent
 from acex_ai.loop import LoopState, ToolLoop
+from acex_ai.skills import Skill, SkillTool
 from acex_ai.tools import LocalTool, PlanTool, Toolbox
 from acex_ai.types import ConversationItem, ToolCall, ToolResult, ToolSpec, Turn, Usage
 from acex_client import Acex
@@ -178,7 +179,7 @@ class HandleAgentStep(Handler):
         entries = StepEntries(conversation)
         async with AsyncExitStack() as stack:
             mcp, tools = await self.open_mcp(stack, step)
-            toolbox = Toolbox(local=tuple(tool() for tool in self.LOCAL_TOOLS), mcp=mcp, mcp_tools=tools)
+            toolbox = Toolbox(local=self.local_tools(step), mcp=mcp, mcp_tools=tools)
             loop = ToolLoop(
                 GatewaySession(client, step), toolbox, max_rounds=step.max_rounds, max_tokens=step.max_output_tokens
             )
@@ -188,6 +189,12 @@ class HandleAgentStep(Handler):
         await self.write(client, step, entries.take())
         log.info(f"AI run {step.run_id} step {step.step}: {state.phase} after {state.rounds} rounds")
         return AgentStepResult(loop_state=AgentLoopState.model_validate(state.dump()))
+
+    @classmethod
+    def local_tools(cls, step: AgentStep) -> tuple[LocalTool, ...]:
+        """`plan` and `report`, and `load_skill` when the agent has skills."""
+        skills = [Skill(skill.name, skill.description, skill.instructions) for skill in step.skills]
+        return (*(tool() for tool in cls.LOCAL_TOOLS), *([SkillTool(skills)] if skills else []))
 
     @staticmethod
     async def open_mcp(stack: AsyncExitStack, step: AgentStep) -> tuple[Client, list]:

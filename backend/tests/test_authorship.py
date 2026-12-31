@@ -13,6 +13,7 @@ from acex.api.actor import bind_actor
 from acex.database import Connection, DatabaseManager
 from acex.models import Asset, AssetCluster, Contact, LogicalNode, Node, Region, Site, authorship
 from acex.models.ai_agent import AIAgent, AIOrganizationContext
+from acex.models.ai_skill import AISkill
 from acex.models.authorship import ACTOR, OPERATIONAL, SYSTEM, AuthoredBy, touch
 from acex.models.collection_agent import CollectionAgent
 from acex.models.credential import Credential
@@ -37,6 +38,7 @@ FULL_TABLES |= {
     "ai_agent",
     "ai_organization_context",
     "notification_destination",
+    "ai_skill",
 }
 
 
@@ -191,6 +193,7 @@ SAMPLES = {
     "mgmt_connection": (lambda: ManagementConnection(id=1, node_id=1), {"target_ip": "10.0.0.1"}),
     "ai_agent": (lambda: AIAgent(name="noc", client_id="acex-agent-noc"), {"description": "NOC"}),
     "ai_organization_context": (lambda: AIOrganizationContext(id=1, text="We are ACME."), {"text": "We are ACME Inc."}),
+    "ai_skill": (lambda: AISkill(name="naming", description="How nodes are named."), {"instructions": "Sites first."}),
 }
 
 
