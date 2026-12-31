@@ -1,5 +1,11 @@
 """Assembles and serves the ACE-X API."""
 
+from pathlib import Path
+
+import acex
+import acex_ai
+import acex_api
+import acex_devkit
 import uvicorn
 from acex import AutomationEngine
 from acex.logging_config import build_logging_config
@@ -52,6 +58,7 @@ def run(settings: Settings | None = None):
         # for (X-Forwarded-For), not the proxy's own.
         "proxy_headers": True,
         "forwarded_allow_ips": server.forwarded_allow_ips,
+        "timeout_graceful_shutdown": server.graceful_shutdown_seconds,
     }
     if server.reload:
         # The reloader re-imports in a subprocess, so hand it a factory to call
@@ -61,6 +68,9 @@ def run(settings: Settings | None = None):
             **serve,
             factory=True,
             reload=True,
+            # Only the source of the API: not the working directory, where a virtual environment or a worker's
+            # install would restart it.
+            reload_dirs=[str(Path(package.__file__).parent) for package in (acex, acex_api, acex_devkit, acex_ai)],
             log_config=log_config,
         )
     else:

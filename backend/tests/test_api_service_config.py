@@ -7,7 +7,8 @@ that it holds however the engine is started.
 """
 
 import ssl
-from unittest.mock import Mock
+from pathlib import Path
+from unittest.mock import ANY, Mock
 
 import pytest
 from acex.settings import (
@@ -342,6 +343,10 @@ class TestProxyHeaders:
             port=9090,
             proxy_headers=True,
             forwarded_allow_ips="*",
+            timeout_graceful_shutdown=10,
             log_config=log_config,
-            **({"factory": True, "reload": True} if reload else {}),
+            **({"factory": True, "reload": True, "reload_dirs": ANY} if reload else {}),
         )
+        if reload:
+            watched = {Path(d).name for d in serve.call_args.kwargs["reload_dirs"]}
+            assert watched == {"acex", "acex_api", "acex_devkit", "acex_ai"}
