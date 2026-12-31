@@ -56,3 +56,12 @@ class TestArguments:
         toolbox, mcp = self.toolbox({**SCHEMA, "additionalProperties": True})
         self.run(toolbox, {"node_id": 31, "anything": 1})
         assert mcp.call_tool.called
+
+    def test_say_why_arguments_that_are_not_json_were_refused_and_what_was_sent(self):
+        toolbox, mcp = self.toolbox()
+        raw = '{"node_id": 31, "section": et-0/0/48}'
+        items = asyncio.run(self.collect(toolbox.run(ToolCall("c1", "get_observed_config", None, raw))))
+        event, result = items
+        assert event.status == "error" and not mcp.call_tool.called
+        assert "Expecting value: line 1 column 28" in event.error and f"You sent: {raw}" in event.error
+        assert "double quotes" in result.output

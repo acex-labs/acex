@@ -162,7 +162,7 @@ class TestLocalTools:
     async def test_invalid_arguments_are_reported_to_the_model(self):
         p1 = FakeAdapter([ToolCall("c1", "plan", None, "{bad")], [TextDelta("ok")])
         await _ask(manager(p1=p1))
-        assert "not a valid JSON object" in p1.turns[1].conversation[-1].output
+        assert "were not a JSON object" in p1.turns[1].conversation[-1].output
 
 
 class TestMcpTools:

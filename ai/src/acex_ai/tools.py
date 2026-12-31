@@ -115,7 +115,9 @@ class Toolbox:
     async def run(self, call: ToolCall):
         """Run one call. Yields UI events, and the ToolResult for the model last."""
         if call.arguments is None:
-            yield ToolResult(call.id, call.name, self.encode({"error": "arguments were not a valid JSON object"}))
+            problem = self.not_json(call)
+            yield ToolCallEvent(call.name, "error", problem)
+            yield ToolResult(call.id, call.name, self.encode({"error": problem}))
             return
 
         if call.name in self.local:
@@ -148,6 +150,21 @@ class Toolbox:
             output = text
         yield ToolCallEvent(call.name, "ok")
         yield ToolResult(call.id, call.name, self.encode(output))
+
+    @staticmethod
+    def not_json(call: ToolCall) -> str:
+        """Why a call's arguments were not a JSON object, with what the model sent, so that it can write them again
+        rather than repeat them."""
+        try:
+            json.loads(call.raw_arguments)
+            reason = "they are JSON, but not an object"
+        except ValueError as exc:
+            reason = str(exc)
+        sent = call.raw_arguments if len(call.raw_arguments) <= 500 else f"{call.raw_arguments[:500]}…"
+        return (
+            f"The arguments of {call.name} were not a JSON object ({reason}), so it was not called. Write them as one "
+            f"JSON object, with every string in double quotes. You sent: {sent}"
+        )
 
     def argument_problem(self, call: ToolCall) -> str | None:
         """What the tool's schema already says is wrong with a call, in words a model can act on: arguments the tool
