@@ -14,6 +14,7 @@ from acex.ztp.pipeline_view import ZTP_PROVISION as _ZTP_PROVISION
 from acex_devkit.models.ai_run import AgentRunJob, AgentStepJob, AgentStepResult
 from acex_devkit.models.cve import CveSyncData, CveSyncResult
 from acex_devkit.models.job import JobSubjectType
+from acex_devkit.models.notification import WebhookJob, WebhookResult
 from acex_devkit.models.workflows import (
     WorkflowNodeJob,
     WorkflowNodeResult,
@@ -107,3 +108,10 @@ AGENT_RUN = registry.register(JobType("acex.ai.agent_run", data=AgentRunJob, orc
 #: One step of a run: a model round through the backend's gateway, and the tool calls it made, as the agent. Not tried
 #: again by itself: the round is paid for and in the transcript, so the backend decides what follows a failed step.
 AGENT_STEP = registry.register(JobType("acex.ai.agent_step", data=AgentStepJob, result=AgentStepResult, max_attempts=1))
+
+#: One delivery of a notification: a worker posts the message the backend wrote to the destination's webhook and says
+#: what it answered. Not tried again by itself: the backend schedules the next try of a delivery that may go through
+#: later (acex.notifications).
+NOTIFICATION_WEBHOOK = registry.register(
+    JobType("acex.notifications.webhook", data=WebhookJob, result=WebhookResult, max_attempts=1)
+)

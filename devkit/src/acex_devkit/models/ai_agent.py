@@ -10,6 +10,7 @@ from datetime import datetime
 from pydantic import BaseModel, Field
 
 from acex_devkit.models.ai_ops import AiChainLevel
+from acex_devkit.models.ai_run import Severity
 from acex_devkit.models.base import AuthoredResponse, PersistedResponse
 
 
@@ -18,6 +19,14 @@ class AIAgentModel(AiChainLevel):
 
     #: "low", "medium", "high", ...: wins over what the provider's settings give the model.
     reasoning_effort: str | None = None
+
+
+class AIAgentDestination(BaseModel):
+    """A notification destination an agent's reports go to, and the least severity a report needs to be sent there."""
+
+    destination_id: int
+    #: `warning`: only reports with a warning or a critical finding. `ok` sends every report.
+    min_severity: Severity = Severity.warning
 
 
 class AIAgentBase(BaseModel):
@@ -35,6 +44,8 @@ class AIAgentBase(BaseModel):
     max_seconds: int | None = Field(None, ge=1)
     #: The identity provider's client the agent logs in as.
     client_id: str = Field(min_length=1)
+    #: Where its reports are sent, unless a task is given other destinations.
+    destinations: list[AIAgentDestination] = []
 
 
 class AIAgentCreate(AIAgentBase):
@@ -55,6 +66,7 @@ class AIAgentUpdate(BaseModel):
     max_tokens: int | None = Field(None, ge=1)
     max_seconds: int | None = Field(None, ge=1)
     client_id: str | None = Field(None, min_length=1)
+    destinations: list[AIAgentDestination] | None = None
     #: Sent only to replace the secret.
     client_secret: str | None = Field(None, min_length=1)
 

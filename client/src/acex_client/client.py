@@ -26,6 +26,7 @@ Namespaces:
     client.system            — auth_config
     client.topology          — graph (links over layers, by region or site), layers
     client.workers           — connect, job_types, jobs (claim, succeed, fail, ...), ai_runs (step, round, events)
+                               notifications (request)
     client.ztp_methods       — query, get, update (the NED and bootstrap login of each ZTP method)
     client.ztp_vendor_classes — query, create, update, delete (DHCP vendor class → ZTP method)
     client.ztp_dhcp_scopes   — query, create, update, delete (IPv4 networks the ZTP DHCP server serves)

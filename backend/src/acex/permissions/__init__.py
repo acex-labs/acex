@@ -36,6 +36,7 @@ COLLECTION = "collection"
 GIT = "git"
 ZTP = "ztp"
 AI = "ai"
+NOTIFICATIONS = "notifications"
 SUPPORT = "support"
 MODE_SETTINGS = {
     CREDENTIALS: "ACEX_AUTHZ_MODE",
@@ -49,6 +50,7 @@ MODE_SETTINGS = {
     GIT: "ACEX_AUTHZ_MODE",
     ZTP: "ACEX_AUTHZ_MODE",
     AI: "ACEX_AUTHZ_MODE",
+    NOTIFICATIONS: "ACEX_AUTHZ_MODE",
     SUPPORT: "ACEX_AUTHZ_MODE",
 }
 
@@ -236,6 +238,19 @@ _ALL = (
         "run the steps of AI agents' runs, as a worker: get an agent's token, ask for model rounds and write the "
         "transcript",
         AI,
+        sensitive=True,
+    ),
+    # Notifications
+    Permission("notifications.read", "read the notification destinations and the messages sent to them", NOTIFICATIONS),
+    Permission(
+        "notifications.write",
+        "create, change, test and delete notification destinations, and set where they post and how they sign",
+        NOTIFICATIONS,
+    ),
+    Permission(
+        "notifications.report",
+        "send notifications, as a worker: get where a message goes and what it says",
+        NOTIFICATIONS,
         sensitive=True,
     ),
     # Support

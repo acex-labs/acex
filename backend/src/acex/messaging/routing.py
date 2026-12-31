@@ -8,6 +8,7 @@ ROUTES: dict[str, str] = {
     "acex.operations.*": "acex.operations",
     "acex.cve.*": "acex.cve",
     "acex.ai.*": "acex.ai",
+    "acex.notifications.webhook": "acex.notifications.webhooks",
 }
 
 QUEUES: tuple[str, ...] = tuple(dict.fromkeys(ROUTES.values()))

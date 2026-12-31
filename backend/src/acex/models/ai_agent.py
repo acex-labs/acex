@@ -1,6 +1,7 @@
 from datetime import datetime
 
 from acex.models.authorship import Authored
+from acex.models.notification import NotificationDestination
 from sqlalchemy import Column, DateTime, ForeignKey, Integer, Text, UniqueConstraint
 from sqlmodel import Field, SQLModel
 
@@ -46,6 +47,25 @@ class AIAgentLevel(SQLModel, table=True):
     reasoning_effort: str | None = None
 
 
+class AIAgentDestination(SQLModel, table=True):
+    """A notification destination an agent's reports go to, from the least severity given."""
+
+    __tablename__ = "ai_agent_destination"
+    __table_args__ = (UniqueConstraint("agent_id", "destination_id", name="uq_ai_agent_destination"),)
+
+    id: int | None = Field(default=None, primary_key=True)
+    agent_id: int = Field(
+        sa_column=Column(Integer, ForeignKey("ai_agent.id", ondelete="CASCADE"), nullable=False, index=True)
+    )
+    destination_id: int = Field(
+        sa_column=Column(
+            Integer, ForeignKey(f"{NotificationDestination.__tablename__}.id", ondelete="CASCADE"), nullable=False
+        )
+    )
+    #: A `Severity`.
+    min_severity: str
+
+
 class AIOrganizationContext(SQLModel, Authored, table=True):
     """What the administrators tell every AI about the organization. One row, id 1."""
 
@@ -55,4 +75,4 @@ class AIOrganizationContext(SQLModel, Authored, table=True):
     text: str = Field(default="", sa_column=Column(Text, nullable=False, default=""))
 
 
-__all__ = ["AIAgent", "AIAgentLevel", "AIOrganizationContext"]
+__all__ = ["AIAgent", "AIAgentDestination", "AIAgentLevel", "AIOrganizationContext"]

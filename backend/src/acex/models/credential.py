@@ -46,6 +46,11 @@ CREDENTIAL_TYPE_FIELDS = {
         ("client_id", False),
         ("client_secret", True),
     ],
+    # Where a notification destination posts its messages, and the key a webhook signs them with.
+    "webhook": [
+        ("url", True),
+        ("secret", True),
+    ],
 }
 
 

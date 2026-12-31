@@ -7,6 +7,7 @@ state, which is handed back to the provider as it came.
 
 from datetime import UTC, datetime
 
+from acex.models.notification import NotificationDestination
 from acex_devkit.models.ai_run import AIRunState
 from sqlalchemy import Column, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlmodel import Field, SQLModel
@@ -182,6 +183,24 @@ class AIRunPlanStep(SQLModel, table=True):
     tool: str | None = None
 
 
+class AIRunDestination(SQLModel, table=True):
+    """A notification destination a run's report is to go to, from the least severity given: the agent's, or every
+    severity for one a person chose for the task."""
+
+    __tablename__ = "ai_run_destination"
+    __table_args__ = (UniqueConstraint("run_id", "destination_id", name="uq_ai_run_destination"),)
+
+    id: int | None = Field(default=None, primary_key=True)
+    run_id: int = Field(sa_column=Columns.run_id())
+    destination_id: int = Field(
+        sa_column=Column(
+            Integer, ForeignKey(f"{NotificationDestination.__tablename__}.id", ondelete="CASCADE"), nullable=False
+        )
+    )
+    #: A `Severity`.
+    min_severity: str
+
+
 class AIRunEntity(SQLModel, table=True):
     """A node, site or region a run asked about."""
 
@@ -197,4 +216,13 @@ class AIRunEntity(SQLModel, table=True):
     ref: str
 
 
-__all__ = ["AIFinding", "AIFindingNode", "AIRun", "AIRunEntity", "AIRunEvent", "AIRunPlanStep", "AIRunToolCall"]
+__all__ = [
+    "AIFinding",
+    "AIFindingNode",
+    "AIRun",
+    "AIRunDestination",
+    "AIRunEntity",
+    "AIRunEvent",
+    "AIRunPlanStep",
+    "AIRunToolCall",
+]

@@ -52,6 +52,7 @@ SERVICE_HOLDS = frozenset(
         "workflows.runs.read",
         "workers.connect",
         "workers.report",
+        "notifications.report",
         "vulnerabilities.read",
         "vulnerabilities.write",
         "observability.read",

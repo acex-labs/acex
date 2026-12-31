@@ -167,3 +167,13 @@ def test_events_are_added_to_the_transcript(workers):
     workers.ai_runs.events(run_id=3, payload=AgentEvents(step=2, events=events))
 
     assert json.loads(route.calls[0].request.content) == {"step": 2, "events": events}
+
+
+@respx.mock
+def test_a_notification_delivery_is_where_it_goes_and_what_it_says(workers):
+    body = {"url": "https://hooks.slack.com/services/x", "headers": {"Content-Type": "application/json"}, "body": "{}"}
+    respx.get(f"{API}/workers/notifications/deliveries/4").mock(return_value=Response(200, json=body))
+
+    request = workers.notifications.request(delivery_id=4)
+
+    assert (request.url, request.headers, request.body) == (body["url"], body["headers"], "{}")

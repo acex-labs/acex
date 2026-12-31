@@ -12,6 +12,7 @@ from acex.settings.sections import (
     CredentialSettings,
     DatabaseSettings,
     GitSyncSettings,
+    NotificationSettings,
     OidcSettings,
     RabbitMQSettings,
     ServerSettings,
@@ -46,6 +47,7 @@ class Settings(Section):
     changelog: ChangelogSettings = Field(default_factory=ChangelogSettings)
     git_sync: GitSyncSettings = Field(default_factory=GitSyncSettings)
     services: ServicesSettings = Field(default_factory=ServicesSettings)
+    notifications: NotificationSettings = Field(default_factory=NotificationSettings)
 
     @model_validator(mode="after")
     def _dev_conveniences(self) -> "Settings":
