@@ -27,6 +27,7 @@ from acex.notifications import (
     Messages,
     NotificationManager,
 )
+from acex.notifications.messages import MarkdownTables
 from acex.settings.sections import NotificationSettings
 from acex_devkit.models.job import JobState, JobUpdate
 from acex_devkit.models.notification import (
@@ -167,6 +168,64 @@ class TestMessages:
 
     def should_be_signed_with_hmac_sha256(self):
         assert Messages.signature("key", "{}") == "sha256=" + hmac.new(b"key", b"{}", hashlib.sha256).hexdigest()
+
+
+TABLE = """Two uplinks are hot.
+
+| Status | Node and port | p95 | Last week |
+|---|---|---|---|
+| CRITICAL | syd-dc1-leaf-1 et-0/0/49 | 92,5 % | |
+| WARNING | ams-dc1-leaf-1 et-0/0/48 | 71 % | 70 % |
+
+Both are ongoing."""
+
+
+class TestTables:
+    """Slack's Markdown and Teams' text blocks have no tables, so a table in a report is drawn for each."""
+
+    def should_split_the_text_around_each_table(self):
+        [before, table, after] = MarkdownTables.split(TABLE)
+        assert (before, after) == ("Two uplinks are hot.", "Both are ongoing.")
+        assert table.header == ["Status", "Node and port", "p95", "Last week"]
+        assert table.rows[0] == ["CRITICAL", "syd-dc1-leaf-1 et-0/0/49", "92,5 %", ""]
+
+    def should_leave_text_with_pipes_but_no_rule_as_text(self):
+        assert MarkdownTables.split("a | b\n| not | a table |") == ["a | b\n| not | a table |"]
+
+    def should_be_an_adaptive_card_table_for_teams(self):
+        card = Messages.teams(report().model_copy(update={"summary": TABLE}))["attachments"][0]["content"]
+        assert card["version"] == "1.5"
+        [before, table, after] = card["body"][1:4]
+        assert before["text"] == "Two uplinks are hot." and after["text"] == "Both are ongoing."
+        assert (table["type"], table["firstRowAsHeader"], len(table["columns"])) == ("Table", True, 4)
+        header, first, _ = table["rows"]
+        assert header["cells"][0]["items"][0] == {
+            "type": "TextBlock",
+            "text": "Status",
+            "wrap": True,
+            "weight": "Bolder",
+        }
+        assert [cell["items"][0]["text"] for cell in first["cells"]] == [
+            "CRITICAL",
+            "syd-dc1-leaf-1 et-0/0/49",
+            "92,5 %",
+            "",
+        ]
+
+    def should_be_a_line_per_row_for_slack_with_each_cell_named_by_its_column(self):
+        text = Messages.slack(report().model_copy(update={"summary": TABLE}))["blocks"][1]["text"]["text"]
+        assert text == (
+            "Two uplinks are hot.\n\n"
+            "• *CRITICAL* · Node and port: syd-dc1-leaf-1 et-0/0/49 · p95: 92,5 %\n"
+            "• *WARNING* · Node and port: ams-dc1-leaf-1 et-0/0/48 · p95: 71 % · Last week: 70 %\n\n"
+            "Both are ongoing."
+        )
+
+    def should_spread_a_long_summary_over_several_slack_sections_between_paragraphs(self):
+        paragraph = "x" * 2000
+        summary = "\n\n".join([paragraph] * 4)
+        sections = Messages.slack(report().model_copy(update={"summary": summary}))["blocks"][1:5]
+        assert [len(b["text"]["text"]) for b in sections] == [2000, 2000, 2000, 2000]
 
 
 class TestADestination:
