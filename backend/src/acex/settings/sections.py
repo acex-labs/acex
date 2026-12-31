@@ -28,6 +28,9 @@ class ServerSettings(Section, name="server"):
     port: int = 8080
     #: Restart on source changes. Dev mode turns this on unless told otherwise.
     reload: bool = False
+    #: How long a stop waits for open requests, in seconds: a followed task or chat streams until it is closed, so
+    #: without a limit a stop (or a reload) waits for every open page.
+    graceful_shutdown_seconds: int = Field(10, ge=0)
     #: Proxies whose X-Forwarded-For is trusted for the client's address: a
     #: comma-separated list of addresses or networks, or "*". Unset trusts
     #: only localhost. "*" is safe only when nothing but the proxy can reach

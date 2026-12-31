@@ -41,7 +41,8 @@ class OpenAISDKAdapter(ModelAdapter):
         param = getattr(exc, "param", None)
         if status is None or status >= 500:
             kind = "transient"
-        elif status == 429:
+        elif status == 429 or (status in (402, 403) and "quota" in str(exc.message).lower()):
+            # A used-up quota is a limit of that provider, not a broken key: the next level may still answer.
             kind = "rate_limit"
         elif status in (401, 403):
             kind = "auth"

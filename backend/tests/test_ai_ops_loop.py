@@ -175,6 +175,12 @@ class TestMcpTools:
         ).specs
         assert (spec.name, spec.description, spec.parameters) == ("get_node", "Get one node.", schema)
 
+    def test_input_schema_of_mcp_2_reaches_the_model(self):
+        """mcp 2 renamed `inputSchema` to `input_schema`."""
+        schema = {"type": "object", "properties": {"node_id": {"type": "integer"}}}
+        (spec,) = Toolbox((), mcp_tools=[NS(name="get_node", description="", input_schema=schema)]).specs
+        assert spec.parameters == schema
+
     async def _run(self, toolbox, call):
         return [item async for item in toolbox.run(call)]
 

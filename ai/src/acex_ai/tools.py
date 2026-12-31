@@ -105,8 +105,9 @@ class Toolbox:
 
     @staticmethod
     def from_mcp(tool) -> ToolSpec:
-        """MCP calls the JSON schema `inputSchema`; providers call it `parameters`."""
-        return ToolSpec(tool.name, tool.description or "", tool.inputSchema or {"type": "object", "properties": {}})
+        """MCP calls the JSON schema `input_schema` (`inputSchema` before mcp 2); providers call it `parameters`."""
+        schema = getattr(tool, "input_schema", None) or getattr(tool, "inputSchema", None)
+        return ToolSpec(tool.name, tool.description or "", schema or {"type": "object", "properties": {}})
 
     async def run(self, call: ToolCall):
         """Run one call. Yields UI events, and the ToolResult for the model last."""

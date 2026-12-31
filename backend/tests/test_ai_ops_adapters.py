@@ -66,6 +66,12 @@ class TestErrors:
         error = OpenAISDKAdapter.error(_status_error(code, param))
         assert (error.kind, error.status, error.param) == (kind, code, param)
 
+    @pytest.mark.parametrize("code", [402, 403])
+    def test_a_used_up_quota_fails_over(self, code):
+        response = httpx.Response(code, request=httpx.Request("POST", "http://x"))
+        error = OpenAISDKAdapter.error(APIStatusError("Token quota is exceeded", response=response, body=None))
+        assert error.kind == "rate_limit" and error.failover
+
     def test_connection_errors_are_transient(self):
         error = OpenAISDKAdapter.error(APIConnectionError(request=MagicMock()))
         assert error.kind == "transient" and error.failover
