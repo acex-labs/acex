@@ -122,7 +122,7 @@ def test_connect_runs_ssh_to_the_primary_connection(sdk, monkeypatch):
         _connection("192.0.2.9", primary=False), _connection("192.0.2.1")
     )
 
-    _invoke("connect", "1")
+    _invoke("connect", "1", "--direct")
 
     ssh.assert_called_once_with("ssh", ["ssh", "192.0.2.1"])
 

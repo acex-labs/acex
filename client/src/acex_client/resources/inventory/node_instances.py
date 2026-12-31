@@ -15,7 +15,9 @@ from acex_devkit.models.node_response import (
     NodeListItem,
     NodeUpdate,
 )
+from acex_devkit.models.ssh_session import SshSession, SshSessionRequest
 
+from acex_client.exceptions import AcexError, AcexKeyLoginRequired
 from acex_client.resources.base import (
     ActionMixin,
     CreateMixin,
@@ -50,6 +52,34 @@ class NodeInstances(
     list_model = NodeListItem
     create_model = NodeCreate
     update_model = NodeUpdate
+
+    #: How long to wait for a session: ACEX waits for Vault and for the agent, which can take half a minute.
+    SSH_SESSION_TIMEOUT = 90.0
+
+    #: The header that carries the access token of the login with the security key.
+    KEY_TOKEN_HEADER = "X-Acex-Key-Token"
+
+    def open_ssh_session(self, id: int, public_key: str) -> SshSession:
+        """Open an SSH session to the node through the agent of its site. The API wants a second login of the person
+        with their security key: when it asks for it, the person logs in once and the request is made again with the
+        token of that login."""
+        path = f"{self.path}/{id}/ssh_sessions"
+        body = SshSessionRequest(public_key=public_key).model_dump()
+        try:
+            data = self.rest.request("POST", path, json=body, timeout=self.SSH_SESSION_TIMEOUT)
+        except AcexKeyLoginRequired as needed:
+            try:
+                key_token = self.rest.auth.key_login(needed.issuer_url, needed.client_id, needed.max_age)
+            except AcexError as unable:
+                raise needed from unable
+            data = self.rest.request(
+                "POST",
+                path,
+                json=body,
+                timeout=self.SSH_SESSION_TIMEOUT,
+                headers={self.KEY_TOKEN_HEADER: key_token},
+            )
+        return SshSession.model_validate(data)
 
     @action("GET", "{id}/configuration/desired")
     def configuration_desired(self, id: int) -> str: ...

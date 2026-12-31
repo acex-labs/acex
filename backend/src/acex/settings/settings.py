@@ -19,6 +19,7 @@ from acex.settings.sections import (
     ServicesSettings,
     ZtpSettings,
 )
+from acex.settings.ssh_sessions import SshSessionSettings
 from pydantic import Field, model_validator
 
 
@@ -48,6 +49,7 @@ class Settings(Section):
     git_sync: GitSyncSettings = Field(default_factory=GitSyncSettings)
     services: ServicesSettings = Field(default_factory=ServicesSettings)
     notifications: NotificationSettings = Field(default_factory=NotificationSettings)
+    ssh_sessions: SshSessionSettings = Field(default_factory=SshSessionSettings)
 
     @model_validator(mode="after")
     def _dev_conveniences(self) -> "Settings":

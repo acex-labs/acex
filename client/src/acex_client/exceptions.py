@@ -23,6 +23,18 @@ class AcexAuthError(AcexHTTPError):
     """Authentication failed (HTTP 401)."""
 
 
+class AcexKeyLoginRequired(AcexAuthError):
+    """The API wants a second login of the person, made just now with their security key (HTTP 401 with the
+    challenge `key_login_required`), and says where: the identity provider (`issuer_url`), the client of the login
+    (`client_id`) and how old the login may be (`max_age`, seconds)."""
+
+    def __init__(self, status_code: int, body: str, issuer_url: str, client_id: str, max_age: int | None):
+        super().__init__(status_code, body)
+        self.issuer_url = issuer_url
+        self.client_id = client_id
+        self.max_age = max_age
+
+
 class AcexPermissionError(AcexHTTPError):
     """Permission denied (HTTP 403)."""
 
@@ -61,6 +73,7 @@ __all__ = [
     "AcexHTTPError",
     "AcexNotFoundError",
     "AcexAuthError",
+    "AcexKeyLoginRequired",
     "AcexPermissionError",
     "AcexConflictError",
     "AcexValidationError",

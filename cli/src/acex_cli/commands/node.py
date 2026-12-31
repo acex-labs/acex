@@ -1,10 +1,15 @@
 import json
 import os
+import shlex
+import shutil
+import subprocess
 import time
+from pathlib import Path
 from typing import Annotated
 
 import typer
 from acex_client import AcexNotFoundError
+from acex_client.exceptions import AcexConflictError
 from acex_devkit.configdiffer.configdiffer import ConfigDiffer
 from acex_devkit.models import NodeListItem
 from acex_devkit.models.config_snapshot import ConfigOutput
@@ -17,10 +22,11 @@ from acex_cli.diff_formatters import (
     print_diff_summary,
     print_diff_tree,
 )
-from acex_cli.errors import CliError
+from acex_cli.errors import CliError, explain
 from acex_cli.output import display_list, display_object
 from acex_cli.print_utils import print_commands_box
 from acex_cli.sdk import get_sdk
+from acex_cli.ssh_session import find_public_key, ssh_command, write_files
 
 
 def _resolve_node_id(sdk, identifier: str) -> int:
@@ -271,10 +277,26 @@ def show_cmd(
 def connect_cmd(
     ctx: typer.Context,
     node: str = typer.Argument(help="Node ID or hostname"),
+    key: Annotated[
+        Path | None,
+        typer.Option("--key", "-i", help="The public key to get a certificate for. Default: one in ~/.ssh."),
+    ] = None,
+    user: Annotated[str | None, typer.Option("--user", "-l", help="The user to log in to the device as.")] = None,
+    direct: Annotated[
+        bool, typer.Option("--direct", help="Connect straight from this computer, without a session.")
+    ] = False,
+    show_command: Annotated[
+        bool, typer.Option("--show-command", help="Open the session and print the ssh command, instead of running it.")
+    ] = False,
 ):
-    """Connect to a node via its management connection (SSH)."""
+    """Open an SSH session to a node.
+
+    ACEX signs your key for this one session, through the agent of the node's site. You log in with your security
+    key when it is needed. `ssh` then runs through the broker, and the session ends when the certificate does.
+    """
     sdk = get_sdk(ctx.obj.get_active_context())
-    connection = _primary_connection(_get_node(sdk, node))
+    found = _get_node(sdk, node)
+    connection = _primary_connection(found)
 
     if connection is None:
         typer.echo(f"No management connection found for node '{node}'.")
@@ -290,10 +312,34 @@ def connect_cmd(
         typer.echo("Management connection has no target_ip.")
         raise typer.Exit(1)
 
-    ssh_args = ["ssh", target_ip]
+    if direct:
+        typer.echo(f"Connecting to {target_ip} via SSH...")
+        os.execvp("ssh", ["ssh", *(["-l", user] if user else []), target_ip])
 
-    typer.echo(f"Connecting to {target_ip} via SSH...")
-    os.execvp("ssh", ssh_args)
+    public_key = find_public_key(key)
+    typer.echo(f"Asking ACEX for a session to {found.logical_node.hostname}...")
+    try:
+        session = sdk.inventory.node_instances.open_ssh_session(found.id, public_key.read_text().strip())
+    except AcexConflictError as error:
+        raise CliError(f"{explain(error)} To connect straight from this computer, use --direct.") from error
+    until = session.expires_at.astimezone().strftime("%H:%M:%S")
+    typer.echo(f"Session {session.session_id} through {session.agent_id}, until {until}.")
+
+    directory = None
+    if show_command:
+        directory = Path.home() / ".acex" / "sessions" / session.session_id
+    files = write_files(session, directory)
+    command = ssh_command(session, public_key, files, target_ip, user)
+    if show_command:
+        typer.echo(shlex.join(command))
+        return
+    try:
+        code = subprocess.run(command, check=False).returncode
+    except FileNotFoundError as error:
+        raise CliError("ssh is not installed here.") from error
+    finally:
+        shutil.rmtree(files.directory, ignore_errors=True)
+    raise typer.Exit(code)
 
 
 # ── Config show commands ────────────────────────────────────────

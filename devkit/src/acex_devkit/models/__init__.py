@@ -151,6 +151,7 @@ from .node_response import (
 from .pagination import PaginatedResponse
 from .region import RegionBase, RegionCreate, RegionResponse, RegionSiteInfo, RegionUpdate, RegionZoneInfo
 from .site import SiteBase, SiteCreate, SitePlacementFields, SiteResponse, SiteUpdate
+from .ssh_session import SshSession, SshSessionRequest
 from .telemetry_agent import (
     InfluxDBVersion,
     TelemetryAgentAck,
@@ -226,6 +227,8 @@ __all__ = [
     "SitePlacementFields",
     "SiteResponse",
     "SiteUpdate",
+    "SshSession",
+    "SshSessionRequest",
     "RegionBase",
     "RegionCreate",
     "RegionResponse",
