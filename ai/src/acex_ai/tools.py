@@ -101,7 +101,10 @@ class Toolbox:
     def __init__(self, local: tuple[LocalTool, ...] = (), mcp: Client | None = None, mcp_tools: list | None = None):
         self.mcp = mcp
         self.local = {tool.spec.name: tool for tool in local}
-        self.specs = [self.from_mcp(tool) for tool in mcp_tools or []] + [tool.spec for tool in local]
+        remote = [self.from_mcp(tool) for tool in mcp_tools or []]
+        #: The MCP tools' schemas, to check a call's arguments against before it is sent.
+        self.schemas = {spec.name: spec.parameters for spec in remote}
+        self.specs = remote + [tool.spec for tool in local]
 
     @staticmethod
     def from_mcp(tool) -> ToolSpec:
@@ -125,6 +128,12 @@ class Toolbox:
             yield ToolResult(call.id, call.name, self.encode({"error": "MCP tool server unavailable"}))
             return
 
+        problem = self.argument_problem(call)
+        if problem is not None:
+            yield ToolCallEvent(call.name, "error", problem)
+            yield ToolResult(call.id, call.name, self.encode({"error": problem}))
+            return
+
         yield ToolCallEvent(call.name, "running")
         try:
             result = await self.mcp.call_tool(call.name, arguments=call.arguments)
@@ -139,6 +148,30 @@ class Toolbox:
             output = text
         yield ToolCallEvent(call.name, "ok")
         yield ToolResult(call.id, call.name, self.encode(output))
+
+    def argument_problem(self, call: ToolCall) -> str | None:
+        """What the tool's schema already says is wrong with a call, in words a model can act on: arguments the tool
+        does not take, or required ones left out. Their values are left to the tool to check."""
+        schema = self.schemas.get(call.name) or {}
+        properties = schema.get("properties")
+        if not properties:
+            return None
+        required = schema.get("required", [])
+        unknown = [] if schema.get("additionalProperties") else [a for a in call.arguments if a not in properties]
+        missing = [name for name in required if name not in call.arguments]
+        if not unknown and not missing:
+            return None
+        problems = []
+        if unknown:
+            problems.append(f"has no argument {self.names(unknown)}")
+        if missing:
+            problems.append(f"needs {self.names(missing)}")
+        takes = ", ".join(f"{name} (required)" if name in required else name for name in properties)
+        return f"{call.name} {' and '.join(problems)}. It takes: {takes}. Call it again with only those."
+
+    @staticmethod
+    def names(names: list[str]) -> str:
+        return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} or {names[-1]}"
 
     @staticmethod
     def encode(value) -> str:
