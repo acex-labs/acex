@@ -13,6 +13,7 @@ from contextlib import AsyncExitStack
 from acex.audit.requests import SESSION_HEADER
 from acex_ai.events import PlanEvent, ToolCallEvent, UsageEvent
 from acex_ai.loop import ToolLoop
+from acex_ai.skills import Skill, SkillTool
 from acex_ai.tools import LocalTool, PlanTool, Toolbox
 from acex_ai.types import ConversationItem, Message
 from acex_devkit.knowledge import Knowledge
@@ -53,6 +54,7 @@ class AIOpsManager:
         settings: AIOpsSettings,
         system_prompt: str | list[str] | None = None,
         organization: Callable[[], str | None] | None = None,
+        skills: Callable[[], list[Skill]] | None = None,
     ):
         """
         Args:
@@ -60,6 +62,7 @@ class AIOpsManager:
             system_prompt: Who the assistant is in a chat; ASSISTANT_PROMPTS without it. What ACE-X is comes first
                 in every prompt whatever this says (see acex.ai_ops.prompts).
             organization: Gives the organization context as it is now, read for every request.
+            skills: Gives the skills every AI has as they are now, read for every request.
         """
         self.settings = settings
         self.endpoints = Endpoints(settings)
@@ -72,6 +75,7 @@ class AIOpsManager:
 
         assistant = [system_prompt] if isinstance(system_prompt, str) else system_prompt
         self.prompts = Prompts(organization, assistant)
+        self.skills = skills or list
 
     # ------------------------------------------------------------------
     # Providers and models
@@ -116,8 +120,9 @@ class AIOpsManager:
             session_id: The requesting user's session, forwarded with the token so
                 the audit log counts the lookups to it.
         """
+        skills = SkillTool(self.skills())
         conversation: list[ConversationItem] = [
-            *(Message("system", p) for p in self.prompts.chat()),
+            *(Message("system", p) for p in self.prompts.chat(skills.catalog())),
             *(Message("system", p) for p in extra_system_prompts or []),
             *([Message("system", f"Page context:\n{context}")] if context else []),
             *(
@@ -128,7 +133,13 @@ class AIOpsManager:
             Message("user", prompt),
         ]
         async for chunk in self._run(
-            "chat", model, conversation, CHAT_LOCAL_TOOLS, access_token, CHAT_MAX_TOKENS, session_id
+            "chat",
+            model,
+            conversation,
+            self.with_skills(CHAT_LOCAL_TOOLS, skills),
+            access_token,
+            CHAT_MAX_TOKENS,
+            session_id,
         ):
             yield chunk
 
@@ -157,15 +168,27 @@ class AIOpsManager:
             session_id: The requesting user's session, forwarded to MCP.
         """
         request = Knowledge.analysis_task(task, diff, f"{context}\n" if context else "")
+        skills = SkillTool(self.skills())
         conversation: list[ConversationItem] = [
-            *(Message("system", p) for p in self.prompts.analysis()),
+            *(Message("system", p) for p in self.prompts.analysis(skills.catalog())),
             Message("user", request),
         ]
         logger.info(f"[AI] analyze_config_diff: task={task} diff_len={len(diff)}")
         async for chunk in self._run(
-            "analysis", model, conversation, ANALYSIS_LOCAL_TOOLS, access_token, ANALYSIS_MAX_TOKENS, session_id
+            "analysis",
+            model,
+            conversation,
+            self.with_skills(ANALYSIS_LOCAL_TOOLS, skills),
+            access_token,
+            ANALYSIS_MAX_TOKENS,
+            session_id,
         ):
             yield chunk
+
+    @staticmethod
+    def with_skills(tools: tuple[LocalTool, ...], skills: SkillTool) -> tuple[LocalTool, ...]:
+        """The local tools of a task, and `load_skill` when the AI has skills."""
+        return (*tools, skills) if skills.skills else tools
 
     async def _run(
         self,

@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING
 
 from acex.ai_agents import AIAgentManager
 from acex.ai_agents.runs import AIRuns
+from acex.ai_agents.skills import AISkillManager
 from acex.ai_ops import AIOpsManager
 from acex.ai_ops.organization import OrganizationContext
 from acex.api.api import Api
@@ -113,6 +114,8 @@ class AutomationEngine:
         self.software_policies = SoftwarePolicyManager(self.db)
         # What the administrators tell every AI about the organization.
         self.organization_context = OrganizationContext(self.db)
+        # The skills of the AI, and whom each is assigned to.
+        self.ai_skills = AISkillManager(self.db)
         self.hardware_models = HardwareModelManager(self.db)
         self.influxdb_settings = self.settings.influxdb
         # Nothing connects to RabbitMQ until the first job is published.
@@ -240,6 +243,7 @@ class AutomationEngine:
             self.db,
             self.jobs,
             self.ai_agents,
+            self.ai_skills,
             self.current_ai,
             self.settings.ai_ops,
             self.notifications,
@@ -247,7 +251,9 @@ class AutomationEngine:
         )
         if not hasattr(self, "ai_ops_manager") and self.settings.ai_ops.enabled:
             self.ai_ops_manager = AIOpsManager(
-                settings=self.settings.ai_ops, organization=self.organization_context.text
+                settings=self.settings.ai_ops,
+                organization=self.organization_context.text,
+                skills=self.ai_skills.for_all_ai,
             )
         if hasattr(self, "ai_ops_manager") and self.settings.authenticated and not self.settings.ai_ops.token_exchange:
             logging.getLogger("acex.ai_ops").warning(
@@ -344,7 +350,9 @@ class AutomationEngine:
                 "to ae.ai_ops(), or set ACEX_AI_OPS_* env vars (see docs/examples/ai_ops.md)."
             )
         self.settings.ai_ops = settings
-        self.ai_ops_manager = AIOpsManager(settings=settings, organization=self.organization_context.text)
+        self.ai_ops_manager = AIOpsManager(
+            settings=settings, organization=self.organization_context.text, skills=self.ai_skills.for_all_ai
+        )
 
     def set_influxdb(self, url: str, version: str = "v3", **output):
         """Deprecated: use Settings(influxdb=InfluxDBSettings(...)) or ACEX_INFLUXDB_*.

@@ -15,6 +15,7 @@ import httpx
 import pytest
 from acex.ai_agents import AIAgentManager
 from acex.ai_agents.runs import AIRunConflict, AIRunInvalid, AIRunNotFound, AIRuns, AIRunUnavailable
+from acex.ai_agents.skills import AISkillManager
 from acex.ai_agents.transcript import Transcript
 from acex.ai_ops.errors import ProviderError
 from acex.api import auth
@@ -31,6 +32,7 @@ from acex_ai.loop import LoopState
 from acex_ai.types import TextDelta, ToolCall, Usage
 from acex_devkit.models.ai_agent import AIAgentCreate
 from acex_devkit.models.ai_run import AgentEventIn, AgentEvents, AgentRound
+from acex_devkit.models.ai_skill import AISkillCreate
 from acex_devkit.models.job import JobState, JobUpdate
 from acex_devkit.models.notification import DestinationCreate
 from ai_ops_fakes import FakeAdapter, manager
@@ -75,8 +77,16 @@ class _Lab:
         self.ai = manager(p1=p1 or FakeAdapter(), p2=p2 or FakeAdapter(), mcp_server_url="http://mcp/mcp")
         self.ai.settings.agent_limits = self.ai.settings.agent_limits.model_copy(update=limits)
         self.agents = AIAgentManager(self.db, credentials, self.ai.settings, transport=idp)
+        self.skills = AISkillManager(self.db)
         self.runs = AIRuns(
-            self.db, self.jobs, self.agents, lambda: self.ai, self.ai.settings, self.notifications, settings
+            self.db,
+            self.jobs,
+            self.agents,
+            self.skills,
+            lambda: self.ai,
+            self.ai.settings,
+            self.notifications,
+            settings,
         )
         self.runs.POLL_SECONDS = 0
 
@@ -542,3 +552,38 @@ class TestWhereAReportGoes:
         assert message["blocks"][0]["text"]["text"] == "noc: Warning · 1 finding"
         assert "`node 7`" in message["blocks"][4]["text"]["text"]
         assert message["blocks"][-1]["elements"][0]["url"] == f"https://acex.example/autopilot/tasks/{run_id}"
+
+
+class TestSkills:
+    @staticmethod
+    def skill(lab, name: str, **fields) -> int:
+        body = AISkillCreate(name=name, description=f"How to do {name}.", instructions=f"Do {name} well.", **fields)
+        return lab.skills.create(body).id
+
+    @staticmethod
+    def system(lab, run_id: int) -> str:
+        return "\n".join(
+            e.data["text"] for e in lab.runs.events(run_id) if e.kind == "message" and e.data["role"] == "system"
+        )
+
+    def should_tell_the_agent_the_name_and_description_of_its_skills(self, lab):
+        agent_id = lab.agent()
+        self.skill(lab, "uplink-check", agent_ids=[agent_id])
+        self.skill(lab, "naming", all_ai=True)
+        self.skill(lab, "someone-elses")
+        run_id = lab.runs.start(agent_id, "Check the uplinks.", "alice").id
+        system = self.system(lab, run_id)
+        assert "- naming: How to do naming." in system and "- uplink-check: How to do uplink-check." in system
+        assert "someone-elses" not in system and "Do uplink-check well." not in system
+
+    def should_give_the_worker_the_instructions_of_the_agents_skills(self, lab):
+        agent_id = lab.agent()
+        self.skill(lab, "uplink-check", agent_ids=[agent_id])
+        run_id = lab.runs.start(agent_id, "Check the uplinks.", "alice").id
+        step = asyncio.run(lab.runs.step(run_id, 1))
+        assert [(s.name, s.instructions) for s in step.skills] == [("uplink-check", "Do uplink-check well.")]
+
+    def should_say_nothing_of_skills_to_an_agent_without_any(self, lab):
+        run_id = lab.start()
+        assert "SKILLS" not in self.system(lab, run_id)
+        assert asyncio.run(lab.runs.step(run_id, 1)).skills == []

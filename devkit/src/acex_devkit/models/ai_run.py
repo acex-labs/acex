@@ -11,6 +11,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from acex_devkit.models.ai_skill import AgentSkill
 from acex_devkit.models.base import PersistedResponse
 from acex_devkit.models.notification import DeliveryResponse
 
@@ -206,6 +207,8 @@ class AgentStep(BaseModel):
     #: The agent's own access token, to call ACE-X's tools as the agent. Short-lived, for this step.
     access_token: str
     mcp_server_url: str | None = None
+    #: The skills the agent has now, which its `load_skill` tool gives.
+    skills: list[AgentSkill] = []
 
 
 class AgentEventIn(BaseModel):

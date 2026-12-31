@@ -20,6 +20,7 @@ from importlib.metadata import PackageNotFoundError, version
 
 from acex.ai_agents.delivery import ReportDelivery
 from acex.ai_agents.manager import AIAgentManager, IdentityError
+from acex.ai_agents.skills import AISkillManager
 from acex.ai_agents.transcript import Transcript, TranscriptInvalid
 from acex.jobs import JobConflict, JobManager, JobPublishError
 from acex.jobs.types import AGENT_RUN, AGENT_STEP
@@ -30,6 +31,7 @@ from acex.notifications import DestinationInvalid
 from acex.settings.ai_ops import AIChainLevel, AIOpsSettings
 from acex.settings.sections import NotificationSettings
 from acex_ai.codec import Codec
+from acex_ai.skills import SkillTool
 from acex_ai.types import Message, Turn, Usage
 from acex_devkit.models.ai_agent import AIAgentResponse
 from acex_devkit.models.ai_run import (
@@ -49,6 +51,7 @@ from acex_devkit.models.ai_run import (
     AIRunState,
 )
 from acex_devkit.models.ai_run import AIRunEvent as AIRunEventResponse
+from acex_devkit.models.ai_skill import AgentSkill
 from acex_devkit.models.job import JobResponse, JobState
 from acex_devkit.models.pagination import PaginatedResponse
 from sqlalchemy import func
@@ -102,6 +105,7 @@ class AIRuns:
         db,
         jobs: JobManager,
         agents: AIAgentManager,
+        skills: AISkillManager,
         ai: Callable[[], object | None],
         settings: AIOpsSettings,
         notifications=None,
@@ -115,6 +119,7 @@ class AIRuns:
         self.db = db
         self.jobs = jobs
         self.agents = agents
+        self.skills = skills
         self.ai = ai
         self.settings = settings
         web_url = notification_settings.web_url if notification_settings is not None else None
@@ -161,7 +166,9 @@ class AIRuns:
         with self.session() as session:
             run = session.get(AIRun, run_id)
             run.job_id = job.id
-            items = [*(Message("system", p) for p in ai.prompts.agent(agent.system_prompt)), Message("user", task)]
+            catalog = SkillTool(self.skills.for_agent(agent.id)).catalog()
+            prompts = ai.prompts.agent(agent.system_prompt, catalog)
+            items = [*(Message("system", p) for p in prompts), Message("user", task)]
             Transcript.write(session, run, [*map(self.entry, items), self.state_event(AIRunState.queued)])
             self.delivery.choose(session, run_id, agent, destination_ids)
             session.add(run)
@@ -253,6 +260,10 @@ class AIRuns:
             conversation = [Codec.dump_item(item) for item in Transcript.conversation(session, run_id)]
             agent_id, agent_name = agent.id, agent.name
             loop_state, max_rounds = self.loop_state(run), run.max_rounds
+        skills = [
+            AgentSkill(name=s.name, description=s.description, instructions=s.instructions)
+            for s in self.skills.for_agent(agent_id)
+        ]
         try:
             token = await self.agents.token(agent_id)
         except IdentityError as exc:
@@ -267,6 +278,7 @@ class AIRuns:
             max_output_tokens=self.settings.agent_limits.max_output_tokens,
             access_token=token,
             mcp_server_url=self.settings.mcp_server_url,
+            skills=skills,
         )
 
     def append(self, run_id: int, events: AgentEvents) -> None:

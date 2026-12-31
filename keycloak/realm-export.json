@@ -296,11 +296,11 @@
         },
         {
           "name": "ai.agents.read",
-          "description": "Allows to read the AI agents: their persona, models, limits and identity."
+          "description": "Allows to read the AI agents (their persona, models, limits and identity) and the skills."
         },
         {
           "name": "ai.agents.write",
-          "description": "Allows to create, change and delete AI agents, set the secret of their client and check their identity."
+          "description": "Allows to create, change and delete AI agents and skills, assign skills, set the secret of an agent's client and check its identity."
         },
         {
           "name": "ai.agents.runs.read",

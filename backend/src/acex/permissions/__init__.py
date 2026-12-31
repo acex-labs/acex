@@ -221,10 +221,11 @@ _ALL = (
         "write the organization context: what every AI is told about the organization",
         AI,
     ),
-    Permission("ai.agents.read", "read the AI agents: their persona, models, limits and identity", AI),
+    Permission("ai.agents.read", "read the AI agents (their persona, models, limits and identity) and the skills", AI),
     Permission(
         "ai.agents.write",
-        "create, change and delete AI agents, set the secret of their client and check their identity",
+        "create, change and delete AI agents and skills, assign skills, set the secret of an agent's client and check "
+        "its identity",
         AI,
     ),
     Permission(

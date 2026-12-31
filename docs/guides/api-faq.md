@@ -183,8 +183,8 @@ still read and write the inventory, so treat every such token as full access to 
 | `ai.read` | list the AI providers and their models |
 | `ai.use` | ask the AI assistant, and have it analyse a configuration |
 | `ai.settings.write` | write the organization context: what every AI is told about the organization |
-| `ai.agents.read` | read the AI agents: their persona, models, limits and identity |
-| `ai.agents.write` | create, change and delete AI agents, set the secret of their client and check their identity |
+| `ai.agents.read` | read the AI agents (their persona, models, limits and identity) and the skills |
+| `ai.agents.write` | create, change and delete AI agents and skills, assign skills, set the secret of an agent's client and check its identity |
 | `ai.agents.runs.read` | read the runs of AI agents and their transcripts, which hold what the agents read |
 | `ai.agents.run` | run an AI agent on a task now, and cancel its runs |
 | `ai.agents.report` | run the steps of AI agents' runs, as a worker: get an agent's token, ask for model rounds and write the transcript |
