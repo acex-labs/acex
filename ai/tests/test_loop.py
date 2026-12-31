@@ -105,5 +105,6 @@ class TestTheToolbox:
         assert items[0] == ToolCallEvent("get_node", "error", "MCP tool server unavailable")
 
     async def should_tell_the_model_when_its_arguments_are_not_an_object(self):
-        (result,) = await collect(Toolbox((PlanTool(),)).run(ToolCall("c1", "plan", None, "{bad")))
-        assert "not a valid JSON object" in result.output
+        event, result = await collect(Toolbox((PlanTool(),)).run(ToolCall("c1", "plan", None, "{bad")))
+        assert event.status == "error"
+        assert "were not a JSON object" in result.output and "You sent: {bad" in result.output
