@@ -95,6 +95,39 @@ class PlanTool(LocalTool):
         )
 
 
+class Schemas:
+    """Tool schemas as every provider reads them. Some providers turn a model's tool call into JSON themselves and quote
+    a value only when they find in the schema that it is a string: behind `anyOf` and a `$ref` (an optional enum, as
+    pydantic writes it) they do not, and send it unquoted. So each `$ref` is replaced by what it points to; the schema
+    means the same."""
+
+    #: How deep `$ref`s are followed; a model that refers to itself is left as a plain object below that.
+    DEPTH = 8
+
+    @classmethod
+    def inline(cls, schema: dict) -> dict:
+        defs = schema.get("$defs") or schema.get("definitions") or {}
+        if not defs:
+            return schema
+        rest = {key: value for key, value in schema.items() if key not in ("$defs", "definitions")}
+        return cls.resolve(rest, defs, 0)
+
+    @classmethod
+    def resolve(cls, node, defs: dict, depth: int):
+        if isinstance(node, list):
+            return [cls.resolve(item, defs, depth) for item in node]
+        if not isinstance(node, dict):
+            return node
+        ref = node.get("$ref")
+        if isinstance(ref, str) and ref.rsplit("/", 1)[-1] in defs:
+            if depth >= cls.DEPTH:
+                return {"type": "object"}
+            target = cls.resolve(defs[ref.rsplit("/", 1)[-1]], defs, depth + 1)
+            siblings = {key: cls.resolve(value, defs, depth) for key, value in node.items() if key != "$ref"}
+            return {**target, **siblings}
+        return {key: cls.resolve(value, defs, depth) for key, value in node.items()}
+
+
 class Toolbox:
     """The tools of one request and how to run a call to each."""
 
@@ -108,9 +141,12 @@ class Toolbox:
 
     @staticmethod
     def from_mcp(tool) -> ToolSpec:
-        """MCP calls the JSON schema `input_schema` (`inputSchema` before mcp 2); providers call it `parameters`."""
+        """MCP calls the JSON schema `input_schema` (`inputSchema` before mcp 2); providers call it `parameters`. Its
+        `$ref`s are resolved (see `Schemas`)."""
         schema = getattr(tool, "input_schema", None) or getattr(tool, "inputSchema", None)
-        return ToolSpec(tool.name, tool.description or "", schema or {"type": "object", "properties": {}})
+        return ToolSpec(
+            tool.name, tool.description or "", Schemas.inline(schema or {"type": "object", "properties": {}})
+        )
 
     async def run(self, call: ToolCall):
         """Run one call. Yields UI events, and the ToolResult for the model last."""

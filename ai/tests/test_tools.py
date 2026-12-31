@@ -2,6 +2,7 @@
 its tools is told plainly what the tool takes."""
 
 import asyncio
+import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -65,3 +66,46 @@ class TestArguments:
         assert event.status == "error" and not mcp.call_tool.called
         assert "Expecting value: line 1 column 28" in event.error and f"You sent: {raw}" in event.error
         assert "double quotes" in result.output
+
+
+class TestSchemas:
+    """An optional enum, as pydantic writes it, sits behind anyOf and a $ref; some providers then send its value
+    unquoted. The toolbox offers the schema with its $refs resolved."""
+
+    SCHEMA = {
+        "type": "object",
+        "properties": {
+            "metric": {"type": "string"},
+            "aggregate": {"$ref": "#/$defs/Aggregate", "default": "mean"},
+            "transform": {"anyOf": [{"$ref": "#/$defs/Transform"}, {"type": "null"}], "default": None},
+        },
+        "required": ["metric"],
+        "$defs": {
+            "Aggregate": {"enum": ["mean", "max"], "type": "string"},
+            "Transform": {"enum": ["rate", "increase"], "type": "string"},
+        },
+    }
+
+    def test_resolve_each_ref_and_drop_the_definitions(self):
+        tool = SimpleNamespace(name="query_metrics", description="", input_schema=self.SCHEMA)
+        [spec] = Toolbox((), mcp_tools=[tool]).specs
+        assert "$defs" not in spec.parameters
+        assert spec.parameters["properties"]["aggregate"] == {
+            "enum": ["mean", "max"],
+            "type": "string",
+            "default": "mean",
+        }
+        assert spec.parameters["properties"]["transform"]["anyOf"][0] == {
+            "enum": ["rate", "increase"],
+            "type": "string",
+        }
+
+    def test_stop_following_a_model_that_refers_to_itself(self):
+        schema = {
+            "type": "object",
+            "properties": {"node": {"$ref": "#/$defs/Node"}},
+            "$defs": {"Node": {"type": "object", "properties": {"child": {"$ref": "#/$defs/Node"}}}},
+        }
+        tool = SimpleNamespace(name="tree", description="", input_schema=schema)
+        [spec] = Toolbox((), mcp_tools=[tool]).specs
+        assert "$ref" not in json.dumps(spec.parameters)
