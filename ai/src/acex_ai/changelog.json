@@ -2,5 +2,7 @@
   "schema_version": 1,
   "component": "acex-ai",
   "name": "ACEX AI",
-  "releases": []
+  "releases": [],
+  "coming": [],
+  "highlights": []
 }
