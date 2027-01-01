@@ -85,6 +85,24 @@ ACEX_AI_OPS_TOKEN_EXCHANGE__CLIENT_SECRET=...
 
 Provider names from the environment are lower-cased (`GROQ` → `groq`).
 
+### Choosing the models in ACE-X
+
+The environment's chains are the defaults. Under **Settings › AI › Models**, an administrator (`ai.settings.write`)
+can choose another chain for the assistant (`chat`) and for the analysis of a configuration (`analysis`), from the
+providers the environment configures and the models each lists (its `/models`, merged with its `MODELS`). The chosen
+chain is kept in the database and is used from the next request on, in every API process; **Reset to default** goes
+back to the environment's. AI agents have their own chains, on each agent.
+
+| | |
+|---|---|
+| `GET /api/v1/ai_settings/chains` | For each task: the chain it uses, its default from the environment, and its override (or null) |
+| `PUT /api/v1/ai_settings/chains/{task}` | `{"levels": [{"provider": "essity", "model": "gpt-6.1-sol"}, ...]}`: choose the chain, in failover order |
+| `DELETE /api/v1/ai_settings/chains/{task}` | Back to the default |
+
+Both are in the audit log. A level chosen in ACE-X names only a provider and a model: settings per level, such as
+`reasoning_effort`, stay in the environment. A level whose provider is no longer configured is skipped, and shown as
+unavailable; with none left, the task uses its default. The client has the same as `client.ai_chains`.
+
 ### Model settings
 
 Everything under a model in `models` is optional:

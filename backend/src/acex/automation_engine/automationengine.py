@@ -6,6 +6,7 @@ from acex.ai_agents import AIAgentManager
 from acex.ai_agents.runs import AIRuns
 from acex.ai_agents.skills import AISkillManager
 from acex.ai_ops import AIOpsManager
+from acex.ai_ops.chains import AIChains
 from acex.ai_ops.organization import OrganizationContext
 from acex.api.api import Api
 from acex.audit import AuditLog, RequestRecorder
@@ -114,6 +115,8 @@ class AutomationEngine:
         self.software_policies = SoftwarePolicyManager(self.db)
         # What the administrators tell every AI about the organization.
         self.organization_context = OrganizationContext(self.db)
+        # The chains of models of the assistant and the analysis, when chosen in ACE-X instead of the environment's.
+        self.ai_chains = AIChains(self.db, self.settings, self.audit)
         # The skills of the AI, and whom each is assigned to.
         self.ai_skills = AISkillManager(self.db)
         self.hardware_models = HardwareModelManager(self.db)
@@ -254,6 +257,7 @@ class AutomationEngine:
                 settings=self.settings.ai_ops,
                 organization=self.organization_context.text,
                 skills=self.ai_skills.for_all_ai,
+                chains=self.ai_chains.chain_for,
             )
         if hasattr(self, "ai_ops_manager") and self.settings.authenticated and not self.settings.ai_ops.token_exchange:
             logging.getLogger("acex.ai_ops").warning(
@@ -351,7 +355,10 @@ class AutomationEngine:
             )
         self.settings.ai_ops = settings
         self.ai_ops_manager = AIOpsManager(
-            settings=settings, organization=self.organization_context.text, skills=self.ai_skills.for_all_ai
+            settings=settings,
+            organization=self.organization_context.text,
+            skills=self.ai_skills.for_all_ai,
+            chains=self.ai_chains.chain_for,
         )
 
     def set_influxdb(self, url: str, version: str = "v3", **output):

@@ -21,7 +21,7 @@ from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
 
 from .catalog import ModelCatalog
-from .config import AIOpsSettings
+from .config import AIChainLevel, AIOpsSettings
 from .delegation import Delegation
 from .endpoints import Endpoints
 from .errors import AllLevelsExhaustedError, ProviderError
@@ -55,6 +55,7 @@ class AIOpsManager:
         system_prompt: str | list[str] | None = None,
         organization: Callable[[], str | None] | None = None,
         skills: Callable[[], list[Skill]] | None = None,
+        chains: Callable[[str], list[AIChainLevel]] | None = None,
     ):
         """
         Args:
@@ -63,11 +64,13 @@ class AIOpsManager:
                 in every prompt whatever this says (see acex.ai_ops.prompts).
             organization: Gives the organization context as it is now, read for every request.
             skills: Gives the skills every AI has as they are now, read for every request.
+            chains: Gives the chain of models of a task, read for every request (see acex.ai_ops.chains); the
+                settings' chains without it.
         """
         self.settings = settings
         self.endpoints = Endpoints(settings)
         self.catalog = ModelCatalog(settings, self.endpoints)
-        self.router = ModelRouter(settings, self.endpoints, self.catalog)
+        self.router = ModelRouter(settings, self.endpoints, self.catalog, chains)
         self.delegation = Delegation(settings.token_exchange)
 
         if settings.mcp_server_url is None:
