@@ -579,8 +579,14 @@ class TestTheAgent:
         assert time.monotonic() - started < 6
 
 
-def database():
-    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+def database(path=None):
+    """An in-memory database shares one connection between all threads, so what two threads do at once is not isolated
+    from each other. A test of what the database settles between concurrent calls gives it a file, where each thread
+    has its own connection."""
+    if path is None:
+        engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    else:
+        engine = create_engine(f"sqlite:///{path}", connect_args={"check_same_thread": False})
     SQLModel.metadata.create_all(engine)
 
     class Db:

@@ -209,8 +209,8 @@ class TestTakingASession:
             await manager.attach(session.session_id, PROXY)
         assert again.value.status == 409
 
-    async def test_gives_the_login_to_one_of_two_that_ask_at_once(self, oidc):  # noqa: F811
-        manager = manager_of()
+    async def test_gives_the_login_to_one_of_two_that_ask_at_once(self, oidc, tmp_path):  # noqa: F811
+        manager = manager_of(db=database(tmp_path / "sessions.db"))
         session = await opened(manager)
         results = await asyncio.gather(
             manager.attach(session.session_id, PROXY),
