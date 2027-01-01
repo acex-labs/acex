@@ -25,6 +25,9 @@ login keep the plain tunnel.
   with 503 when no login is set up. `attach` hands the login of the device over
   once, for one session, and is audited as `ssh_session.attached` and
   `credential.checked_out`. The person who opened the session cannot take it.
+  No role a person holds for an area covers `operations.session.serve`:
+  a beginning such as `operations.*` or `operations.session.*` never covers a
+  permission that ends in `.serve`, only its name, `*.serve` and `*` do.
 - `GET /operations/ssh_sessions` and `.../{id}/commands` list the sessions and
   the lines typed in them. They need the new permission
   `operations.session.review` and are audited. The lines are kept

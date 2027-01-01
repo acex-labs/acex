@@ -132,6 +132,72 @@ class TestTheDeviceOptions:
         assert "kex_algs" not in plain
         assert len(legacy["kex_algs"]) > 0 and len(legacy["encryption_algs"]) > 0
 
+    def should_name_the_old_algorithms_as_text(self):
+        legacy = device.options(attach_of(), ProxySettings(mode="local", device_legacy_algorithms=True))
+        for name in ("kex_algs", "encryption_algs", "mac_algs", "server_host_key_algs", "signature_algs"):
+            assert {type(algorithm) for algorithm in legacy[name]} == {str}, name
+        assert {"diffie-hellman-group14-sha1", "aes128-cbc", "hmac-sha1", "ssh-rsa"} <= {
+            *legacy["kex_algs"],
+            *legacy["encryption_algs"],
+            *legacy["mac_algs"],
+            *legacy["server_host_key_algs"],
+        }
+
+
+class TestAnOldDevice:
+    """A device that speaks only what an old IOS does (from memory: group14 with SHA-1, CBC ciphers, hmac-sha1, an RSA
+    host key with SHA-1), which is an asyncssh server told to, and not a real device."""
+
+    @pytest.fixture
+    async def old_device(self):
+        logins: list[tuple[str, str]] = []
+
+        class Login(asyncssh.SSHServer):
+            def begin_auth(self, username):
+                return True
+
+            def password_auth_supported(self):
+                return True
+
+            def validate_password(self, username, password):
+                logins.append((username, password))
+                return True
+
+        server = await asyncssh.create_server(
+            Login,
+            "127.0.0.1",
+            0,
+            server_host_keys=[asyncssh.generate_private_key("ssh-rsa", key_size=2048)],
+            kex_algs=["diffie-hellman-group14-sha1"],
+            encryption_algs=["aes128-cbc"],
+            mac_algs=["hmac-sha1"],
+            signature_algs=["ssh-rsa"],
+        )
+        yield f"127.0.0.1:{server.sockets[0].getsockname()[1]}", logins
+        server.close()
+        await server.wait_closed()
+
+    async def should_not_be_reached_with_the_defaults(self, old_device):
+        target, logins = old_device
+        with pytest.raises(device.DeviceLoginRefused):
+            await device.connect(attach_of(target), ProxySettings(mode="local", device_timeout_seconds=5))
+        assert logins == []
+
+    async def should_be_logged_in_to_when_the_old_algorithms_are_allowed(self, old_device):
+        target, logins = old_device
+        settings = ProxySettings(mode="local", device_legacy_algorithms=True, device_timeout_seconds=5)
+        connection = await device.connect(attach_of(target), settings)
+        connection.close()
+        assert logins == [("admin", "pw")]
+
+    async def should_say_so_and_not_fail_in_another_way_when_the_login_goes_wrong_in_the_library(self, monkeypatch):
+        def broken(*args, **kwargs):
+            raise AttributeError("something the library did not foresee")
+
+        monkeypatch.setattr(device.asyncssh, "connect", broken)
+        with pytest.raises(device.DeviceLoginRefused, match=r"\(AttributeError\)"):
+            await device.connect(attach_of("127.0.0.1:22"), ProxySettings(mode="local", device_timeout_seconds=2))
+
     async def should_say_so_when_the_device_cannot_be_reached(self):
         with pytest.raises(device.DeviceLoginRefused):
             await device.connect(attach_of("127.0.0.1:1"), ProxySettings(mode="local", device_timeout_seconds=2))

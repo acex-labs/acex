@@ -21,10 +21,16 @@ logger = logging.getLogger("acex_session_proxy")
 
 #: The extended data type of what goes to the person's error output.
 STDERR = asyncssh.EXTENDED_DATA_STDERR
-#: How long the rest of the typed lines may take to be written when a session is over, in seconds.
-FLUSH_AT_END = 5.0
+#: How long the rest of the typed lines may take to be written when a session is over, in seconds. A call to ACEX that
+#: fails is tried again until then.
+FLUSH_AT_END = 20.0
+#: The same when the session ended because the lines could not be written: ACEX has not answered for the whole window
+#: by then, so it is tried a moment more.
+FLUSH_AFTER_FAILURE = 1.0
 #: How long before the end of the certificate the person is warned, in seconds.
 WARN_BEFORE_END = 60
+#: How much the person may send before the device is logged in to, in bytes. It is held until then.
+MAX_EARLY_BYTES = 256 * 1024
 
 
 @dataclass
@@ -79,14 +85,24 @@ class PersonChannel(asyncssh.SSHServerSession):
         return True
 
     def shell_requested(self) -> bool:
-        self.chan.pause_reading()
+        self._wait_for_the_device()
         self.relay.begin(None)
         return True
 
     def exec_requested(self, command) -> bool:
-        self.chan.pause_reading()
+        self._wait_for_the_device()
         self.relay.begin(command)
         return True
+
+    def _wait_for_the_device(self) -> None:
+        """Stop reading what the person sends until the device is there. A pause made inside the handler that answers
+        the request does not hold, because the library starts reading again when the handler has returned, so it is
+        made right after. What comes in between is held by the relay."""
+        asyncio.get_running_loop().call_soon(self._pause)
+
+    def _pause(self) -> None:
+        with contextlib.suppress(Exception):
+            self.chan.pause_reading()
 
     def data_received(self, data, datatype) -> None:
         self.relay.from_person(data, datatype)
@@ -169,6 +185,11 @@ class Relay:
         self.attached = False
         self.hostname = ""
         self.expires_at: datetime | None = None
+
+        #: What the person sent before the device channel was there, and whether the end of their input came too.
+        self._early: list[tuple[bytes, object]] = []
+        self._early_bytes = 0
+        self._early_eof = False
 
         self._loop = asyncio.get_running_loop()
         self._last_input = self._loop.time()
@@ -304,6 +325,7 @@ class Relay:
             logger.info(f"session {session_id}: the device did not open a channel ({type(exc).__name__})")
             return self.end("device_closed", f"{self.hostname} did not open a session.")
         self._last_input = self._loop.time()
+        self._replay_early_input()
         if self.person is not None:
             self.person.resume_reading()
 
@@ -332,9 +354,28 @@ class Relay:
             with contextlib.suppress(Exception):
                 self.person.write(f"\r\n{text}\r\n".encode(), STDERR)
 
+    def _replay_early_input(self) -> None:
+        """Give the device what the person sent while it was being logged in to, as if it had just been typed, so that
+        it is written down too, and then the end of their input."""
+        early, self._early = self._early, []
+        for data, datatype in early:
+            self.from_person(data, datatype)
+        if self._early_eof:
+            self.person_eof()
+
+    def _hold(self, data: bytes, datatype) -> None:
+        if self._early_bytes + len(data) > MAX_EARLY_BYTES:
+            return self.end(
+                "input_too_early", "The session ended: more was sent before the login to the device was done than fits."
+            )
+        self._early.append((data, datatype))
+        self._early_bytes += len(data)
+
     def from_person(self, data: bytes, datatype) -> None:
-        if self.done.is_set() or self.device_chan is None:
+        if self.done.is_set():
             return
+        if self.device_chan is None:
+            return self._hold(data, datatype)
         self._last_input = self._loop.time()
         if self.sink is not None:
             for line in self.assembler.feed(data):
@@ -353,9 +394,13 @@ class Relay:
         self.person.write(data, datatype)
 
     def person_eof(self) -> None:
-        if self.device_chan is not None and not self.done.is_set():
-            with contextlib.suppress(Exception):
-                self.device_chan.write_eof()
+        if self.done.is_set():
+            return
+        if self.device_chan is None:
+            self._early_eof = True
+            return
+        with contextlib.suppress(Exception):
+            self.device_chan.write_eof()
 
     def device_eof(self) -> None:
         if self.person is not None and not self.done.is_set():
@@ -408,10 +453,18 @@ class Relay:
             task.cancel()
         await self._close_connections()
         if self.attached and self.session_id is not None:
-            if self.sink is not None and not await self.sink.finish(FLUSH_AT_END):
-                logger.warning(f"session {self.session_id}: some typed lines could not be written")
+            told = reason
+            time_to_finish = FLUSH_AFTER_FAILURE if reason == "record_failed" else FLUSH_AT_END
+            if self.sink is not None and not await self.sink.finish(time_to_finish):
+                logger.warning(
+                    f"session {self.session_id}: {self.sink.unacknowledged} typed lines could not be written, "
+                    f"and the session ended for {reason}"
+                )
+                if reason != "record_failed":
+                    # ACEX would otherwise hold a session that looks whole and lacks its last lines.
+                    told = "record_incomplete"
             try:
-                await self.services.api.close(self.session_id, reason)
+                await self.services.api.close(self.session_id, told)
             except ApiUnavailable as exc:
                 logger.warning(f"session {self.session_id}: could not say it ended ({exc})")
         logger.info(f"session {self.session_id or '-'} ended: {reason}")

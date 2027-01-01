@@ -249,6 +249,12 @@ _SEQUENCES = {
 }
 
 
+#: When a session is over and the last lines have not been taken, the time before the next try and the longest time
+#: between two, in seconds.
+FINISH_FIRST_WAIT = 0.5
+FINISH_LONGEST_WAIT = 4.0
+
+
 class RecordFailed(Exception):
     """The lines typed cannot be written down, and the session must end."""
 
@@ -326,8 +332,25 @@ class RecordSink:
             if stored_up_to < batch[-1].seq:
                 return
 
+    @property
+    def unacknowledged(self) -> int:
+        """How many lines the API has not taken yet."""
+        return len(self._pending)
+
     async def finish(self, timeout: float) -> bool:
-        """Send the rest before the session is closed. Returns whether all of it was taken."""
+        """Send the rest before the session is closed, and again, a little later each time, until all of it is taken or
+        `timeout` is out: the person and the device are gone by now, and a call that fails at this moment is
+        otherwise the end of the lines that were not taken before. Returns whether all of it was taken."""
+
+        async def until_taken() -> None:
+            wait = FINISH_FIRST_WAIT
+            while True:
+                await self.flush()
+                if not self._pending:
+                    return
+                await asyncio.sleep(wait)
+                wait = min(wait * 2, FINISH_LONGEST_WAIT)
+
         with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(self.flush(), timeout)
+            await asyncio.wait_for(until_taken(), timeout)
         return not self._pending

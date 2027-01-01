@@ -43,12 +43,17 @@ def options(attach: SshSessionAttach, settings: ProxySettings) -> dict:
         found["client_keys"] = None
     if settings.device_legacy_algorithms:
         # Everything the library can speak, in the order it prefers, so that the modern ones still come first.
-        found["kex_algs"] = get_kex_algs()
-        found["encryption_algs"] = get_encryption_algs()
-        found["mac_algs"] = get_mac_algs()
-        found["server_host_key_algs"] = get_public_key_algs()
-        found["signature_algs"] = get_public_key_algs()
+        found["kex_algs"] = _names(get_kex_algs())
+        found["encryption_algs"] = _names(get_encryption_algs())
+        found["mac_algs"] = _names(get_mac_algs())
+        found["server_host_key_algs"] = _names(get_public_key_algs())
+        found["signature_algs"] = _names(get_public_key_algs())
     return found
+
+
+def _names(algorithms) -> list[str]:
+    """The library lists the names of its algorithms as bytes and takes them as text."""
+    return [name.decode("ascii") if isinstance(name, bytes) else name for name in algorithms]
 
 
 async def connect(
@@ -67,5 +72,6 @@ async def connect(
         raise DeviceLoginRefused("the device did not accept the stored login") from exc
     except TimeoutError as exc:
         raise DeviceLoginRefused("the device did not answer in time") from exc
-    except (asyncssh.Error, OSError, ValueError) as exc:
+    except Exception as exc:
+        # Whatever else goes wrong in logging in is the device's to answer for, as far as the person is told.
         raise DeviceLoginRefused(f"the device could not be logged in to ({type(exc).__name__})") from exc

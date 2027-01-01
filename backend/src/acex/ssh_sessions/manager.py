@@ -201,8 +201,8 @@ class SshSessionManager:
             self._audit(
                 caller,
                 "credential.checked_out",
-                f"{caller} used the login {ref.name} (credential {ref.id}) of {info.hostname} for SSH session "
-                f"{session_id} of {info.actor}; it was not shown to anyone",
+                f"{caller} was handed the login {ref.name} (credential {ref.id}) of {info.hostname} to use for SSH "
+                f"session {session_id} of {info.actor}; it is not shown to anyone",
                 ref.id,
                 ref.name,
                 subject_type="credential",
