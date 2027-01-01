@@ -23,6 +23,7 @@ Auth is auto-detected from `/auth/config`. Override via env vars:
 
 - `ACEX_BASE_URL` — backend URL
 - `ACEX_ISSUER_URL`, `ACEX_CLIENT_ID`, `ACEX_CLIENT_SECRET` — OIDC override
+- `ACEX_CLIENT_KEY_FILE` (and `ACEX_CLIENT_CERT_FILE`, `ACEX_CLIENT_KEY_ID`) — log in with a private key instead of a secret, see below
 - `ACEX_VERIFY_SSL=false` — disable TLS verification
 
 Every call carries the header `X-ACEX-Session`, so that the API's audit log and a bug report can tell what one session did.
@@ -37,6 +38,27 @@ auth = ClientCredentialsAuth(client_id="...", client_secret="...", issuer_url=".
 with Acex(base_url="...", auth=auth) as client:
     ...
 ```
+
+### A private key instead of a secret
+
+A service account can prove itself with a key, so that no secret has to be stored. Set `ACEX_CLIENT_KEY_FILE` to a PEM
+private key (RSA, or EC on P-256, P-384 or P-521) in place of `ACEX_CLIENT_SECRET`; setting both is an error. The client
+signs a short assertion (`private_key_jwt`, RFC 7523) each time it asks for a token, and the identity provider checks it
+against the certificate it holds for the client. The file is read again for every token request, so a key that is
+replaced on disk is used from then on. It needs the `cryptography` package: `pip install "acex-client[certificate]"`.
+
+```bash
+ACEX_CLIENT_ID=session-proxy
+ACEX_CLIENT_KEY_FILE=/etc/acex/client.key
+```
+
+- In Keycloak, set the client's *Client authenticator* to *Signed JWT*, and under *Keys* import the certificate with
+  *Use JWKS URL* off. Leave `ACEX_CLIENT_KEY_ID` out: with a `kid` Keycloak looks for a key of that name and refuses
+  the login with `Unable to load public key`.
+- `ACEX_CLIENT_CERT_FILE` (the PEM certificate for the key) adds its thumbprint to the assertion, for an identity
+  provider that finds the key that way. Keycloak ignores it. It is checked against the key, so a certificate for
+  another key stops the client at start.
+- It has been tried against Keycloak 26.2 only. The client sends no `scope`, as with a secret.
 
 ## Namespaces
 

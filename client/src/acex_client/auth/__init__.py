@@ -4,12 +4,16 @@ import httpx
 from acex_devkit.models.auth_config import AuthConfig
 
 from .authorization_code import AuthorizationCodeAuth
+from .client_assertion import ClientAssertionAuth, ClientKeyError
 from .client_credentials import ClientCredentialsAuth
 from .provider import AuthProvider, NullAuthProvider
 
 
 def create_auth_provider(api_url: str, verify_ssl: bool = True) -> AuthProvider:
     """Auto-detect: client credentials if env vars present, else interactive.
+
+    A service account proves itself with ACEX_CLIENT_SECRET, or with a private key in the file ACEX_CLIENT_KEY_FILE
+    (PEM; optionally ACEX_CLIENT_CERT_FILE for the certificate and ACEX_CLIENT_KEY_ID for the `kid`), not both.
 
     issuer_url/client_id come from the backend's /auth/config endpoint unless
     overridden via ACEX_ISSUER_URL / ACEX_CLIENT_ID (e.g. for testing against
@@ -29,7 +33,20 @@ def create_auth_provider(api_url: str, verify_ssl: bool = True) -> AuthProvider:
     issuer_url = os.environ.get("ACEX_ISSUER_URL") or config.authority
     client_id = os.environ.get("ACEX_CLIENT_ID") or config.client_id
 
-    if client_secret := os.environ.get("ACEX_CLIENT_SECRET"):
+    client_secret = os.environ.get("ACEX_CLIENT_SECRET")
+    key_file = os.environ.get("ACEX_CLIENT_KEY_FILE")
+    if client_secret and key_file:
+        raise RuntimeError("Set either ACEX_CLIENT_SECRET or ACEX_CLIENT_KEY_FILE, not both.")
+    if key_file:
+        return ClientAssertionAuth(
+            client_id,
+            key_file,
+            issuer_url,
+            verify_ssl,
+            cert_file=os.environ.get("ACEX_CLIENT_CERT_FILE") or None,
+            key_id=os.environ.get("ACEX_CLIENT_KEY_ID") or None,
+        )
+    if client_secret:
         return ClientCredentialsAuth(client_id, client_secret, issuer_url, verify_ssl)
 
     return AuthorizationCodeAuth(client_id, issuer_url, verify_ssl)
@@ -45,6 +62,8 @@ __all__ = [
     "AuthProvider",
     "NullAuthProvider",
     "AuthorizationCodeAuth",
+    "ClientAssertionAuth",
     "ClientCredentialsAuth",
+    "ClientKeyError",
     "create_auth_provider",
 ]
