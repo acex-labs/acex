@@ -176,3 +176,136 @@ certificate are not.
 | 502 | ACEX cannot get a certificate the agent accepts, or cannot reach the identity provider of the key login: the message says which part |
 | 503 | not set up, no agent listening for the site, or the agent is full (`busy`) |
 | 504 | the agent did not answer in time |
+
+## Through the session proxy
+
+A node that has a stored login (a `userpass` or `ssh_key` credential) can have its session end in the session proxy
+instead of at the device. The proxy is a service of its own, in the image built from `session-proxy/Dockerfile`, and it
+is off until you set it up. Nodes without a stored login, and every session where the proxy is not set up, keep the plain
+tunnel above.
+
+```
+person ── ssh ── broker ──(mutual TLS)── session proxy ── asks ACEX for the session and the login
+                    ▲                          │
+                    └──(mutual TLS, one stream per session)──┘
+                    │
+                    └── the agent's tunnel ── device
+```
+
+What the person gets is the device's shell without ever seeing its login: the proxy logs in with the stored login, and
+what the person types is written down in ACEX. The person's `ssh` is given the proxy as the second hop:
+`ssh -J <session>@<broker> <session>@session-proxy`, with the proxy's host key in its known hosts. `acex node connect` does
+all of it.
+
+### What happens
+
+1. The request for a session is the same as for a tunnel, and takes `mode`: `auto` (default), `tunnel` or `proxy`. `auto`
+   uses the proxy when `ACEX_SSH_SESSIONS_MODE_EXTENSION` and `ACEX_SSH_SESSIONS_PROXY_HOST_KEY` are set and the node has a
+   stored login. `proxy` refuses to fall back to the tunnel.
+2. ACEX signs the certificate as before, but for `ACEX_SSH_SESSIONS_PROXY_CERTIFICATE_TTL_SECONDS` (default 1800) and with
+   one more extension: the one named by `ACEX_SSH_SESSIONS_MODE_EXTENSION`, with the value `proxy`. The broker reads it to
+   send the person's first hop to the proxy instead of to the agent. ACEX keeps a row for the session.
+3. The person's connection reaches the broker, which connects to the proxy over mutual TLS and writes one line,
+   `SESSION-RELAY/1 <session id>`, before the person's SSH. The person's `ssh` is then served by the proxy. Nothing is
+   asked of the person there: the broker has already checked the certificate, and the session id is what names the
+   session.
+4. When the person asks for a shell or a command, the proxy calls `POST /operations/ssh_sessions/{id}/attach` and gets
+   who the session is for, the device and its login. It is answered once: a second connection for the same session is
+   refused. ACEX audits `ssh_session.attached` and `credential.checked_out`, and gives the login out only if it could.
+5. The proxy connects to the broker's internal listener over mutual TLS, writes the same line, and reads one line back:
+   `OK`, or `ERR <reason>` (`bad request`, `session not found`, `session not attached`, `agent unreachable`). After `OK`
+   the stream is a connection to port 22 of the device, through the agent. The proxy logs in to it over that stream.
+6. The lines the person types are sent to ACEX (`/records`, at least once a second), and the proxy says why it ended
+   (`/close`): `person_left`, `device_closed`, `certificate_ended`, `idle`, `record_failed`, `attach_failed`,
+   `device_login_refused`, `broker_error` or `proxy_stopping`.
+
+### What is written down, and what is not
+
+- Each line the person finishes (Enter), and the command of `ssh host command`. Not what the device prints.
+- Secrets in a line are replaced by `<REDACTED>` by rule: the word after `password`, `secret`, `community`,
+  `psksecret`, a TACACS+/RADIUS `key`, and the keys of an SNMPv3 user. A secret in a form the rules do not know is kept.
+- What is typed at a prompt that asks for a password, passphrase, secret, PIN or token is never kept, only
+  `<hidden input>`. The proxy knows it by the prompt the device printed last.
+- It follows what a person types, not what the device does with it. A line edited with tab completion is stored as it was
+  typed. Cursor keys, backspace and Ctrl-A/E/K/U/W are followed. A line brought back with the keys that walk the
+  history (arrow up and down, Ctrl-P and Ctrl-N), and maybe edited, is put together from the lines typed earlier in the
+  same session and stored with `<recalled from history>` after it, for example `show version <recalled from history>`.
+  The device may keep other lines than the ones the proxy has seen; a line from further back than that is stored as
+  `<recalled from history>` alone.
+- The proxy serves one shell or command on each connection. Port forwarding, agent and X11 forwarding, and SFTP are
+  refused.
+- If the lines cannot be written down, the person is cut off: when the oldest line ACEX has not taken is more than 30
+  seconds old, or the lines waiting are more than 64 KB (`ACEX_SESSION_PROXY_RECORD_WINDOW_SECONDS` and `..._BYTES`).
+  The line that broke the window is not sent on to the device.
+- A session ends when nothing has been typed for five minutes (`ACEX_SESSION_PROXY_IDLE_SECONDS`) and when its
+  certificate ends. The person is warned a minute before.
+- The proxy does not check the host key of the device. The stream it logs in over goes to the device the node's address
+  names, through the agent, and the proxy has no earlier key to compare with.
+
+### Set it up
+
+In ACEX, in addition to the settings above:
+
+| Setting | What it is |
+|---|---|
+| `ACEX_SSH_SESSIONS_MODE_EXTENSION` | the extension of the certificate that says `proxy`; the broker reads it |
+| `ACEX_SSH_SESSIONS_PROXY_HOST_KEY` | the proxy's host key, `<type> <key>` (`acex-session-proxy host-key` prints it) |
+| `ACEX_SSH_SESSIONS_PROXY_CERTIFICATE_TTL_SECONDS` | how long a proxy session lasts (default 1800, at most 3600) |
+| `ACEX_SSH_SESSIONS_RECORD_RETENTION_DAYS` | how long the typed lines are kept (default 90) |
+
+Vault must let the role that signs add the extension named by `..._MODE_EXTENSION` (`allowed_extensions`) and issue
+certificates of the longer time (`max_ttl`), and the agent's limit for the length of a certificate must allow it.
+
+The proxy logs in to ACEX as a service account with the permission `operations.session.serve`, which is checked in every
+mode of `ACEX_AUTHZ_OPERATIONS_MODE` (it is the permission to take a device's login). The dev realm has the client
+`acex-session-proxy` and the realm role of the same name. Elsewhere, make a client with a service account and give it the
+client role `operations.session.serve` of the ACEX client. Whoever may read the sessions and what was typed needs
+`operations.session.review` (the role `acex-admin` has it).
+
+The proxy, as `ACEX_SESSION_PROXY_<NAME>` (see `session-proxy/src/acex_session_proxy/settings.py`):
+
+| Setting | What it is |
+|---|---|
+| `ACEX_BASE_URL`, `ACEX_CLIENT_ID`, `ACEX_CLIENT_SECRET` | the service account of the proxy |
+| `HOST_KEY_FILE` | its SSH host key; `acex-session-proxy host-key --file <path>` makes it and prints the public half |
+| `FRONT_PORT` | where the broker connects (default 8022) |
+| `FRONT_CERT_FILE`, `FRONT_KEY_FILE` | the proxy's server certificate, with the DNS name the broker connects to |
+| `FRONT_CA_FILE`, `FRONT_ALLOWED_NAMES` | the CA the broker's certificate must come from, and the DNS names it may carry |
+| `BROKER_HOST`, `BROKER_PORT`, `BROKER_SERVER_NAME` | the broker's internal listener, and the DNS name of its certificate |
+| `BACK_CERT_FILE`, `BACK_KEY_FILE`, `BACK_CA_FILE` | the proxy's client certificate (with a DNS name the broker allows) and the CA of the listener |
+| `DEVICE_LEGACY_ALGORITHMS` | also offer the old key exchanges and ciphers that older devices speak (default off) |
+
+Both links are TLS 1.3. The certificate files are read again for every connection, so a renewed certificate is used
+without a restart. The proxy keeps nothing of its own (the typed lines are in ACEX), so more than one replica can run
+behind a cluster service. A session ends if the replica that serves it restarts.
+
+### Review
+
+`GET /api/v1/operations/ssh_sessions` lists the sessions that went through the proxy (who, which node, when, why it
+ended, how many lines) and `GET /api/v1/operations/ssh_sessions/{id}/commands` the lines. Both need
+`operations.session.review` and are audited. Through the Python client:
+`client.operations.ssh_sessions.sessions()` and `.commands(session_id=...)`.
+
+| Answer of `attach` | Why |
+|---|---|
+| 403 | the caller lacks `operations.session.serve`, or is the person who opened the session |
+| 404 | there is no such session |
+| 409 | the session was taken already |
+| 410 | the session ended or its certificate ran out |
+| 503 | the audit log could not be written, so the login was not given out |
+
+### Try it on one computer
+
+`ACEX_SESSION_PROXY_MODE=local` serves the person's `ssh` directly and dials the device itself, with no broker and no TLS.
+The session is named by the user name of the `ssh`. It offers no protection (anyone who reaches the port and knows a
+session id can take the session) and is only for trying it. `session-proxy/dev/local-demo.sh` starts the proxy in local
+mode with a mock device and a small stand-in for the three routes of ACEX, and stops them again:
+
+```
+poetry -C session-proxy install
+session-proxy/dev/local-demo.sh
+ssh -p 18022 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null demo@127.0.0.1    # in another terminal
+```
+
+The lines you type show up in the output of the script. The proxy's tests (`poetry run pytest` in `session-proxy`) run
+the whole path on one computer, with a device, a broker and certificates made for the test.

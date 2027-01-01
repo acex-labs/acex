@@ -42,6 +42,7 @@ jobs:
           IMAGES = {
               "backend": "acex-backend",
               "worker": "acex-worker",
+              "session-proxy": "acex-session-proxy",
               "agents/collection-agent": "acex-collection-agent",
               "agents/telemetry-agent": "acex-telemetry-agent",
               "agents/grafana-sync": "acex-grafana-sync-agent",

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Regenerates the pinned third-party dependencies of the backend and worker images:
-# backend/constraints.txt and worker/constraints.txt, which the Dockerfiles pass to pip with -c.
+# Regenerates the pinned third-party dependencies of the backend, worker and session proxy images:
+# backend/constraints.txt, worker/constraints.txt and session-proxy/constraints.txt, which the Dockerfiles pass to
+# pip with -c.
 #
 # The constraints file is emptied and the image is built from its real Dockerfile without any cache, so pip
 # resolves the newest versions the pyprojects allow today. The versions it installed are read back with
@@ -8,7 +9,7 @@
 # Every run is therefore an upgrade of all third-party packages: review the diff and test before you commit.
 #
 # Usage:
-#   scripts/lock-images.sh [backend|worker|all]     (default: all)
+#   scripts/lock-images.sh [backend|worker|session-proxy|all]     (default: all)
 #
 # Needs bash and docker. The images are built for linux/amd64, the first platform CI publishes and the one the
 # image build check uses. LOCK_PLATFORM=linux/arm64 builds for the other one.
@@ -101,13 +102,14 @@ lock_image() {
 command -v docker >/dev/null || fail "docker is not installed"
 
 case "${1:-all}" in
-    backend | worker) lock_image "$1" ;;
+    backend | worker | session-proxy) lock_image "$1" ;;
     all)
         lock_image backend
         lock_image worker
+        lock_image session-proxy
         ;;
     *)
-        echo "Usage: scripts/lock-images.sh [backend|worker|all]" >&2
+        echo "Usage: scripts/lock-images.sh [backend|worker|session-proxy|all]" >&2
         exit 2
         ;;
 esac

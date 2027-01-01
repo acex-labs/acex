@@ -390,6 +390,16 @@ class TestSigningAsThePerson:
             ({"login": (200, {"auth": {}})}, 502, "auth.client_token"),
             ({"sign": (400, {"errors": ["key is not registered", "second"]})}, 403, "not registered; second"),
             ({"sign": (503, {"errors": ["sealed"]})}, 502, "sealed"),
+            (
+                {"sign": (403, {"errors": ["1 error occurred:\n\t* permission denied\n\n"]})},
+                403,
+                "Vault does not sign your key: permission denied. Is your key registered for you in Vault?",
+            ),
+            (
+                {"sign": (400, {"errors": ["2 errors occurred:\n\t* key not allowed\n\t* ttl too long\n\n"]})},
+                403,
+                "Vault does not sign your key: key not allowed; ttl too long",
+            ),
             ({"sign": (200, {"data": {}})}, 502, "data.signed_key"),
         ],
     )
@@ -849,7 +859,16 @@ class TestTheRoute:
         response = client.post("/api/v1/inventory/node_instances/7/ssh_sessions", json={"public_key": PUBLIC_KEY})
         assert response.status_code == 201
         body = response.json()
-        assert set(body) == {"session_id", "agent_id", "broker", "broker_host_key", "certificate", "expires_at"}
+        assert set(body) == {
+            "session_id",
+            "agent_id",
+            "broker",
+            "broker_host_key",
+            "certificate",
+            "expires_at",
+            "mode",
+            "proxy_host_key",
+        }
         assert body["broker"] == "broker.example:2222"
 
     def test_hands_the_key_token_of_the_header_to_the_manager(self, client):

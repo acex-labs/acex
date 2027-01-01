@@ -282,6 +282,14 @@ def connect_cmd(
         typer.Option("--key", "-i", help="The public key to get a certificate for. Default: one in ~/.ssh."),
     ] = None,
     user: Annotated[str | None, typer.Option("--user", "-l", help="The user to log in to the device as.")] = None,
+    mode: Annotated[
+        str,
+        typer.Option(
+            "--mode",
+            help="auto: through the session proxy when the node has a stored login, else to the device. "
+            "tunnel: to the device, which asks for its own login. proxy: through the session proxy.",
+        ),
+    ] = "auto",
     direct: Annotated[
         bool, typer.Option("--direct", help="Connect straight from this computer, without a session.")
     ] = False,
@@ -293,7 +301,12 @@ def connect_cmd(
 
     ACEX signs your key for this one session, through the agent of the node's site. You log in with your security
     key when it is needed. `ssh` then runs through the broker, and the session ends when the certificate does.
+
+    When the node has a stored login and the session proxy is set up, the session ends in the proxy, which logs in to
+    the device with that login: you do not type a device password, and the lines you type are recorded by ACEX.
     """
+    if mode not in ("auto", "tunnel", "proxy"):
+        raise CliError("--mode is one of auto, tunnel and proxy.")
     sdk = get_sdk(ctx.obj.get_active_context())
     found = _get_node(sdk, node)
     connection = _primary_connection(found)
@@ -319,11 +332,18 @@ def connect_cmd(
     public_key = find_public_key(key)
     typer.echo(f"Asking ACEX for a session to {found.logical_node.hostname}...")
     try:
-        session = sdk.inventory.node_instances.open_ssh_session(found.id, public_key.read_text().strip())
+        session = sdk.inventory.node_instances.open_ssh_session(found.id, public_key.read_text().strip(), mode=mode)
     except AcexConflictError as error:
         raise CliError(f"{explain(error)} To connect straight from this computer, use --direct.") from error
     until = session.expires_at.astimezone().strftime("%H:%M:%S")
     typer.echo(f"Session {session.session_id} through {session.agent_id}, until {until}.")
+    if session.mode == "proxy":
+        typer.echo(
+            "The session ends in the ACEX session proxy, which logs in to the device with its stored login. "
+            "The lines you type are recorded."
+        )
+        if user:
+            typer.echo("--user is not used: the proxy logs in with the stored login.")
 
     directory = None
     if show_command:

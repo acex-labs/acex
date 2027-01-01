@@ -121,6 +121,7 @@ class TestWhatOnlyMachinesDo:
             "collection.report",
             "ai.agents.report",
             "notifications.report",
+            "operations.session.serve",
         }
 
     @pytest.mark.parametrize("pattern", ["*.read", "*.write"])

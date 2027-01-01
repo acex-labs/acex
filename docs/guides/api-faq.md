@@ -106,8 +106,9 @@ or runs anything on a device.
 
 What only machines do has verbs of its own, so that no pattern a person's role holds covers it: `.report` to send in
 what a machine observed or the state of its work (`oper.report`, `configurations.report`, `collection.report`,
-`observability.report`, `workers.report`), whichever machine collects it, and `.connect` to get a login to the
-infrastructure (`workers.connect`). `*.read` and `*.write` never cover them; `*.report` covers every `.report`.
+`observability.report`, `workers.report`), whichever machine collects it, `.connect` to get a login to the
+infrastructure (`workers.connect`), and `.serve` to serve SSH sessions as the session proxy, which is handed the login of
+a device (`operations.session.serve`). `*.read` and `*.write` never cover them; `*.report` covers every `.report`.
 `GET /auth/permissions` marks them `machine`.
 
 A few routes take any valid token, because they only describe the installation or the caller: `GET /health`,
@@ -150,6 +151,8 @@ still read and write the inventory, so treat every such token as full access to 
 | `operations.execute` | run raw commands on devices |
 | `operations.apply` | send a patch of configuration to devices |
 | `operations.session` | open an SSH session to a device through the agent of its site, with a certificate made for that session |
+| `operations.session.serve` | serve SSH sessions as the session proxy: take a session once, use the login of its node without showing it to anyone, write what is typed and close it |
+| `operations.session.review` | read which SSH sessions went through the session proxy and the lines that were typed in them |
 | `operations.inspect` | plan a patch and run the actions, which read from devices and change nothing |
 | `operations.runs.read` | list and read runs and their reports, which hold what the devices answered |
 | `operations.jobs` | list, read, queue again, cancel, delete and purge the jobs you started |
@@ -272,6 +275,7 @@ What the parts of ACEX call, and so what their accounts need once the checks are
 | The collection agent | `collection.read` and `collection.report` for its manifest and its results, `credentials.reveal` to log in, `drivers.read` to install its drivers, `configurations.report` to send the configuration it reads, and `oper.report` to send the facts and the LLDP neighbors it reads |
 | The worker | `workers.connect` and `workers.report`, `credentials.reveal` to log in, `drivers.read`, `nodes.read` for the nodes it works on, `configurations.report`, `workflows.runs.read` for the run of a step, `ztp.read` for the zero-touch settings, and `vulnerabilities.read` and `vulnerabilities.write` to sync the CVEs |
 | The web interface | what the person does in it: the `.read` permissions of what they look at (`*.read` for everything), the `.write` of what they change, `credentials.reveal` when they reveal a login, the permissions that begin with `operations.` and `workflows.` for what they order under Operations, `vulnerabilities.accept_risk` to grant a vulnerability an exception, `ai.use` for the assistant, `audit.trail.write` where the click trail is on, and `bug_reports.write` to report a bug |
+| The session proxy | `operations.session.serve` to take a session, use the login of its node, write the lines typed and close it. The permission is checked in every mode of the authorization, also where it is `off`, because the route hands out a login. Nothing else |
 | The telemetry agent | `observability.read`, `observability.report` to acknowledge its config, and `observability.secrets.reveal` to fetch its `telegraf.conf` with the logins in it |
 | The Grafana sync | `observability.read`, and `observability.secrets.reveal` to give Grafana its login to InfluxDB |
 
@@ -295,11 +299,12 @@ composite role, gives a token those permissions:
    in the access token, at `resource_access.acex.roles`, which the API reads. A client without full scope (**Full scope
    allowed** off) gets them when it has a scope mapping for the role.
 
-The realm of the Docker Compose setup has three roles made this way, as an example: `acex-admin` for the user `admin`,
+The realm of the Docker Compose setup has four roles made this way, as an example: `acex-admin` for the user `admin`,
 with `*.read`, `*.write` and what people do beyond them, and nothing only machines do; `acex-viewer` for the user
 `viewer`, with `*.read`; and `acex-service` for the client of the agents and the worker, with `*.report`,
-`workers.connect` and what the table above lists for them. A Keycloak volume from before them does not have them, since
-Keycloak imports a realm only once.
+`workers.connect` and what the table above lists for them. A fourth, `acex-session-proxy`, holds only
+`operations.session.serve`, for the client of the session proxy. A Keycloak volume from before them does not have them,
+since Keycloak imports a realm only once.
 
 A role in the token that is a pattern holds what it covers: a beginning as `operations.*`, an ending as `*.read`, or `*`
 for everything, also what only machines do. A pattern is one role in the token however many permissions it covers,

@@ -152,7 +152,11 @@ class AutomationEngine:
         )
 
         self.ssh_sessions = SshSessionManager(
-            self.settings.ssh_sessions, self.db, self.audit, self.inventory.node_instances
+            self.settings.ssh_sessions,
+            self.db,
+            self.audit,
+            self.inventory.node_instances,
+            credentials=lambda: self.inventory.credential_manager,
         )
 
         # Create DeviceConfigManager

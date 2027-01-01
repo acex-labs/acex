@@ -158,7 +158,7 @@ class TestTheCommandLine:
         result = invoke("7")
 
         assert result.exit_code == 0, result.output
-        sdk.inventory.node_instances.open_ssh_session.assert_called_once_with(7, KEY)
+        sdk.inventory.node_instances.open_ssh_session.assert_called_once_with(7, KEY, mode="auto")
         [(command,), _] = ran.call_args
         assert command[-1] == "10.1.2.3"
         assert "a" * 32 in result.output
@@ -231,3 +231,59 @@ class TestTheMessages:
         assert "security key" in text
         assert "too old" in text
         assert explain(AcexAuthError(401, "")) != text
+
+
+def proxied(**changes) -> SshSession:
+    return session(mode="proxy", proxy_host_key="ssh-ed25519 AAAAproxy", **changes)
+
+
+class TestASessionThroughTheProxy:
+    def command(self, tmp_path):
+        public = tmp_path / "id_ed25519_sk.pub"
+        public.write_text(KEY)
+        files = ssh_session.write_files(proxied(), tmp_path / "s")
+        return ssh_session.ssh_command(proxied(), public, files, "10.1.2.3", "admin"), files
+
+    def test_pins_the_host_key_of_the_proxy_next_to_the_one_of_the_broker(self, tmp_path):
+        files = ssh_session.write_files(proxied(), tmp_path / "s")
+        assert files.known_hosts.read_text().splitlines() == [
+            "[broker.example]:2222 ssh-ed25519 AAAAbroker",
+            "session-proxy ssh-ed25519 AAAAproxy",
+        ]
+
+    def test_refuses_a_session_without_the_host_key_of_the_proxy(self, tmp_path):
+        with pytest.raises(CliError, match="host key of the session proxy"):
+            ssh_session.write_files(session(mode="proxy"), tmp_path / "s")
+
+    def test_runs_ssh_to_the_proxy_with_the_broker_as_the_jump_host(self, tmp_path):
+        command, files = self.command(tmp_path)
+        assert command[command.index("-J") + 1] == "a" * 32 + "@broker.example:2222"
+        assert command[-1] == "a" * 32 + "@session-proxy"
+        assert f'CertificateFile="{files.certificate}"' in command
+        assert f'UserKnownHostsFile="{files.known_hosts}"' in command
+        assert "StrictHostKeyChecking=yes" in command
+
+    def test_does_not_ask_ssh_to_log_in_as_a_user_on_the_device(self, tmp_path):
+        command, _ = self.command(tmp_path)
+        assert "-l" not in command
+        assert "10.1.2.3" not in command
+
+    def test_says_so_and_runs_the_command(self, sdk, home, monkeypatch):
+        (home / ".ssh" / "id_ed25519_sk.pub").write_text(KEY)
+        sdk.inventory.node_instances.open_ssh_session.return_value = proxied()
+        ran = MagicMock(return_value=SimpleNamespace(returncode=0))
+        monkeypatch.setattr(node.subprocess, "run", ran)
+
+        result = invoke("7", "--mode", "proxy", "--user", "admin")
+
+        assert result.exit_code == 0, result.output
+        sdk.inventory.node_instances.open_ssh_session.assert_called_once_with(7, KEY, mode="proxy")
+        assert "session proxy" in result.output
+        assert "--user is not used" in result.output
+        [(command,), _] = ran.call_args
+        assert "-J" in command
+
+    def test_refuses_a_mode_it_does_not_know(self, sdk, home):
+        result = invoke("7", "--mode", "fast")
+        assert isinstance(result.exception, CliError)
+        sdk.inventory.node_instances.open_ssh_session.assert_not_called()

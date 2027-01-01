@@ -13,7 +13,7 @@ Namespaces:
                                 logical_nodes, management_connections, node_instances,
                                 contact_assignments
     client.observability     — agents (with bound outputs/rules/nodes), grafana, metrics (list, label_values, query)
-    client.operations        — config_history, lldp
+    client.operations        — config_history, lldp, ssh_sessions
     client.oper              — kinds, list, get, upload (the latest snapshot of driver-read state per node and kind)
     client.compliance        — overview, node, site, region
     client.policies          — software (OS and versions to run per vendor or hardware model)

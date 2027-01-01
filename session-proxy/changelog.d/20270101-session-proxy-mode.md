@@ -1,0 +1,16 @@
+---
+kind: added
+title: The ACEX session proxy
+audience: admin
+---
+A new service, and an image of its own, that ends an SSH session at ACEX instead
+of at the device. The person's `ssh` reaches it through the broker over mutual
+TLS, it asks ACEX for the session and the login of the device (once), logs in
+to the device through the broker and the agent, and relays the session. What is
+typed is written down in ACEX line by line, with secrets in the line replaced
+and nothing kept of what is typed at a password prompt. If the lines cannot be
+written down for 30 seconds (or 64 KB), the session ends.
+
+It opens no port of its own to the devices, is off until a broker is set up to
+send sessions to it, and asks for nothing from a node that keeps the plain
+tunnel. Setup: `docs/guides/ssh-sessions.md`.

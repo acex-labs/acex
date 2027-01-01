@@ -6,6 +6,7 @@ person has registered are the only ones it signs for.
 """
 
 import logging
+import re
 
 import httpx
 from acex.settings.ssh_sessions import SshSessionSettings
@@ -16,6 +17,15 @@ logger = logging.getLogger("acex.ssh_sessions")
 TIMEOUT = 10.0
 
 
+_OCCURRED = re.compile(r"^\d+ errors? occurred:\s*", re.IGNORECASE)
+
+
+def _tidy(error: str) -> str:
+    """One error of Vault as a line. Vault wraps what Go joined in "1 error occurred:" and bullets."""
+    lines = (line.strip().lstrip("*").strip() for line in _OCCURRED.sub("", error.strip()).splitlines())
+    return "; ".join(line for line in lines if line)
+
+
 def _reason(response: httpx.Response) -> str:
     try:
         body = response.json()
@@ -23,7 +33,7 @@ def _reason(response: httpx.Response) -> str:
         return response.text[:200] or f"HTTP {response.status_code}"
     if isinstance(body, dict):
         if errors := body.get("errors"):
-            return "; ".join(str(error) for error in errors)[:300]
+            return "; ".join(_tidy(str(error)) for error in errors)[:300]
         return str(body.get("error_description") or body.get("error") or f"HTTP {response.status_code}")
     return f"HTTP {response.status_code}"
 
@@ -48,13 +58,20 @@ class VaultSigner:
         self.transport = transport
 
     async def sign(
-        self, key_token: str, public_key: str, principal: str, target: str, ttl_seconds: int | None = None
+        self,
+        key_token: str,
+        public_key: str,
+        principal: str,
+        target: str,
+        ttl_seconds: int | None = None,
+        extensions: dict[str, str] | None = None,
     ) -> str:
         """The certificate for `public_key`: one principal, the address of the device in the extension, and valid for a
-        short time. The token is the one that the person's key login gave."""
+        short time. The token is the one that the person's key login gave. `extensions` are added to the address, for
+        a session that goes through the session proxy."""
         vault_token = await self.login(key_token)
         try:
-            return await self._sign(vault_token, public_key, principal, target, ttl_seconds)
+            return await self._sign(vault_token, public_key, principal, target, ttl_seconds, extensions)
         finally:
             await self.forget(vault_token)
 
@@ -90,16 +107,23 @@ class VaultSigner:
         return _field(response, "auth", "client_token")
 
     async def _sign(
-        self, vault_token: str, public_key: str, principal: str, target: str, ttl_seconds: int | None
+        self,
+        vault_token: str,
+        public_key: str,
+        principal: str,
+        target: str,
+        ttl_seconds: int | None,
+        extensions: dict[str, str] | None = None,
     ) -> str:
         settings = self.settings
         ttl = ttl_seconds or settings.certificate_ttl_seconds
         # Only these four: a person's policy may refuse any other, and Vault signs a user certificate by default.
+        # A session through the proxy adds one more extension, which the role and the policy must allow.
         body = {
             "public_key": public_key,
             "valid_principals": principal,
             "ttl": f"{ttl}s",
-            "extensions": {settings.target_extension: target},
+            "extensions": {settings.target_extension: target, **(extensions or {})},
         }
         try:
             async with self._vault() as client:
@@ -114,10 +138,10 @@ class VaultSigner:
         if response.status_code != 200:
             reason = _reason(response)
             logger.warning(f"[ssh] Vault refused to sign ({response.status_code}): {reason}")
-            raise SshSessionError(
-                403 if response.status_code in (400, 403) else 502,
-                f"Vault does not sign your key: {reason}",
-            )
+            message = f"Vault does not sign your key: {reason}"
+            if reason == "permission denied":
+                message += ". Is your key registered for you in Vault?"
+            raise SshSessionError(403 if response.status_code in (400, 403) else 502, message)
         return _field(response, "data", "signed_key").strip()
 
     async def forget(self, vault_token: str) -> None:

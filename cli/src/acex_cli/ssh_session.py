@@ -1,5 +1,5 @@
 """What `acex node connect` needs to run `ssh` through a session: the key to ask for a certificate for, the files that
-hold the certificate and the broker's host key, and the command."""
+hold the certificate and the host keys, and the command."""
 
 import os
 import shlex
@@ -10,6 +10,10 @@ from pathlib import Path
 from acex_devkit.models.ssh_session import SshSession
 
 from acex_cli.errors import CliError
+
+#: What the inner hop of a session through the proxy asks for as its host. The broker does not read it, and the proxy
+#: is known by its host key: this is the name that key is stored under in the known hosts file.
+PROXY_HOST = "session-proxy"
 
 #: The public keys looked for in ~/.ssh when none is given, a key on a security key first.
 KEY_CANDIDATES = ("id_ed25519_sk.pub", "id_ecdsa_sk.pub", "id_ed25519.pub", "id_ecdsa.pub", "id_rsa.pub")
@@ -47,15 +51,21 @@ class SessionFiles:
 
 
 def write_files(session: SshSession, directory: Path | None = None) -> SessionFiles:
-    """The certificate and the broker's host key, in a directory only the person can read."""
+    """The certificate and the host keys of the broker and, for a session through the proxy, of the proxy, in a
+    directory only the person can read."""
     directory = directory or Path(tempfile.mkdtemp(prefix="acex-ssh-"))
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     host, port = split_broker(session.broker)
     entry = host if port == "22" else f"[{host}]:{port}"
+    known_hosts = f"{entry} {session.broker_host_key.strip()}\n"
+    if session.mode == "proxy":
+        if not session.proxy_host_key:
+            raise CliError("ACEX did not give the host key of the session proxy, so it cannot be checked.")
+        known_hosts += f"{PROXY_HOST} {session.proxy_host_key.strip()}\n"
     files = SessionFiles(directory, directory / "certificate.pub", directory / "known_hosts")
     for path, text in (
         (files.certificate, session.certificate.strip() + "\n"),
-        (files.known_hosts, f"{entry} {session.broker_host_key.strip()}\n"),
+        (files.known_hosts, known_hosts),
     ):
         descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(descriptor, "w") as handle:
@@ -63,12 +73,18 @@ def write_files(session: SshSession, directory: Path | None = None) -> SessionFi
     return files
 
 
-def ssh_command(session: SshSession, public_key: Path, files: SessionFiles, target: str, user: str | None) -> list[str]:
-    """`ssh` to the device through the broker. The certificate and the key are for the leg to the broker only, so the
-    login on the device is left to its own settings: a security key is not asked to sign twice."""
-    host, port = split_broker(session.broker)
+def _identity(public_key: Path) -> Path:
     private = public_key.with_suffix("")
-    identity = private if private.is_file() else public_key
+    return private if private.is_file() else public_key
+
+
+def ssh_command(session: SshSession, public_key: Path, files: SessionFiles, target: str, user: str | None) -> list[str]:
+    """`ssh` to the device through the broker, or for a session through the proxy to the proxy, which logs in to the
+    device itself. In both the certificate and the key are for the leg to the broker only."""
+    if session.mode == "proxy":
+        return proxy_command(session, public_key, files)
+    host, port = split_broker(session.broker)
+    identity = _identity(public_key)
     through_the_broker = [
         "ssh",
         "-i",
@@ -91,3 +107,27 @@ def ssh_command(session: SshSession, public_key: Path, files: SessionFiles, targ
     if user:
         command += ["-l", user]
     return [*command, target]
+
+
+def proxy_command(session: SshSession, public_key: Path, files: SessionFiles) -> list[str]:
+    """`ssh` to the session proxy, through the broker as a jump host. The person's ssh session runs inside the
+    channel that the broker opens to the proxy, so the proxy, and not the device, is where it ends. Both host keys are
+    pinned, and the certificate and the key are for the jump hop only: the proxy lets the person in by the broker's
+    word, with no login of its own, and it logs in to the device with the login stored for the node."""
+    host, port = split_broker(session.broker)
+    return [
+        "ssh",
+        "-i",
+        str(_identity(public_key)),
+        "-o",
+        "IdentitiesOnly=yes",
+        "-o",
+        f'CertificateFile="{files.certificate}"',
+        "-o",
+        f'UserKnownHostsFile="{files.known_hosts}"',
+        "-o",
+        "StrictHostKeyChecking=yes",
+        "-J",
+        f"{session.session_id}@{host}:{port}",
+        f"{session.session_id}@{PROXY_HOST}",
+    ]

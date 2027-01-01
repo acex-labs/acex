@@ -20,6 +20,13 @@ site and waits for the agent to say it is ready.
   ACEX_SSH_SESSIONS_RABBITMQ_HOST=...                    # the broker of the agents, with its own vhost and login
 
 Off until every one of these is set.
+
+A session can also end in the session proxy of ACEX instead of at the device: the proxy logs in to the device with the
+login stored for the node and records the lines that are typed. That is used for a node with a stored login, once these
+two are set as well (the proxy itself is a service of its own, see docs/guides/ssh-sessions.md):
+
+  ACEX_SSH_SESSIONS_MODE_EXTENSION=...                   # the extension that marks a session as one through the proxy
+  ACEX_SSH_SESSIONS_PROXY_HOST_KEY="ssh-ed25519 AAAA..." # the host key of the proxy, which the person's ssh checks
 """
 
 import re
@@ -52,6 +59,16 @@ class SshSessionSettings(Section, name="ssh_sessions"):
     target_extension: str | None = None
     #: How long a certificate, and with it a session, lasts. The agent refuses one that lasts longer than it allows.
     certificate_ttl_seconds: int = Field(default=600, ge=30, le=3600)
+    #: The same for a session through the proxy, which is an admin's shell and not only a way to a device.
+    proxy_certificate_ttl_seconds: int = Field(default=1800, ge=30, le=3600)
+    #: The extension of the certificate that says the session goes through the session proxy, with the value `proxy`.
+    #: The broker reads it to send the person's connection to the proxy instead of to the agent. Without it, and
+    #: without `proxy_host_key`, every session is a tunnel.
+    mode_extension: str | None = None
+    #: The proxy's host key, as `<type> <key>`, handed to the person so that their ssh can check the proxy.
+    proxy_host_key: str | None = None
+    #: How long the lines typed in a session are kept, in days.
+    record_retention_days: int = Field(default=90, ge=1)
     #: How long to wait for the agent to answer that the session is ready, or refused.
     reply_timeout_seconds: int = Field(default=30, ge=5, le=120)
     #: The name of the queue an agent answers on is `<prefix>.<session id>`. A login that may only configure queues of
@@ -121,3 +138,8 @@ class SshSessionSettings(Section, name="ssh_sessions"):
     @property
     def configured(self) -> bool:
         return not self.missing()
+
+    @property
+    def proxy_configured(self) -> bool:
+        """Whether a session can go through the session proxy."""
+        return bool(self.mode_extension and self.proxy_host_key)
