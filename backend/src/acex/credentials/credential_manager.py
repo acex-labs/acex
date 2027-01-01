@@ -1,6 +1,7 @@
 import builtins
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 
+from acex.inventory.uniqueness import DuplicateError
 from acex.models.authorship import audit_of, touch
 from acex.models.credential import (
     CREDENTIAL_TYPE_FIELDS,
@@ -26,6 +27,7 @@ from acex_devkit.models.credential import (
 )
 from cryptography.fernet import Fernet
 from fastapi import HTTPException
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import delete, select
 
 
@@ -52,6 +54,37 @@ class CredentialManager:
             session.close()
 
     # ── Helpers ──────────────────────────────────────────────────
+
+    @staticmethod
+    def _holder_of(session, name: str, exclude_id: int | None = None) -> Credential | None:
+        """The credential that already has this name, if any."""
+        query = select(Credential).where(Credential.name == name)
+        if exclude_id is not None:
+            query = query.where(Credential.id != exclude_id)
+        return session.exec(query).first()
+
+    @staticmethod
+    def _duplicate(name: str, existing_id: int) -> DuplicateError:
+        return DuplicateError(
+            "credential", "name", name, existing_id, f"Credential '{name}' already exists (id {existing_id})."
+        )
+
+    @contextmanager
+    def _unique_name(self, session, name: str, exclude_id: int | None = None):
+        """Around a write that gives a credential this name: 409 if another credential has it. When two requests race
+        past the check, the unique index fails the second write, and it is looked up again to tell a duplicate from
+        any other integrity error, which propagates."""
+        existing = self._holder_of(session, name, exclude_id)
+        if existing is not None:
+            raise self._duplicate(name, existing.id)
+        try:
+            yield
+        except IntegrityError as exc:
+            session.rollback()
+            existing = self._holder_of(session, name, exclude_id)
+            if existing is None:
+                raise
+            raise self._duplicate(name, existing.id) from exc
 
     def _get_type_fields(self, credential_type: str) -> list[tuple]:
         """Returns [(field_name, sensitive), ...] for a credential type."""
@@ -129,7 +162,7 @@ class CredentialManager:
     def create(self, payload: CredentialCreate) -> CredentialResponse:
         self._get_type_fields(payload.credential_type)  # validate type exists
 
-        with self._session() as session:
+        with self._session() as session, self._unique_name(session, payload.name):
             cred = Credential(
                 name=payload.name,
                 credential_type=payload.credential_type,
@@ -174,27 +207,31 @@ class CredentialManager:
             cred = session.get(Credential, id)
             if not cred:
                 raise HTTPException(status_code=404, detail="Credential not found")
+            renamed = payload.name is not None and payload.name != cred.name
+            with self._unique_name(session, payload.name, exclude_id=id) if renamed else nullcontext():
+                return self._update(session, cred, payload)
 
-            if payload.name is not None:
-                cred.name = payload.name
-            if payload.source is not None:
-                cred.source = payload.source
-            if payload.vault_path is not None:
-                cred.vault_path = payload.vault_path
+    def _update(self, session, cred: Credential, payload: CredentialUpdate) -> CredentialResponse:
+        if payload.name is not None:
+            cred.name = payload.name
+        if payload.source is not None:
+            cred.source = payload.source
+        if payload.vault_path is not None:
+            cred.vault_path = payload.vault_path
 
-            if payload.fields is not None:
-                self._validate_fields(cred.credential_type, payload.fields)
-                # The secrets are rows of their own and cannot be compared (they are stored encrypted), so sending
-                # them is the edit. Only the row of the credential says who changed it.
-                touch(session, cred)
-                session.exec(delete(CredentialField).where(CredentialField.credential_id == cred.id))
-                db_fields = self._save_fields(session, cred.id, cred.credential_type, payload.fields)
-            else:
-                db_fields = session.exec(select(CredentialField).where(CredentialField.credential_id == cred.id)).all()
+        if payload.fields is not None:
+            self._validate_fields(cred.credential_type, payload.fields)
+            # The secrets are rows of their own and cannot be compared (they are stored encrypted), so sending
+            # them is the edit. Only the row of the credential says who changed it.
+            touch(session, cred)
+            session.exec(delete(CredentialField).where(CredentialField.credential_id == cred.id))
+            db_fields = self._save_fields(session, cred.id, cred.credential_type, payload.fields)
+        else:
+            db_fields = session.exec(select(CredentialField).where(CredentialField.credential_id == cred.id)).all()
 
-            session.commit()
-            session.refresh(cred)
-            return self._build_response(cred, db_fields)
+        session.commit()
+        session.refresh(cred)
+        return self._build_response(cred, db_fields)
 
     def delete(self, id: int) -> None:
         with self._session() as session:

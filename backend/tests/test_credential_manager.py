@@ -6,6 +6,7 @@ from acex.models.credential import SiteCredentialCreate
 from acex_devkit.models.credential import CredentialCreate, CredentialUpdate, NodeCredentialCreate
 from cryptography.fernet import Fernet
 from fastapi import HTTPException
+from pydantic import ValidationError
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine
 
@@ -192,3 +193,77 @@ def test_only_snmp_community_credentials_resolve_the_community(manager):
     assert manager.get_node_community(1) is None
     assert manager.get_site_community("lab") == "public"
     assert manager.resolve_snmp_community_source(1, "lab") == "default"
+
+
+def test_a_credential_that_lives_in_vault_is_created_without_fields(manager):
+    body = {"name": "waystream", "credential_type": "userpass", "source": "vault", "vault_path": "secret/waystream"}
+
+    created = manager.create(CredentialCreate.model_validate(body))
+
+    assert (created.source, created.vault_path, created.fields) == ("vault", "secret/waystream", [])
+
+
+def test_a_credential_that_lives_in_vault_needs_its_path():
+    for vault_path in (None, "", "  "):
+        with pytest.raises(ValidationError, match="needs a vault_path"):
+            CredentialCreate(name="waystream", credential_type="userpass", source="vault", vault_path=vault_path)
+
+
+def test_a_credential_that_lives_here_needs_its_fields():
+    with pytest.raises(ValidationError, match="fields is required"):
+        CredentialCreate.model_validate({"name": "lab-login", "credential_type": "userpass"})
+
+
+def test_a_second_credential_with_the_same_name_is_a_409_that_names_the_first(manager):
+    first = community(manager, name="lab-login")
+
+    with pytest.raises(HTTPException) as error:
+        community(manager, name="lab-login")
+
+    assert error.value.status_code == 409
+    assert error.value.detail == {
+        "code": "duplicate",
+        "message": f"Credential 'lab-login' already exists (id {first.id}).",
+        "resource": "credential",
+        "field": "name",
+        "value": "lab-login",
+        "existing_id": first.id,
+    }
+    assert [c.name for c in manager.query()] == ["lab-login"]
+
+
+def test_a_credential_cannot_be_renamed_to_a_name_that_is_taken(manager):
+    community(manager, name="alpha")
+    beta = community(manager, name="beta")
+
+    with pytest.raises(HTTPException) as error:
+        manager.update(beta.id, CredentialUpdate(name="alpha"))
+
+    assert error.value.status_code == 409
+    assert manager.get(beta.id).name == "beta"
+
+
+def test_a_credential_keeps_working_when_it_is_saved_under_its_own_name(manager):
+    created = community(manager, name="alpha", value="old")
+
+    updated = manager.update(created.id, CredentialUpdate(name="alpha", fields={"community": "new"}))
+
+    assert updated.name == "alpha"
+    assert manager.get_secret(created.id).fields == {"community": "new"}
+
+
+def test_two_requests_that_race_past_the_check_get_the_409_too(manager, monkeypatch):
+    first = community(manager, name="lab-login")
+    lookups = []
+    real = manager._holder_of
+
+    def blind_the_first_time(session, name, exclude_id=None):
+        lookups.append(name)
+        return None if len(lookups) == 1 else real(session, name, exclude_id)
+
+    monkeypatch.setattr(manager, "_holder_of", blind_the_first_time)
+
+    with pytest.raises(HTTPException) as error:
+        community(manager, name="lab-login")
+
+    assert (error.value.status_code, error.value.detail["existing_id"]) == (409, first.id)
