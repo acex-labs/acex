@@ -22,7 +22,7 @@ CONNECTION = {
 @pytest.fixture(autouse=True)
 def env(monkeypatch):
     monkeypatch.setenv("ACEX_BASE_URL", BASE)
-    for name in ("ACEX_CLIENT_ID", "ACEX_CLIENT_SECRET", "ACEX_ISSUER_URL", "ACEX_VERIFY_SSL"):
+    for name in ("ACEX_CLIENT_ID", "ACEX_CLIENT_SECRET", "ACEX_CLIENT_KEY_FILE", "ACEX_ISSUER_URL", "ACEX_VERIFY_SSL"):
         monkeypatch.delenv(name, raising=False)
 
 
@@ -74,7 +74,7 @@ def test_start_refuses_browser_login_without_a_secret():
     )
     connect = respx.post(f"{API}/workers/connect")
 
-    with pytest.raises(StartupError, match="ACEX_CLIENT_SECRET"):
+    with pytest.raises(StartupError, match="ACEX_CLIENT_SECRET.*ACEX_CLIENT_KEY_FILE"):
         start(connect_client())
 
     assert not connect.called

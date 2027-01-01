@@ -4,7 +4,7 @@ import httpx
 from acex_devkit.models.auth_config import AuthConfig
 
 from .authorization_code import AuthorizationCodeAuth
-from .client_assertion import ClientAssertionAuth, ClientKeyError
+from .client_assertion import ClientAssertionAuth, ClientKeyError, ClientLoginError
 from .client_credentials import ClientCredentialsAuth
 from .provider import AuthProvider, NullAuthProvider
 
@@ -13,7 +13,8 @@ def create_auth_provider(api_url: str, verify_ssl: bool = True) -> AuthProvider:
     """Auto-detect: client credentials if env vars present, else interactive.
 
     A service account proves itself with ACEX_CLIENT_SECRET, or with a private key in the file ACEX_CLIENT_KEY_FILE
-    (PEM; optionally ACEX_CLIENT_CERT_FILE for the certificate and ACEX_CLIENT_KEY_ID for the `kid`), not both.
+    (PEM; optionally ACEX_CLIENT_CERT_FILE for the certificate, ACEX_CLIENT_KEY_ID for the `kid` and
+    ACEX_CLIENT_ASSERTION_AUDIENCE for who the signed assertion is for), not both.
 
     issuer_url/client_id come from the backend's /auth/config endpoint unless
     overridden via ACEX_ISSUER_URL / ACEX_CLIENT_ID (e.g. for testing against
@@ -36,7 +37,7 @@ def create_auth_provider(api_url: str, verify_ssl: bool = True) -> AuthProvider:
     client_secret = os.environ.get("ACEX_CLIENT_SECRET")
     key_file = os.environ.get("ACEX_CLIENT_KEY_FILE")
     if client_secret and key_file:
-        raise RuntimeError("Set either ACEX_CLIENT_SECRET or ACEX_CLIENT_KEY_FILE, not both.")
+        raise ClientLoginError("Set either ACEX_CLIENT_SECRET or ACEX_CLIENT_KEY_FILE, not both.")
     if key_file:
         return ClientAssertionAuth(
             client_id,
@@ -45,6 +46,7 @@ def create_auth_provider(api_url: str, verify_ssl: bool = True) -> AuthProvider:
             verify_ssl,
             cert_file=os.environ.get("ACEX_CLIENT_CERT_FILE") or None,
             key_id=os.environ.get("ACEX_CLIENT_KEY_ID") or None,
+            audience=os.environ.get("ACEX_CLIENT_ASSERTION_AUDIENCE") or None,
         )
     if client_secret:
         return ClientCredentialsAuth(client_id, client_secret, issuer_url, verify_ssl)
@@ -65,5 +67,6 @@ __all__ = [
     "ClientAssertionAuth",
     "ClientCredentialsAuth",
     "ClientKeyError",
+    "ClientLoginError",
     "create_auth_provider",
 ]

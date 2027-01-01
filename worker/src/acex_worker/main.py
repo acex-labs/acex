@@ -29,7 +29,10 @@ def _auth(api_url: str) -> AuthProvider:
     """The worker's service account. Never a browser login: nobody is there to finish it."""
     auth = create_auth_provider(api_url)
     if isinstance(auth, AuthorizationCodeAuth):
-        raise StartupError("The backend requires login: set ACEX_CLIENT_ID and ACEX_CLIENT_SECRET.")
+        raise StartupError(
+            "The backend requires login: set ACEX_CLIENT_ID and ACEX_CLIENT_SECRET, "
+            "or ACEX_CLIENT_KEY_FILE in place of the secret."
+        )
     return auth
 
 
