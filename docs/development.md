@@ -2,9 +2,11 @@
 
 ## Prerequisites
 
-- Python 3.13 or higher
+- Python 3.13
 - [Poetry](https://python-poetry.org/docs/#installation)
 - Git
+
+The images and CI run Python 3.13, and `.python-version` in the repository root says so for pyenv, uv and mise. Develop and test on 3.13 too: code that runs on a newer Python can fail on the one that is released. Poetry does not read `.python-version` and uses the Python it finds first on your path, so when your default is a newer one, run `poetry env use 3.13` in each package before `poetry install`.
 
 ## Quick Start
 
