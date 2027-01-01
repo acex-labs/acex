@@ -15,11 +15,17 @@ python = "^3.13"
 httpx = ">=0.27.0"
 pydantic = ">=2.12.5"
 acex-devkit = { path = "../devkit", develop = true }
+cryptography = { version = ">=42", optional = true }
+
+[tool.poetry.extras]
+# Login with a private key instead of a client secret (ACEX_CLIENT_KEY_FILE).
+certificate = ["cryptography"]
 
 [tool.poetry.group.dev.dependencies]
 pytest = "^8.0.0"
 pytest-asyncio = "^0.23.0"
 respx = "^0.22.0"
+cryptography = ">=42"
 
 [tool.poetry.plugins."acex.changelog"]
 acex-client = "acex_client"

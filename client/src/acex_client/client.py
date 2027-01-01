@@ -138,7 +138,7 @@ class Acex:
         """Construct an Acex client auto-configuring auth from environment.
 
         `base_url` defaults to the ACEX_BASE_URL env var. Other auth env vars
-        (ACEX_ISSUER_URL, ACEX_CLIENT_ID, ACEX_CLIENT_SECRET) are read by
+        (ACEX_ISSUER_URL, ACEX_CLIENT_ID, ACEX_CLIENT_SECRET or ACEX_CLIENT_KEY_FILE) are read by
         `create_auth_provider`. ACEX_VERIFY_SSL is read here and applied to
         both the RestClient and the auth provider (unless an explicit `verify`
         kwarg is passed, which takes precedence).
