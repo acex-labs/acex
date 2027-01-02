@@ -78,17 +78,15 @@ def _identity(public_key: Path) -> Path:
     return private if private.is_file() else public_key
 
 
-def ssh_command(session: SshSession, public_key: Path, files: SessionFiles, target: str, user: str | None) -> list[str]:
-    """`ssh` to the device through the broker, or for a session through the proxy to the proxy, which logs in to the
-    device itself. In both the certificate and the key are for the leg to the broker only."""
-    if session.mode == "proxy":
-        return proxy_command(session, public_key, files)
+def _hop_to_the_broker(session: SshSession, public_key: Path, files: SessionFiles) -> list[str]:
+    """`ssh` to the broker that forwards its standard input and output to the host and the port it is given (`%h:%p` of
+    the `ssh` that runs it as its ProxyCommand). The certificate, the key and the pinned host key of the broker are
+    for this hop only, and are given to it here, in its own command line."""
     host, port = split_broker(session.broker)
-    identity = _identity(public_key)
-    through_the_broker = [
+    return [
         "ssh",
         "-i",
-        str(identity),
+        str(_identity(public_key)),
         "-o",
         "IdentitiesOnly=yes",
         "-o",
@@ -103,31 +101,34 @@ def ssh_command(session: SshSession, public_key: Path, files: SessionFiles, targ
         "%h:%p",
         f"{session.session_id}@{host}",
     ]
-    command = ["ssh", "-o", f"ProxyCommand={shlex.join(through_the_broker)}"]
+
+
+def ssh_command(session: SshSession, public_key: Path, files: SessionFiles, target: str, user: str | None) -> list[str]:
+    """`ssh` to the device through the broker, or for a session through the proxy to the proxy, which logs in to the
+    device itself. In both the certificate and the key are for the leg to the broker only."""
+    if session.mode == "proxy":
+        return proxy_command(session, public_key, files)
+    command = ["ssh", "-o", f"ProxyCommand={shlex.join(_hop_to_the_broker(session, public_key, files))}"]
     if user:
         command += ["-l", user]
     return [*command, target]
 
 
 def proxy_command(session: SshSession, public_key: Path, files: SessionFiles) -> list[str]:
-    """`ssh` to the session proxy, through the broker as a jump host. The person's ssh session runs inside the
-    channel that the broker opens to the proxy, so the proxy, and not the device, is where it ends. Both host keys are
-    pinned, and the certificate and the key are for the jump hop only: the proxy lets the person in by the broker's
-    word, with no login of its own, and it logs in to the device with the login stored for the node."""
-    host, port = split_broker(session.broker)
+    """`ssh` to the session proxy, through the broker. The person's ssh session runs inside the channel that the broker
+    opens to the proxy, so the proxy, and not the device, is where it ends. The hop to the broker is a ProxyCommand of
+    its own, as in a tunnel, and not a jump host (`-J`): OpenSSH gives what is set on the command line to the
+    destination and starts a jump host with none of it, so the certificate would go to the proxy and the host key that
+    ACEX handed out for the broker would not be the one that is checked. The proxy lets the person in by the broker's
+    word, with no login of its own, and it logs in to the device with the login stored for the node; its host key is the
+    one pinned here."""
     return [
         "ssh",
-        "-i",
-        str(_identity(public_key)),
         "-o",
-        "IdentitiesOnly=yes",
-        "-o",
-        f'CertificateFile="{files.certificate}"',
+        f"ProxyCommand={shlex.join(_hop_to_the_broker(session, public_key, files))}",
         "-o",
         f'UserKnownHostsFile="{files.known_hosts}"',
         "-o",
         "StrictHostKeyChecking=yes",
-        "-J",
-        f"{session.session_id}@{host}:{port}",
         f"{session.session_id}@{PROXY_HOST}",
     ]

@@ -2,7 +2,9 @@
 
 import base64
 import shlex
+import shutil
 import stat
+import subprocess
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -255,13 +257,54 @@ class TestASessionThroughTheProxy:
         with pytest.raises(CliError, match="host key of the session proxy"):
             ssh_session.write_files(session(mode="proxy"), tmp_path / "s")
 
-    def test_runs_ssh_to_the_proxy_with_the_broker_as_the_jump_host(self, tmp_path):
+    def test_runs_ssh_to_the_proxy_through_the_broker_with_a_proxy_command_of_its_own(self, tmp_path):
         command, files = self.command(tmp_path)
-        assert command[command.index("-J") + 1] == "a" * 32 + "@broker.example:2222"
+        assert "-J" not in command
         assert command[-1] == "a" * 32 + "@session-proxy"
-        assert f'CertificateFile="{files.certificate}"' in command
+        hop = shlex.split(
+            next(word for word in command if word.startswith("ProxyCommand=")).removeprefix("ProxyCommand=")
+        )
+        assert hop[-3:] == ["-W", "%h:%p", "a" * 32 + "@broker.example"]
+        assert hop[hop.index("-p") + 1] == "2222"
+        assert f'CertificateFile="{files.certificate}"' in hop
+        assert f'UserKnownHostsFile="{files.known_hosts}"' in hop
+        assert "IdentitiesOnly=yes" in hop
+        assert "StrictHostKeyChecking=yes" in hop
+
+    def test_gives_the_person_s_key_and_certificate_to_the_hop_to_the_broker_only(self, tmp_path):
+        command, files = self.command(tmp_path)
+        assert "-i" not in command
+        assert not [word for word in command if word.startswith("CertificateFile")]
         assert f'UserKnownHostsFile="{files.known_hosts}"' in command
         assert "StrictHostKeyChecking=yes" in command
+
+    @pytest.mark.skipif(shutil.which("ssh") is None, reason="needs the OpenSSH client")
+    def test_gives_what_ssh_runs_for_the_broker_the_certificate_and_the_pinned_host_key(self, tmp_path):
+        """What the command line sets goes to the destination, so it is asked of the OpenSSH on this computer (`ssh -G`
+        connects to nothing) what the destination gets and what it runs for the hop to the broker."""
+        public = tmp_path / "id_ed25519_sk.pub"
+        public.write_text(KEY)
+        files = ssh_session.write_files(proxied(), tmp_path / "s")
+        command = ssh_session.ssh_command(proxied(), public, files, "10.1.2.3", None)
+
+        ran = subprocess.run(
+            ["ssh", "-G", "-F", "/dev/null", *command[1:]], capture_output=True, text=True, timeout=60, check=False
+        )
+
+        assert ran.returncode == 0, ran.stderr
+        config = {}
+        for line in ran.stdout.splitlines():
+            key, _, value = line.partition(" ")
+            config.setdefault(key, []).append(value)
+        [hop] = config["proxycommand"]
+        assert str(files.certificate) in hop, "the hop to the broker is started without the certificate"
+        assert str(files.known_hosts) in hop, "the hop to the broker does not use the pinned host key"
+        assert "broker.example" in hop
+        assert str(files.certificate) not in config.get("certificatefile", [])
+        assert not [path for path in config["identityfile"] if str(tmp_path) in path], "the proxy is offered the key"
+        assert [config["hostname"], config["user"]] == [["session-proxy"], ["a" * 32]]
+        assert str(files.known_hosts) in config["userknownhostsfile"][0]
+        assert config["stricthostkeychecking"] == ["true"]
 
     def test_does_not_ask_ssh_to_log_in_as_a_user_on_the_device(self, tmp_path):
         command, _ = self.command(tmp_path)
@@ -281,7 +324,8 @@ class TestASessionThroughTheProxy:
         assert "session proxy" in result.output
         assert "--user is not used" in result.output
         [(command,), _] = ran.call_args
-        assert "-J" in command
+        assert command[-1] == "a" * 32 + "@session-proxy"
+        assert any(word.startswith("ProxyCommand=") for word in command)
 
     def test_refuses_a_mode_it_does_not_know(self, sdk, home):
         result = invoke("7", "--mode", "fast")
