@@ -10,6 +10,8 @@ from datetime import UTC, datetime
 from acex.ssh_sessions.errors import SshSessionError
 
 _USER = 1
+#: The value of the extension that marks a session as one through the session proxy.
+PROXY_MODE = "proxy"
 #: How many strings the public key of a certificate holds, after the nonce, by the type of the key.
 _KEY_STRINGS = {
     "ssh-ed25519-cert-v01@openssh.com": 1,
@@ -109,9 +111,16 @@ def parse(line: str) -> Certificate:
     )
 
 
-def check(line: str, session_id: str, extension: str, target: str, now: datetime | None = None) -> Certificate:
+def check(
+    line: str,
+    session_id: str,
+    extension: str,
+    target: str,
+    now: datetime | None = None,
+    mode_extension: str | None = None,
+) -> Certificate:
     """Parse the certificate and refuse one that is not for this session and this device, or that the agent would not
-    take."""
+    take. For a session through the proxy, `mode_extension` names the extension that must say so."""
     certificate = parse(line)
     now = now or datetime.now(UTC)
     problems = []
@@ -121,6 +130,8 @@ def check(line: str, session_id: str, extension: str, target: str, now: datetime
         problems.append("its one principal is not the session")
     if certificate.extensions.get(extension) != target.encode():
         problems.append(f"its extension {extension} does not hold the address of the device")
+    if mode_extension is not None and certificate.extensions.get(mode_extension) != PROXY_MODE.encode():
+        problems.append(f"its extension {mode_extension} does not say that the session goes through the proxy")
     if certificate.critical_options:
         problems.append("it has critical options")
     if certificate.valid_before <= now:
