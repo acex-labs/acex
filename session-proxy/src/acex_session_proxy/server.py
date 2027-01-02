@@ -55,7 +55,13 @@ class ProxyServer:
         session_id = None
         if settings.mode == "broker":
             try:
-                await writer.start_tls(self._contexts.get(), ssl_handshake_timeout=settings.header_timeout_seconds)
+                try:
+                    await writer.start_tls(self._contexts.get(), ssl_handshake_timeout=settings.header_timeout_seconds)
+                except (ConnectionError, ssl.SSLEOFError):
+                    # It connected and went away without a handshake, as the health probe of an orchestrator does. It is
+                    # not worth a warning every few seconds: a warning that means something has to stay visible.
+                    logger.debug("a connection went away without a handshake")
+                    return
                 tls.require_name(writer.get_extra_info("peercert"), settings.front_allowed_names)
                 session_id = header.parse(await header.read_line(reader, settings.header_timeout_seconds))
             except (ssl.SSLError, OSError, TimeoutError, tls.TlsError, header.HeaderError) as exc:

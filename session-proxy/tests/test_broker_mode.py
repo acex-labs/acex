@@ -3,6 +3,7 @@ the broker's listener."""
 
 import asyncio
 import contextlib
+import logging
 import ssl
 from datetime import UTC, datetime, timedelta
 
@@ -342,6 +343,30 @@ class TestTheFront:
             "127.0.0.1", server.port, ssl=context, server_hostname=FRONT_NAME
         )
         assert await asyncio.wait_for(reader.read(1), 3) == b""
+
+    async def should_not_warn_about_a_connection_that_goes_away_without_a_handshake(
+        self, proxy, broker, api, device, caplog
+    ):
+        server = await proxy()
+        with caplog.at_level(logging.DEBUG, logger="acex_session_proxy"):
+            _, writer = await asyncio.open_connection("127.0.0.1", server.port)
+            writer.close()
+            await until(lambda: any("without a handshake" in record.getMessage() for record in caplog.records))
+        assert [record for record in caplog.records if record.levelno >= logging.WARNING] == []
+        assert api.attach_calls == []
+
+    async def should_still_warn_about_a_certificate_from_another_authority(
+        self, proxy, broker, api, device, tmp_path, caplog
+    ):
+        server = await proxy()
+        other = Authority(tmp_path / "other" if (tmp_path / "other").mkdir() is None else tmp_path, "other-ca")
+        certificate = other.issue("intruder", [BROKER_FRONT_NAME], client=True)
+        with caplog.at_level(logging.WARNING, logger="acex_session_proxy"):
+            with pytest.raises((ssl.SSLError, OSError, ConnectionError)):
+                reader, writer = await broker.open_front(server.port, "sess-1", certificate=certificate)
+                assert await reader.read(1) == b""
+                raise ConnectionError("closed")
+            await until(lambda: any("turned away" in record.getMessage() for record in caplog.records))
 
     async def should_take_the_session_only_from_the_header(self, proxy, broker, api, device):
         """The person's ssh user name is not used in broker mode: the header is what names the session."""

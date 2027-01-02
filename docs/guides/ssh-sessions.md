@@ -300,7 +300,9 @@ The proxy, as `ACEX_SESSION_PROXY_<NAME>` (see `session-proxy/src/acex_session_p
 | `DEVICE_LEGACY_ALGORITHMS` | also offer the old key exchanges and ciphers that older devices speak (default off) |
 
 Both links are TLS 1.3. The certificate files are read again for every connection, so a renewed certificate is used
-without a restart. The proxy keeps nothing of its own (the typed lines are in ACEX), so more than one replica can run
+without a restart. A connection that closes before the TLS handshake, such as the health probe of an orchestrator on the
+port, is logged at debug level and not as a warning. The proxy logs in to ACEX when it starts and stops if ACEX does not
+answer, so an orchestrator that restarts it brings it up once ACEX is there. The proxy keeps nothing of its own (the typed lines are in ACEX), so more than one replica can run
 behind a cluster service. A session ends if the replica that serves it restarts.
 
 ### Review
