@@ -11,7 +11,6 @@ from acex.api import auth
 from acex.api.routers import ssh_sessions as ssh_sessions_router
 from acex.audit import AuditLog
 from acex.ssh_sessions import SshSessionError, SshSessionManager
-from acex.ssh_sessions.store import SshSessionStore
 from acex_devkit.models.ssh_session import SshSessionRecord, SshSessionRequest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
@@ -392,16 +391,6 @@ class TestHowLongTheLinesAreKept:
         for sid in (old.session_id, new.session_id):
             with pytest.raises(SshSessionError):
                 manager.store.get(sid)
-
-    def test_purges_at_most_once_in_a_while(self):
-        db = database()
-        store = SshSessionStore(db)
-        calls = []
-        store.purge = lambda days, now=None: calls.append(days) or 0
-        store.purge_now_and_then(90, clock=1000.0)
-        store.purge_now_and_then(90, clock=1001.0)
-        store.purge_now_and_then(90, clock=1000.0 + 3601)
-        assert calls == [90, 90]
 
 
 class TestTheRoutes:

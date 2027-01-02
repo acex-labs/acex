@@ -48,6 +48,9 @@ _STATUS_MAP: dict[int, type[AcexHTTPError]] = {
 
 
 SESSION_HEADER = "X-ACEX-Session"
+#: The access token of the login with the security key. It logs in to Vault as the person, so it goes to the API and
+#: nowhere else.
+KEY_TOKEN_HEADER = "X-Acex-Key-Token"
 _SESSION_ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 
 
@@ -115,6 +118,7 @@ class RestClient:
         # Only to the API: a redirect carries the headers of the call on to its next hop, so they are taken off there.
         if request.url.host != self._host:
             request.headers.pop(SESSION_HEADER, None)
+            request.headers.pop(KEY_TOKEN_HEADER, None)
             return
         session_id = self.session_id
         if session_id:

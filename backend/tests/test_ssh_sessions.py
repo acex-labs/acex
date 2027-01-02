@@ -240,12 +240,21 @@ class TestTheKeyStep:
         await step.verify(key_token(key=other_pem, kid="k2"), PERSON)
         assert len(login.asked) == 4
 
-    async def test_does_not_fetch_the_keys_over_and_over_for_tokens_it_cannot_read(self):
+    async def test_does_not_ask_the_provider_for_a_token_it_cannot_read(self):
         login = KeyLogin()
         step = self.step(login)
         for _ in range(3):
             with pytest.raises(SshSessionError):
                 await step.verify("not a token", PERSON)
+        assert login.asked == []
+
+    async def test_does_not_fetch_the_keys_over_and_over_for_tokens_of_a_key_it_does_not_have(self):
+        login = KeyLogin()
+        step = self.step(login)
+        other_pem, _ = key_login_provider()
+        for _ in range(3):
+            with pytest.raises(SshSessionError):
+                await step.verify(key_token(key=other_pem, kid="a-key-nobody-has"), PERSON)
         assert len(login.asked) == 2
 
     async def test_says_when_the_provider_cannot_be_reached(self):

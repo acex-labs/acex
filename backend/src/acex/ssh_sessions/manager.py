@@ -2,7 +2,8 @@ import asyncio
 import ipaddress
 import logging
 import secrets
-import time
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
 from acex.api import auth
@@ -13,7 +14,7 @@ from acex.ssh_sessions import certificate as certificates
 from acex.ssh_sessions.agent_queue import ask_agent
 from acex.ssh_sessions.errors import SshSessionError
 from acex.ssh_sessions.key_step import KeyStep
-from acex.ssh_sessions.store import SshSessionStore
+from acex.ssh_sessions.store import PURGE_EVERY, SshSessionStore
 from acex.ssh_sessions.vault import VaultSigner
 from acex_devkit.models.ssh_session import (
     SshSession,
@@ -33,6 +34,13 @@ logger = logging.getLogger("acex.ssh_sessions")
 #: The port the agent dials on the device. The agent takes 22 and 443; a management connection holds no port, and
 #: its type is SSH.
 SSH_PORT = 22
+
+#: How many sessions may be waiting for the answer of an agent at once, in all and for one agent. Each waits in a thread
+#: for as long as the agent is silent (up to the reply timeout), and the threads are ones of its own: an agent that does
+#: not answer must not take the threads that the rest of the API runs in. One key login is good for any number of
+#: requests, so the limit is here and not in the login.
+MAX_WAITING = 8
+MAX_WAITING_PER_AGENT = 3
 
 #: The credential types a login to a device can come from, the first that a node has: a user name and a password, or a
 #: user name and a key.
@@ -71,19 +79,46 @@ class SshSessionManager:
         #: Gives the credential store, which is set up after this manager is made.
         self.credentials = credentials
         self.store = store or SshSessionStore(db)
+        self._pool = ThreadPoolExecutor(max_workers=MAX_WAITING, thread_name_prefix="ssh-agent")
+        self._waiting: dict[str, int] = {}
+        self._waiting_lock = threading.Lock()
+        self._purger: asyncio.Task | None = None
+
+    def start(self) -> None:
+        """Remove the sessions older than the retention, and their lines, every hour, in a thread of its own and
+        whether or not a session is opened."""
+        if self._purger is None:
+            self._purger = asyncio.create_task(self._purge_loop())
+
+    def stop(self) -> None:
+        if self._purger is not None:
+            self._purger.cancel()
+            self._purger = None
+
+    async def _purge_loop(self) -> None:
+        while True:
+            days = self.settings.record_retention_days
+            try:
+                removed = await asyncio.to_thread(self.store.purge, days)
+                if removed:
+                    logger.info(f"[ssh] removed {removed} sessions and their lines, older than {days} days")
+            except Exception:
+                logger.exception("[ssh] old sessions could not be removed")
+            await asyncio.sleep(PURGE_EVERY)
 
     async def open(
         self, node_id: int, request: SshSessionRequest, user: dict, access_token: str | None, key_token: str | None
     ) -> SshSession:
         actor = auth.actor_of(user)
         self._require_ready(access_token)
-        await self.key_step.verify(key_token, user)
 
         node = await self.node_instances.get(node_id)
         hostname = node.logical_node.hostname
         target = self._target_of(node)
         agent_id = self._agent_of(node.logical_node.site)
         mode = self._mode_of(request.mode, node)
+        await self._require_the_key_login(key_token, user, actor, node, hostname)
+
         session_id = secrets.token_hex(16)
         try:
             session = await self._open(session_id, agent_id, target, request, key_token, mode)
@@ -99,44 +134,84 @@ class SshSessionManager:
                 f"{actor} could not open SSH session {session_id} to {hostname}: {exc}",
             )
             raise
-        self._record(
-            actor,
-            "ssh_session.opened",
-            node,
-            f"{actor} opened SSH session {session_id} to {hostname} through the agent {agent_id}"
-            + (", ending in the session proxy" if mode == "proxy" else ""),
-        )
-        self.store.purge_now_and_then(self.settings.record_retention_days, time.monotonic())
+        except Exception:
+            logger.exception(f"[ssh] opening SSH session {session_id} to {hostname} failed in a way nobody foresaw")
+            self._record(
+                actor,
+                "ssh_session.failed",
+                node,
+                f"{actor} could not open SSH session {session_id} to {hostname}: it failed in a way nobody foresaw, "
+                "which is in the log of ACEX",
+            )
+            raise
+        try:
+            self._record(
+                actor,
+                "ssh_session.opened",
+                node,
+                f"{actor} opened SSH session {session_id} to {hostname} through the agent {agent_id}"
+                + (", ending in the session proxy" if mode == "proxy" else ""),
+                required=True,
+            )
+        except SshSessionError:
+            # As with the login of the proxy: nothing goes out that cannot be written down. The certificate is not
+            # handed to the person, and a session that was made for the proxy is ended.
+            if mode == "proxy":
+                await asyncio.to_thread(self.store.close, session_id, "audit_unavailable")
+            raise
         return session
+
+    async def _require_the_key_login(self, key_token: str | None, user: dict, actor: str, node, hostname: str) -> None:
+        """The key login is asked for last of the checks that the node decides: a person is not sent to use their
+        security key for a node that cannot be had a session to. A key login that is another person's is a refusal that
+        is written down, since it is what a stolen token looks like."""
+        try:
+            await self.key_step.verify(key_token, user)
+        except SshSessionError as exc:
+            if exc.status == 403:
+                logger.warning(f"[ssh] {actor} was refused a session to {hostname}: {exc}")
+                self._record(
+                    actor, "ssh_session.refused", node, f"{actor} could not open an SSH session to {hostname}: {exc}"
+                )
+            raise
 
     async def _open(
         self, session_id: str, agent_id: str, target: str, request: SshSessionRequest, key_token: str, mode: str
     ) -> SshSession:
         settings = self.settings
-        if mode == "proxy":
-            line = await self.signer.sign(
-                key_token,
-                request.public_key,
+        self._reserve_a_wait(agent_id)
+        waiting = False
+        try:
+            if mode == "proxy":
+                line = await self.signer.sign(
+                    key_token,
+                    request.public_key,
+                    session_id,
+                    target,
+                    ttl_seconds=settings.proxy_certificate_ttl_seconds,
+                    extensions={settings.mode_extension: certificates.PROXY_MODE},
+                )
+                certificate = certificates.check(
+                    line, session_id, settings.target_extension, target, mode_extension=settings.mode_extension
+                )
+            else:
+                line = await self.signer.sign(key_token, request.public_key, session_id, target)
+                certificate = certificates.check(line, session_id, settings.target_extension, target)
+            future = self._pool.submit(
+                self._ask_and_let_go,
+                agent_id,
+                settings.rabbitmq,
+                agent_id,
                 session_id,
-                target,
-                ttl_seconds=settings.proxy_certificate_ttl_seconds,
-                extensions={settings.mode_extension: certificates.PROXY_MODE},
+                line,
+                float(settings.reply_timeout_seconds),
+                settings.reply_queue_prefix,
             )
-            certificate = certificates.check(
-                line, session_id, settings.target_extension, target, mode_extension=settings.mode_extension
-            )
-        else:
-            line = await self.signer.sign(key_token, request.public_key, session_id, target)
-            certificate = certificates.check(line, session_id, settings.target_extension, target)
-        await asyncio.to_thread(
-            self.ask,
-            settings.rabbitmq,
-            agent_id,
-            session_id,
-            line,
-            float(settings.reply_timeout_seconds),
-            settings.reply_queue_prefix,
-        )
+            waiting = True
+            await asyncio.wrap_future(future)
+        finally:
+            if not waiting:
+                self._let_go_of_a_wait(agent_id)
         return SshSession(
             session_id=session_id,
             agent_id=agent_id,
@@ -147,6 +222,33 @@ class SshSessionManager:
             mode=mode,
             proxy_host_key=settings.proxy_host_key if mode == "proxy" else None,
         )
+
+    def _reserve_a_wait(self, agent_id: str) -> None:
+        """Count a session that is being opened, or refuse it when as many as may are waiting for that agent or in all.
+        The count goes down when the thread that waits is done, and not when the request that started it is, so a
+        caller who gives up does not free a place that a thread still holds."""
+        with self._waiting_lock:
+            if sum(self._waiting.values()) >= MAX_WAITING or self._waiting.get(agent_id, 0) >= MAX_WAITING_PER_AGENT:
+                raise SshSessionError(
+                    503,
+                    f"Sessions are waiting for the agent {agent_id} already, and it has not answered: "
+                    "try again in a moment",
+                )
+            self._waiting[agent_id] = self._waiting.get(agent_id, 0) + 1
+
+    def _let_go_of_a_wait(self, agent_id: str) -> None:
+        with self._waiting_lock:
+            left = self._waiting.get(agent_id, 0) - 1
+            if left > 0:
+                self._waiting[agent_id] = left
+            else:
+                self._waiting.pop(agent_id, None)
+
+    def _ask_and_let_go(self, agent_id: str, *arguments):
+        try:
+            return self.ask(*arguments)
+        finally:
+            self._let_go_of_a_wait(agent_id)
 
     def _mode_of(self, wanted: str, node) -> str:
         """Whether the session ends in the proxy: it does when the proxy is set up and the node has a stored login,
@@ -316,6 +418,12 @@ class SshSessionManager:
             raise SshSessionError(
                 409, f"The management address {address} is not an IP address, and the agent dials only addresses"
             ) from exc
+        if getattr(ip, "scope_id", None):
+            # `fd00::1%text`: the text after the percent sign may be anything, and the address goes to Vault, the agent
+            # and the command line of the person's ssh as it is written.
+            raise SshSessionError(
+                409, f"The management address {address} names an interface, and the agent dials only plain addresses"
+            )
         if not ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_unspecified or ip.is_multicast:
             raise SshSessionError(409, f"The management address {address} is not a private address")
         return f"{ip}:{SSH_PORT}"
@@ -333,9 +441,9 @@ class SshSessionManager:
             raise SshSessionError(409, f"The site {site_name} names no agent for SSH sessions")
         return agent_id
 
-    def _record(self, actor: str, action: str, node, summary: str) -> None:
+    def _record(self, actor: str, action: str, node, summary: str, required: bool = False) -> None:
         """One line of the audit log for a session: who, which node, the session and how it went."""
-        self._audit(actor, action, summary, node.id, node.logical_node.hostname)
+        self._audit(actor, action, summary, node.id, node.logical_node.hostname, required=required)
 
     def _audit(
         self,

@@ -1,7 +1,5 @@
 """The sessions that end in the session proxy, and the lines typed in them."""
 
-import logging
-import threading
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 
@@ -17,10 +15,9 @@ from acex_devkit.models.ssh_session import (
 from sqlalchemy import delete, update
 from sqlmodel import func, select
 
-logger = logging.getLogger("acex.ssh_sessions")
-
-#: How seldom the records of old sessions are removed, in seconds.
+#: How seldom the records of old sessions are removed, in seconds, and how many sessions go in one step.
 PURGE_EVERY = 3600.0
+PURGE_BATCH = 500
 
 
 def utc(moment: datetime) -> datetime:
@@ -53,8 +50,6 @@ class SshSessionStore:
 
     def __init__(self, db):
         self.db = db
-        self._purged_at = 0.0
-        self._lock = threading.Lock()
 
     @contextmanager
     def _session(self):
@@ -216,30 +211,25 @@ class SshSessionStore:
             )
 
     def purge(self, retention_days: int, now: datetime | None = None) -> int:
-        """Remove the sessions opened before the retention, with their lines. Returns how many sessions went."""
+        """Remove the sessions opened before the retention, with their lines, a batch at a time so that no step is long,
+        and without naming them one by one. Returns how many sessions went."""
         cutoff = (now or datetime.now(UTC)) - timedelta(days=retention_days)
-        with self._session() as session:
-            old = session.exec(select(SshSessionRow.id).where(SshSessionRow.opened_at < cutoff)).all()
-            if not old:
-                return 0
-            session.execute(delete(SshSessionCommandRow).where(SshSessionCommandRow.session_id.in_(old)))
-            session.execute(delete(SshSessionRow).where(SshSessionRow.id.in_(old)))
-            session.commit()
-            return len(old)
-
-    def purge_now_and_then(self, retention_days: int, clock: float) -> None:
-        """Purge at most once in PURGE_EVERY seconds, from whichever call comes. `clock` is a monotonic time."""
-        with self._lock:
-            if clock - self._purged_at < PURGE_EVERY and self._purged_at:
-                return
-            self._purged_at = clock
-        try:
-            removed = self.purge(retention_days)
-        except Exception:
-            logger.exception("[ssh] old sessions could not be removed")
-            return
-        if removed:
-            logger.info(f"[ssh] removed {removed} sessions and their lines, older than {retention_days} days")
+        removed = 0
+        while True:
+            with self._session() as session:
+                oldest = (
+                    select(SshSessionRow.id)
+                    .where(SshSessionRow.opened_at < cutoff)
+                    .order_by(SshSessionRow.opened_at, SshSessionRow.id)
+                    .limit(PURGE_BATCH)
+                )
+                ids = session.exec(oldest).all()
+                if not ids:
+                    return removed
+                session.execute(delete(SshSessionCommandRow).where(SshSessionCommandRow.session_id.in_(oldest)))
+                session.execute(delete(SshSessionRow).where(SshSessionRow.id.in_(oldest)))
+                session.commit()
+                removed += len(ids)
 
     @staticmethod
     def _row(session, session_id: str) -> SshSessionRow:

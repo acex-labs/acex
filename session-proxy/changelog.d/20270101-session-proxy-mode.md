@@ -17,3 +17,8 @@ not taken is closed with the reason `record_incomplete`.
 It opens no port of its own to the devices, is off until a broker is set up to
 send sessions to it, and asks for nothing from a node that keeps the plain
 tunnel. Setup: `docs/guides/ssh-sessions.md`.
+The person's `ssh` exits with the status of the device when it gives one, with
+0 when the device ends the session by itself or the person leaves, and with 255
+when the proxy ended the session (refused, a login the device refused, a time
+that ran out, the record): `ssh host command && next-step` no longer goes on
+after a command that may never have run.

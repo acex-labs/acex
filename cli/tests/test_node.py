@@ -124,7 +124,7 @@ def test_connect_runs_ssh_to_the_primary_connection(sdk, monkeypatch):
 
     _invoke("connect", "1", "--direct")
 
-    ssh.assert_called_once_with("ssh", ["ssh", "192.0.2.1"])
+    ssh.assert_called_once_with("ssh", ["ssh", "--", "192.0.2.1"])
 
 
 def test_connect_refuses_a_connection_that_is_not_ssh(sdk, monkeypatch):
