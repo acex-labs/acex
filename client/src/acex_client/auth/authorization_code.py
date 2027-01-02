@@ -9,6 +9,8 @@ from urllib.parse import parse_qs, urlencode, urlparse
 
 import httpx
 
+from acex_client.exceptions import AcexError
+
 from . import token_store
 from .provider import AuthProvider
 
@@ -35,30 +37,48 @@ class AuthorizationCodeAuth(AuthProvider):
                 pass
         return self._interactive_login()
 
+    def key_login(self, issuer_url: str, client_id: str, max_age: int | None) -> str:
+        extra = {"prompt": "login", **({"max_age": str(max_age)} if max_age is not None else {})}
+        try:
+            oidc = self._discover(issuer_url)
+            answer = self._login(
+                oidc["authorization_endpoint"], oidc["token_endpoint"], client_id, scope="openid email", extra=extra
+            )
+        except (httpx.HTTPError, KeyError) as failed:
+            raise AcexError(f"The login with the security key at {issuer_url} did not work: {failed}") from failed
+        return answer["access_token"]
+
     def _interactive_login(self) -> str:
+        return self._store_and_return(
+            self._login(self._auth_url, self._token_url, self._client_id, scope="openid profile email")
+        )
+
+    def _login(
+        self, auth_url: str, token_url: str, client_id: str, scope: str, extra: dict[str, str] | None = None
+    ) -> dict:
+        """Log a person in with the authorization code flow and PKCE, and return the answer of the token endpoint."""
         code_verifier = secrets.token_urlsafe(64)
         code_challenge = hashlib.sha256(code_verifier.encode()).digest()
         code_challenge_b64 = base64.urlsafe_b64encode(code_challenge).rstrip(b"=").decode()
 
-        auth_params = urlencode(
-            {
-                "response_type": "code",
-                "client_id": self._client_id,
-                "redirect_uri": _REDIRECT_URI,
-                "scope": "openid profile email",
-                "code_challenge": code_challenge_b64,
-                "code_challenge_method": "S256",
-            }
-        )
-        login_url = f"{self._auth_url}?{auth_params}"
+        params = {
+            "response_type": "code",
+            "client_id": client_id,
+            "redirect_uri": _REDIRECT_URI,
+            "scope": scope,
+            "code_challenge": code_challenge_b64,
+            "code_challenge_method": "S256",
+            **(extra or {}),
+        }
+        login_url = f"{auth_url}?{urlencode(params)}"
 
         code = self._wait_for_callback(login_url)
 
         resp = httpx.post(
-            self._token_url,
+            token_url,
             data={
                 "grant_type": "authorization_code",
-                "client_id": self._client_id,
+                "client_id": client_id,
                 "code": code,
                 "redirect_uri": _REDIRECT_URI,
                 "code_verifier": code_verifier,
@@ -66,7 +86,7 @@ class AuthorizationCodeAuth(AuthProvider):
             verify=self.verify_ssl,
         )
         resp.raise_for_status()
-        return self._store_and_return(resp.json())
+        return resp.json()
 
     def _refresh(self, refresh_token: str) -> str:
         resp = httpx.post(

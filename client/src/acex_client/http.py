@@ -13,12 +13,30 @@ from acex_client.exceptions import (
     AcexConflictError,
     AcexConnectionError,
     AcexHTTPError,
+    AcexKeyLoginRequired,
     AcexNotFoundError,
     AcexPermissionError,
     AcexServerError,
     AcexTimeoutError,
     AcexValidationError,
 )
+
+_CHALLENGE_PARAMETER = re.compile(r'(\w+)="([^"]*)"')
+
+
+def _key_login_challenge(headers: httpx.Headers | None) -> tuple[str, str, int | None] | None:
+    """What an API answers a request that holds no recent login with the security key (`key_login_required`): the
+    identity provider and the client of that login, and the greatest age of the login in seconds."""
+    challenge = (headers or {}).get("WWW-Authenticate", "")
+    parameters = dict(_CHALLENGE_PARAMETER.findall(challenge))
+    if parameters.get("error") != "key_login_required":
+        return None
+    issuer_url, client_id = parameters.get("key_issuer", ""), parameters.get("key_client_id", "")
+    if not issuer_url or not client_id:
+        return None
+    max_age = parameters.get("max_age", "")
+    return issuer_url, client_id, int(max_age) if max_age.isdigit() else None
+
 
 _STATUS_MAP: dict[int, type[AcexHTTPError]] = {
     401: AcexAuthError,
@@ -120,11 +138,17 @@ class RestClient:
         json: Any = None,
         raw: bool = False,
         timeout: float | None = None,
+        headers: dict[str, str] | None = None,
     ) -> Any:
         """`timeout`, in seconds, replaces the client's for this request."""
         try:
             response = self._client.request(
-                method, path, params=params, json=json, timeout=httpx.USE_CLIENT_DEFAULT if timeout is None else timeout
+                method,
+                path,
+                params=params,
+                json=json,
+                headers=headers,
+                timeout=httpx.USE_CLIENT_DEFAULT if timeout is None else timeout,
             )
         except httpx.TimeoutException as e:
             raise AcexTimeoutError(str(e)) from e
@@ -180,7 +204,7 @@ class RestClient:
         if response.status_code == 204:
             return None
         if response.status_code >= 400:
-            self._raise_for_status(response.status_code, response.text)
+            self._raise_for_status(response.status_code, response.text, response.headers)
         if raw:
             return response.text
         if not response.content:
@@ -188,7 +212,9 @@ class RestClient:
         return response.json()
 
     @staticmethod
-    def _raise_for_status(status_code: int, body: str) -> None:
+    def _raise_for_status(status_code: int, body: str, headers: httpx.Headers | None = None) -> None:
+        if status_code == 401 and (challenge := _key_login_challenge(headers)):
+            raise AcexKeyLoginRequired(status_code, body, *challenge)
         exc_class = _STATUS_MAP.get(status_code) or (AcexServerError if status_code >= 500 else AcexHTTPError)
         raise exc_class(status_code, body)
 
