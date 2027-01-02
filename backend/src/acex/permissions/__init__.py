@@ -125,6 +125,12 @@ _ALL = (
     ),
     Permission("operations.execute", "run raw commands on devices", OPERATIONS, sensitive=True),
     Permission("operations.apply", "send a patch of configuration to devices", OPERATIONS, sensitive=True),
+    Permission(
+        "operations.session",
+        "open an SSH session to a device through the agent of its site, with a certificate made for that session",
+        OPERATIONS,
+        sensitive=True,
+    ),
     # Every action registered today only reads (ping). An action that changes a device needs a permission of its own.
     Permission(
         "operations.inspect", "plan a patch and run the actions, which read from devices and change nothing", OPERATIONS
