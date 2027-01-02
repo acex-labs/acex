@@ -12,7 +12,7 @@ import time
 
 from acex.settings.ssh_sessions import SshSessionBrokerSettings
 from acex.ssh_sessions.errors import SshSessionError
-from amqp.exceptions import AccessRefused, NotFound
+from amqp.exceptions import AccessRefused, AMQPError, NotFound
 from kombu import Connection, Consumer, Producer, Queue
 from kombu.exceptions import ChannelError, OperationalError
 
@@ -131,6 +131,15 @@ def ask_agent(
     except ChannelError as exc:
         logger.warning(f"[ssh] the broker of the agents refused: {exc}")
         raise SshSessionError(502, f"The message broker of the agents refused: {exc}") from exc
+    except AMQPError as exc:
+        # What is left of them are the errors of the connection itself: a vhost that does not exist or that the login
+        # may not use (NOT_ALLOWED when it opens), a broker that was stopped.
+        logger.warning(f"[ssh] the broker of the agents refused the connection: {exc}")
+        raise SshSessionError(
+            502,
+            f"The message broker of the agents refused the connection: {exc}. "
+            f"Check that the vhost {broker.vhost} exists and that the login of ACEX may use it",
+        ) from exc
     except (OperationalError, OSError) as exc:
         logger.warning(f"[ssh] the broker of the agents could not be used: {exc}")
         raise SshSessionError(502, "The message broker of the agents could not be reached") from exc
