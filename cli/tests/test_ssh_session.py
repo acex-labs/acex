@@ -15,7 +15,13 @@ from acex_cli import ssh_session
 from acex_cli.commands import node
 from acex_cli.errors import CliError, explain
 from acex_client import AcexAuthError
-from acex_client.exceptions import AcexConflictError, AcexKeyLoginRequired
+from acex_client.exceptions import (
+    AcexConflictError,
+    AcexHTTPError,
+    AcexKeyLoginRequired,
+    AcexNotFoundError,
+    AcexServerError,
+)
 from acex_devkit.models.ssh_session import SshSession
 from typer.testing import CliRunner
 
@@ -99,7 +105,7 @@ class TestTheCommand:
         assert proxy[0] == "ssh"
         assert proxy[-1] == "a" * 32 + "@broker.example"
         assert proxy[proxy.index("-p") + 1] == "2222"
-        assert proxy[proxy.index("-W") + 1] == "%h:%p"
+        assert proxy[proxy.index("-W") + 1] == "[%h]:%p"
         assert f'CertificateFile="{files.certificate}"' in proxy
         assert f'UserKnownHostsFile="{files.known_hosts}"' in proxy
         assert "StrictHostKeyChecking=yes" in proxy
@@ -123,7 +129,7 @@ class TestTheCommand:
 
     def test_logs_in_as_the_user_asked_for(self, tmp_path):
         command, _ = self.command(tmp_path, user="admin")
-        assert command[-3:] == ["-l", "admin", "10.1.2.3"]
+        assert command[-4:] == ["-l", "admin", "--", "10.1.2.3"]
 
 
 def _connection(ip="10.1.2.3", connection_type="ssh"):
@@ -220,8 +226,122 @@ class TestTheCommandLine:
         execvp = MagicMock()
         monkeypatch.setattr(node.os, "execvp", execvp)
         invoke("7", "--direct", "--user", "admin")
-        execvp.assert_called_once_with("ssh", ["ssh", "-l", "admin", "10.1.2.3"])
+        execvp.assert_called_once_with("ssh", ["ssh", "-l", "admin", "--", "10.1.2.3"])
         sdk.inventory.node_instances.open_ssh_session.assert_not_called()
+
+    @pytest.mark.parametrize(
+        "error",
+        [
+            AcexNotFoundError(404, '{"detail": "Not Found"}'),
+            AcexHTTPError(405, '{"detail": "Method Not Allowed"}'),
+            AcexServerError(503, '{"detail": "SSH sessions are not set up on this installation"}'),
+        ],
+    )
+    def test_says_to_use_direct_when_the_api_has_no_sessions_to_give(self, sdk, home, error):
+        (home / ".ssh" / "id_ed25519_sk.pub").write_text(KEY)
+        sdk.inventory.node_instances.open_ssh_session.side_effect = error
+        result = invoke("7")
+        assert isinstance(result.exception, CliError)
+        assert "--direct" in str(result.exception)
+
+    def test_does_not_say_to_use_direct_for_an_error_that_direct_does_not_help(self, sdk, home):
+        (home / ".ssh" / "id_ed25519_sk.pub").write_text(KEY)
+        sdk.inventory.node_instances.open_ssh_session.side_effect = AcexHTTPError(403, '{"detail": "no"}')
+        result = invoke("7")
+        assert isinstance(result.exception, AcexHTTPError)
+
+    def test_says_to_use_direct_when_there_is_no_key_to_ask_for_a_certificate_for(self, sdk, home):
+        result = invoke("7")
+        assert "--direct" in str(result.exception)
+
+    @pytest.mark.parametrize("session_id", ["../../.ssh", "..", "a/b", "", "a" * 65, "a b", "a\nb"])
+    def test_does_not_follow_a_session_id_that_is_a_path(self, sdk, home, monkeypatch, session_id):
+        (home / ".ssh" / "id_ed25519_sk.pub").write_text(KEY)
+        sdk.inventory.node_instances.open_ssh_session.return_value = SimpleNamespace(
+            **{**session().__dict__, "session_id": session_id, "mode": "tunnel"}
+        )
+        ran = MagicMock()
+        monkeypatch.setattr(node.subprocess, "run", ran)
+
+        result = invoke("7", "--show-command")
+
+        assert isinstance(result.exception, CliError)
+        ran.assert_not_called()
+        assert not (home / ".acex").exists()
+        assert not (home / ".ssh" / "known_hosts").exists()
+
+
+class TestWhatTheApiAnswersIsNotTrusted:
+    @pytest.mark.parametrize("target", ["10.1.2.3", "fd00::5", "192.168.0.1"])
+    def test_takes_a_plain_address_for_the_destination(self, target):
+        assert ssh_session.check_target(target) == target
+
+    @pytest.mark.parametrize(
+        "target", ["-oProxyCommand=touch /tmp/x", "fd00::1%eth0", "fd00::1%$(id)", "10.1.2.3 -v", "host.example", ""]
+    )
+    def test_refuses_anything_else_as_the_destination(self, target, tmp_path):
+        with pytest.raises(CliError, match="not an IP address|names an interface"):
+            ssh_session.check_target(target)
+        public = tmp_path / "id_ed25519_sk.pub"
+        public.write_text(KEY)
+        files = ssh_session.write_files(session(), tmp_path / "s")
+        with pytest.raises(CliError):
+            ssh_session.ssh_command(session(), public, files, target, None)
+
+    def test_ends_the_options_before_the_destination(self, tmp_path):
+        public = tmp_path / "id_ed25519_sk.pub"
+        public.write_text(KEY)
+        files = ssh_session.write_files(session(), tmp_path / "s")
+        assert ssh_session.ssh_command(session(), public, files, "10.1.2.3", None)[-2:] == ["--", "10.1.2.3"]
+        files = ssh_session.write_files(proxied(), tmp_path / "p")
+        assert ssh_session.ssh_command(proxied(), public, files, "10.1.2.3", None)[-2:] == [
+            "--",
+            "a" * 32 + "@session-proxy",
+        ]
+
+    @pytest.mark.parametrize("session_id", ["../../.ssh", "..", "a/b", "", "a" * 65])
+    def test_writes_nothing_for_a_session_id_that_is_a_path(self, tmp_path, session_id):
+        with pytest.raises(CliError, match="session id"):
+            ssh_session.write_files(session(session_id=session_id), tmp_path / "s")
+        assert not (tmp_path / "s").exists()
+
+    @pytest.mark.parametrize(
+        "changes",
+        [
+            {"broker_host_key": "ssh-ed25519 AAAAbroker\nevil.example ssh-ed25519 AAAAevil"},
+            {"certificate": "sk-ssh-ed25519-cert-v01@openssh.com AAAAcert\nmore"},
+            {"broker": "broker.example:2222\r\nevil.example:22"},
+        ],
+    )
+    def test_refuses_a_broker_host_key_or_certificate_of_more_than_one_line(self, tmp_path, changes):
+        with pytest.raises(CliError, match="more than one line"):
+            ssh_session.write_files(session(**changes), tmp_path / "s")
+
+    @pytest.mark.skipif(shutil.which("ssh") is None, reason="needs the OpenSSH client")
+    @pytest.mark.parametrize("target", ["10.1.2.3", "fd00::5"])
+    def test_gives_the_hop_an_address_and_a_port_that_ssh_can_read_whatever_the_family(self, tmp_path, target):
+        """`-W fd00::5:22` is refused by ssh itself as a forwarding that is neither: ask the OpenSSH on this computer
+        what the hop runs for the address (ssh leaves `%h` and `%p` for the run), and whether it reads it."""
+        public = tmp_path / "id_ed25519_sk.pub"
+        public.write_text(KEY)
+        files = ssh_session.write_files(session(), tmp_path / "s")
+        command = ssh_session.ssh_command(session(), public, files, target, None)
+        ran = subprocess.run(
+            ["ssh", "-G", "-F", "/dev/null", *command[1:]], capture_output=True, text=True, timeout=60, check=False
+        )
+        assert ran.returncode == 0, ran.stderr
+        hop = shlex.split(
+            next(line for line in ran.stdout.splitlines() if line.startswith("proxycommand ")).split(" ", 1)[1]
+        )
+        forwarding = hop[hop.index("-W") + 1].replace("%h", target).replace("%p", "22")
+        parsed = subprocess.run(
+            ["ssh", "-F", "/dev/null", "-o", "ProxyCommand=false", "-W", forwarding, "user@host"],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        assert "Bad stdio forwarding specification" not in parsed.stderr, (forwarding, parsed.stderr)
 
 
 class TestTheMessages:
@@ -264,7 +384,7 @@ class TestASessionThroughTheProxy:
         hop = shlex.split(
             next(word for word in command if word.startswith("ProxyCommand=")).removeprefix("ProxyCommand=")
         )
-        assert hop[-3:] == ["-W", "%h:%p", "a" * 32 + "@broker.example"]
+        assert hop[-3:] == ["-W", "[%h]:%p", "a" * 32 + "@broker.example"]
         assert hop[hop.index("-p") + 1] == "2222"
         assert f'CertificateFile="{files.certificate}"' in hop
         assert f'UserKnownHostsFile="{files.known_hosts}"' in hop

@@ -9,7 +9,7 @@ from typing import Annotated
 
 import typer
 from acex_client import AcexNotFoundError
-from acex_client.exceptions import AcexConflictError
+from acex_client.exceptions import AcexHTTPError
 from acex_devkit.configdiffer.configdiffer import ConfigDiffer
 from acex_devkit.models import NodeListItem
 from acex_devkit.models.config_snapshot import ConfigOutput
@@ -26,7 +26,7 @@ from acex_cli.errors import CliError, explain
 from acex_cli.output import display_list, display_object
 from acex_cli.print_utils import print_commands_box
 from acex_cli.sdk import get_sdk
-from acex_cli.ssh_session import find_public_key, ssh_command, write_files
+from acex_cli.ssh_session import check_session_id, find_public_key, ssh_command, write_files
 
 
 def _resolve_node_id(sdk, identifier: str) -> int:
@@ -54,6 +54,10 @@ def _get_node(sdk, identifier: str):
     except AcexNotFoundError:
         typer.echo(f"Node '{identifier}' not found.")
         raise typer.Exit(1) from None
+
+
+#: The answers of the API that mean a session cannot be had for this node, and the person can connect without one.
+SESSION_REFUSALS = (404, 405, 409, 503)
 
 
 def _primary_connection(node):
@@ -327,14 +331,19 @@ def connect_cmd(
 
     if direct:
         typer.echo(f"Connecting to {target_ip} via SSH...")
-        os.execvp("ssh", ["ssh", *(["-l", user] if user else []), target_ip])
+        os.execvp("ssh", ["ssh", *(["-l", user] if user else []), "--", target_ip])
 
     public_key = find_public_key(key)
     typer.echo(f"Asking ACEX for a session to {found.logical_node.hostname}...")
     try:
         session = sdk.inventory.node_instances.open_ssh_session(found.id, public_key.read_text().strip(), mode=mode)
-    except AcexConflictError as error:
-        raise CliError(f"{explain(error)} To connect straight from this computer, use --direct.") from error
+    except AcexHTTPError as error:
+        # 409: the node or its site cannot have a session. 503: SSH sessions are not set up. 404 and 405: an API that
+        # has no such route. In each the person can still connect from this computer.
+        if error.status_code in SESSION_REFUSALS:
+            raise CliError(f"{explain(error)} To connect straight from this computer, use --direct.") from error
+        raise
+    check_session_id(session.session_id)
     until = session.expires_at.astimezone().strftime("%H:%M:%S")
     typer.echo(f"Session {session.session_id} through {session.agent_id}, until {until}.")
     if session.mode == "proxy":
