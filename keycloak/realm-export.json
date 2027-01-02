@@ -19,6 +19,7 @@
               "credentials.reveal",
               "operations.execute",
               "operations.apply",
+              "operations.session",
               "operations.inspect",
               "operations.jobs",
               "operations.jobs.all",
@@ -157,6 +158,10 @@
         {
           "name": "operations.apply",
           "description": "Allows to send a patch of configuration to devices."
+        },
+        {
+          "name": "operations.session",
+          "description": "Allows to open an SSH session to a device through the agent of its site, with a certificate made for that session."
         },
         {
           "name": "operations.inspect",

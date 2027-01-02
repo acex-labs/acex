@@ -149,6 +149,7 @@ still read and write the inventory, so treat every such token as full access to 
 | `operations.read` | list the actions, the kinds of jobs, the changes of configuration and the tree of a patch |
 | `operations.execute` | run raw commands on devices |
 | `operations.apply` | send a patch of configuration to devices |
+| `operations.session` | open an SSH session to a device through the agent of its site, with a certificate made for that session |
 | `operations.inspect` | plan a patch and run the actions, which read from devices and change nothing |
 | `operations.runs.read` | list and read runs and their reports, which hold what the devices answered |
 | `operations.jobs` | list, read, queue again, cancel, delete and purge the jobs you started |

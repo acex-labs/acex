@@ -71,6 +71,7 @@ nav:
     - Notifications: guides/notifications.md
     - Skills of the AI: guides/ai-skills.md
     - API FAQ: guides/api-faq.md
+    - SSH sessions: guides/ssh-sessions.md
     - Release notes: guides/changelog.md
     - Image builds: guides/image-builds.md
   - Components:
