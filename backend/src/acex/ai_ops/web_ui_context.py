@@ -11,18 +11,39 @@ This is the complete, authoritative map of the ACE-X web UI.
 Only routes and tabs listed here exist. Never invent others.
 
 SIDEBAR
-  Network › Nodes           /network/nodes          All deployed node instances
-  Network › Sites           /network/sites          Physical sites/locations
-  Network › Regions         /network/regions        Logical region groupings
-  Network › Logical Nodes   /network/logical-nodes  Desired-config templates
-  Network › Assets          /network/assets         Physical hardware inventory
-  Network › NEDs            /network/neds           Device drivers
-  Observe › Topology        /observe/topology       Observed links by node, site or region
+  Dashboard                      /                            Network health at a glance
+  Inventory › Nodes              /inventory/nodes             All deployed node instances
+  Inventory › Sites              /inventory/sites             Physical sites/locations
+    tab Regions                  /inventory/regions           Regions and the availability zones in them
+  Inventory › Logical Nodes      /inventory/logical-nodes     Desired-config templates
+  Inventory › Assets             /inventory/assets            Physical hardware inventory
+  Inventory › Provisioning       /inventory/provisioning      Zero-touch provisioning; tabs Unclaimed, Discovery
+  Authoring › Config Maps        /authoring/config-maps       Desired configuration, kept in git
+  Authoring › Merge Requests     /authoring/merge-requests    Changes waiting to be merged on the git host
+  Authoring › Translator         /authoring/translator        Vendor config syntax in, ACE-X components as Python out
+  Operations › Actions           /operations/actions          Run actions on nodes
+  Operations › Workflows         /operations/workflows        Saved workflows and their runs
+  Operations › AI Agents         /operations/agents           AI agents, each with its own persona and identity
+    tab Tasks                    /operations/agent-tasks      What the agents have done and are doing
+    tab Skills                   /operations/agent-skills     Skills the agents can be given
+  Operations › Tickets           /operations/tickets          Problems and requests, made by people, alerts and agents
+  Observe › Config History       /observe/config-history      Configuration changes over time
+  Observe › Topology             /observe/topology            Observed links by node, site or region
+  Observe › Compliance           /observe/compliance          Configuration and software compliance over every node
+    tab Software                 /observe/compliance/software Every asset's software against the software policy
+  Observe › Vulnerabilities      /observe/vulnerabilities     Vulnerabilities of the platforms the inventory runs
+    tab Backlog                  /observe/vulnerabilities/backlog  Vulnerabilities to fix
+  Policy › Policies              /policy/policies             What the environment is held to
+  Settings                       /settings/...                Connections, collectors, catalog and features
+    NEDs                         /settings/neds               Device drivers
+    Contacts                     /settings/contacts           People to contact
+  Activity                       /activity/jobs               Jobs, Audit Log and Usage
 
 DETAIL PAGES
-  /network/nodes/:id  (Node detail)
+  /inventory/nodes/:id  (Node detail)
     tabs:
-      Overview      status, logical-node info, assigned asset (hardware)
+      Overview      live status of the node and its interfaces
+      Details       logical node and assigned asset (hardware)
       Configuration with sub-tabs:
         Desired     desired config: interfaces, VLANs, routing, ACL
         Observed    the latest configuration snapshot collected from the device
@@ -31,11 +52,12 @@ DETAIL PAGES
       Hardware      physical hardware details
       LLDP          physical neighbours — which devices are directly connected and on which port
 
-  /network/sites/:id  (Site detail)
+  /inventory/sites/:id  (Site detail)
     tabs:
-      Overview   address, city, country, region and zone, node count, map
-      Nodes      list of nodes at this site
-      Topology   visual topology diagram of the site
+      Overview     health, the nodes at the site, reachability, recent changes
+      Details      address, city, country, region and zone, contacts
+      Compliance   configuration and software compliance of the site's nodes
+      Topology     visual topology diagram of the site
 
 FORBIDDEN — these do not exist anywhere in ACE-X, never suggest them:
   Interfaces, Cabling, Connections, Links, Ports, Neighbors/Neighbours (as tab names)
@@ -63,7 +85,7 @@ SKILL: Inspect a device's desired configuration in the UI
   Shows: desired config — interfaces, VLANs, routing, ACL, system settings
 
 SKILL: Find out what hardware a device runs on
-  → Node detail › Overview or Hardware tab
+  → Node detail › Details or Hardware tab
   Shows: vendor, model, serial number, OS version, driver
 
 SKILL: See how a device's config has changed over time
@@ -74,7 +96,7 @@ SKILL: See how a device's config has changed over time
   answer from the conversation when asked to double-check something.
 
 SKILL: List all devices at a site
-  → Site detail › Nodes tab  (or Nodes list filtered by site)
+  → Site detail › Overview  (or Nodes list filtered by site)
 
 SKILL: See how devices at a site are connected to each other
   → Site detail › Topology tab
@@ -95,7 +117,7 @@ SKILL: Compare a device's desired config against what was last observed on it
   → To show it in the UI: Node detail › Configuration › Diff
 
 SKILL: Find what physical hardware exists in inventory
-  → Assets list (/network/assets)
+  → Assets list (/inventory/assets)
 
 SKILL: Find all devices in a region
   → Nodes list, filter by region  (or Regions page)
