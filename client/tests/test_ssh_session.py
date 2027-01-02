@@ -27,6 +27,8 @@ SESSION = {
     "broker_host_key": "ssh-ed25519 AAAAbroker",
     "certificate": "ssh-ed25519-cert-v01@openssh.com AAAA",
     "expires_at": "2026-12-30T12:10:00Z",
+    "mode": "tunnel",
+    "proxy_host_key": None,
 }
 
 
@@ -56,7 +58,7 @@ def test_gives_the_session_the_api_made():
     session = nodes(Provider()).open_ssh_session(7, KEY)
     assert session.broker == "broker.example:2222"
     assert session.certificate.startswith("ssh-ed25519-cert-v01")
-    assert route.calls.last.request.content == b'{"public_key":"' + KEY.encode() + b'"}'
+    assert route.calls.last.request.content == b'{"public_key":"' + KEY.encode() + b'","mode":"auto"}'
     assert "X-Acex-Key-Token" not in route.calls.last.request.headers
 
 
@@ -189,3 +191,11 @@ def test_the_browser_login_says_when_the_provider_of_the_key_login_does_not_answ
     auth = AuthorizationCodeAuth("acex-cli", "http://idp/realms/acex")
     with pytest.raises(AcexError, match="did not work"):
         auth.key_login("http://keys/realms/keys", "ssh-key-login", 300)
+
+
+@respx.mock
+def test_asks_for_the_mode_the_person_wants():
+    route = respx.post(URL).mock(return_value=httpx.Response(201, json={**SESSION, "mode": "proxy"}))
+    session = nodes(Provider()).open_ssh_session(7, KEY, mode="proxy")
+    assert session.mode == "proxy"
+    assert b'"mode":"proxy"' in route.calls.last.request.content

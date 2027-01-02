@@ -59,12 +59,12 @@ class NodeInstances(
     #: The header that carries the access token of the login with the security key.
     KEY_TOKEN_HEADER = "X-Acex-Key-Token"
 
-    def open_ssh_session(self, id: int, public_key: str) -> SshSession:
+    def open_ssh_session(self, id: int, public_key: str, mode: str = "auto") -> SshSession:
         """Open an SSH session to the node through the agent of its site. The API wants a second login of the person
         with their security key: when it asks for it, the person logs in once and the request is made again with the
         token of that login."""
         path = f"{self.path}/{id}/ssh_sessions"
-        body = SshSessionRequest(public_key=public_key).model_dump()
+        body = SshSessionRequest(public_key=public_key, mode=mode).model_dump()
         try:
             data = self.rest.request("POST", path, json=body, timeout=self.SSH_SESSION_TIMEOUT)
         except AcexKeyLoginRequired as needed:
