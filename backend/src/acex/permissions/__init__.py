@@ -13,7 +13,8 @@ A permission ends in its verb. People read and write (`.read`, `.write`) and do 
 (`.reveal`, `.apply`, `.use`). What only machines do has verbs of its own, so that no pattern a person's role holds
 (`*.read`, `*.write`) covers it: `.report`, to send in what a machine observed or the state of its work, whichever
 machine collects it, `.connect`, to get a login to the infrastructure, and `.serve`, to serve SSH sessions as the
-session proxy, which is handed the login of a device.
+session proxy, which is handed the login of a device. A beginning (`operations.*`), which people are given for an area,
+covers none that ends in `.serve`: only its own name, `*.serve` and `*` do.
 
     python -m acex.permissions table      the permissions as a table for the documentation
     python -m acex.permissions keycloak   the permissions as client roles, to import into a realm
@@ -290,13 +291,18 @@ PATTERNS = {
 }
 
 
+#: What a beginning never covers. `operations.*` is what people who work under Operations are given, and the session
+#: proxy's `operations.session.serve` starts with it, but it hands out the login of a device.
+NOT_BY_A_BEGINNING = ".serve"
+
+
 def matches(role: str, permission: str) -> bool:
     """Whether a role of a token that is a permission, or a pattern of them, covers `permission`: everything (`*`), a
-    beginning (`operations.*`) or an ending (`*.read`)."""
+    beginning (`operations.*`, but not what ends in `.serve`) or an ending (`*.read`)."""
     return (
         role == permission
         or role == "*"
-        or (role.endswith(".*") and permission.startswith(role[:-1]))
+        or (role.endswith(".*") and permission.startswith(role[:-1]) and not permission.endswith(NOT_BY_A_BEGINNING))
         or (role.startswith("*.") and permission.endswith(role[1:]))
     )
 

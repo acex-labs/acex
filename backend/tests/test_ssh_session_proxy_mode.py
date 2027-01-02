@@ -463,6 +463,19 @@ class TestTheRoutes:
         client.claims["realm_access"] = {"roles": ["operations.session.serve"]}
         assert client.post(f"{BASE}/{sid}/attach").status_code == 200
 
+    @pytest.mark.parametrize(
+        "role", ["operations.*", "operations.session.*", "*.read", "*.write", "operations.session"]
+    )
+    def test_hands_the_login_to_no_role_that_people_hold_for_an_area(self, client, role):
+        sid = self.open(client)["session_id"]
+        client.claims["realm_access"] = {"roles": [role]}
+        refused = client.post(f"{BASE}/{sid}/attach")
+        assert refused.status_code == 403, f"a caller with the role {role} was answered {refused.status_code}"
+        assert client.post(f"{BASE}/{sid}/records", json={"records": []}).status_code == 403
+        assert client.post(f"{BASE}/{sid}/close", json={"reason": "idle"}).status_code == 403
+        client.claims["realm_access"] = {"roles": ["*.serve"]}
+        assert client.post(f"{BASE}/{sid}/attach").status_code == 200
+
     def test_refuses_the_person_the_session_is_for_even_when_they_hold_the_permission(self, client):
         sid = self.open(client)["session_id"]
         person = dict(FRESH, realm_access={"roles": ["operations.session.serve"]})

@@ -109,6 +109,8 @@ what a machine observed or the state of its work (`oper.report`, `configurations
 `observability.report`, `workers.report`), whichever machine collects it, `.connect` to get a login to the
 infrastructure (`workers.connect`), and `.serve` to serve SSH sessions as the session proxy, which is handed the login of
 a device (`operations.session.serve`). `*.read` and `*.write` never cover them; `*.report` covers every `.report`.
+A beginning as `operations.*` covers nothing that ends in `.serve`, so a person's role for Operations does not hand
+out the login of a device: only `operations.session.serve` by name, `*.serve` and `*` do.
 `GET /auth/permissions` marks them `machine`.
 
 A few routes take any valid token, because they only describe the installation or the caller: `GET /health`,
@@ -306,8 +308,8 @@ with `*.read`, `*.write` and what people do beyond them, and nothing only machin
 `operations.session.serve`, for the client of the session proxy. A Keycloak volume from before them does not have them,
 since Keycloak imports a realm only once.
 
-A role in the token that is a pattern holds what it covers: a beginning as `operations.*`, an ending as `*.read`, or `*`
-for everything, also what only machines do. A pattern is one role in the token however many permissions it covers,
+A role in the token that is a pattern holds what it covers: a beginning as `operations.*` (not what ends in `.serve`), an
+ending as `*.read`, or `*` for everything, also what only machines do. A pattern is one role in the token however many permissions it covers,
 which keeps tokens small.
 
 Where in the token the roles are read from is `ACEX_AUTHZ_ROLES_CLAIMS`: by default `realm_access.roles` and
