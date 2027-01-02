@@ -258,7 +258,9 @@ the options of the command line to the destination and none of them to a jump ho
   seconds old, or the lines waiting are more than 64 KB (`ACEX_SESSION_PROXY_RECORD_WINDOW_SECONDS` and `..._BYTES`).
   The line that broke the window is not sent on to the device.
 - A session ends when nothing has been typed for five minutes (`ACEX_SESSION_PROXY_IDLE_SECONDS`) and when its
-  certificate ends. The person is warned a minute before.
+  certificate ends. The person is warned a minute before. The broker cuts its end of the session when the certificate
+  ends, a moment before the proxy's own timer runs out, so a connection that ends in the last five seconds is written
+  down as `certificate_ended`, not as the device or the person leaving.
 - The proxy does not check the host key of the device. The stream it logs in over goes to the device the node's address
   names, through the agent, and the proxy has no earlier key to compare with.
 

@@ -4,6 +4,7 @@ the broker's listener."""
 import asyncio
 import contextlib
 import ssl
+from datetime import UTC, datetime, timedelta
 
 import asyncssh
 import pytest
@@ -32,6 +33,7 @@ class Broker:
         self.answer = "OK"
         self.headers: list[bytes] = []
         self.peer_names: list[set[str]] = []
+        self.backs: list[asyncio.StreamWriter] = []
         self.coalesce = False
         self.port = 0
         self.certificate = authority.issue("broker-internal", [BACK_NAME], server=True)
@@ -56,6 +58,7 @@ class Broker:
         self.peer_names.append(tls.dns_names(writer.get_extra_info("peercert")))
         line = await reader.readline()
         self.headers.append(line)
+        self.backs.append(writer)
         if self.answer != "OK":
             writer.write(f"{self.answer}\n".encode())
             await writer.drain()
@@ -241,6 +244,36 @@ class TestASessionThroughTheBroker:
             await process.stderr.read()
         assert device.logins == []
         assert broker.headers == []
+
+
+class TestTheEndOfACertificateThroughTheBroker:
+    async def should_write_down_the_certificate_when_the_broker_cuts_the_way_just_before_its_end(
+        self, proxy, broker, api, device
+    ):
+        api.expires_at = datetime.now(UTC) + timedelta(seconds=3)
+        server = await proxy()
+        reader, writer = await broker.open_front(server.port, "sess-1")
+        async with await ssh_over(reader, writer) as connection:
+            process = await connection.create_process(term_type="xterm", encoding=None)
+            await read_until(process, b"router#")
+            broker.backs[0].close()
+            await process.wait_closed()
+            assert process.exit_status == 255
+        await until(lambda: api.closed)
+        assert api.closed == [("sess-1", "certificate_ended")]
+
+    async def should_say_device_closed_when_the_broker_cuts_the_way_well_before_the_end(
+        self, proxy, broker, api, device
+    ):
+        server = await proxy()
+        reader, writer = await broker.open_front(server.port, "sess-1")
+        async with await ssh_over(reader, writer) as connection:
+            process = await connection.create_process(term_type="xterm", encoding=None)
+            await read_until(process, b"router#")
+            broker.backs[0].close()
+            await process.wait_closed()
+        await until(lambda: api.closed)
+        assert api.closed == [("sess-1", "device_closed")]
 
 
 class TestTheFront:

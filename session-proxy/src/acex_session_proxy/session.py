@@ -29,6 +29,11 @@ FLUSH_AT_END = 20.0
 FLUSH_AFTER_FAILURE = 1.0
 #: How long before the end of the certificate the person is warned, in seconds.
 WARN_BEFORE_END = 60
+#: How close to the end of the certificate a link that ends counts as ended by the certificate, in seconds. The broker
+#: cuts the session when the certificate ends, a moment before the timer here runs out.
+CERTIFICATE_END_GRACE = 5.0
+#: What the person is told when the certificate ends the session.
+CERTIFICATE_RAN_OUT = "The session ended: the certificate of the session ran out."
 #: What the person's `ssh` exits with when nothing says how a command ended, as OpenSSH does.
 NO_STATUS = 255
 #: How much the person may send before the device is logged in to, in bytes. It is held until then.
@@ -157,7 +162,7 @@ class DeviceChannel(asyncssh.SSHClientSession):
         self.relay.resume_person_reading()
 
     def connection_lost(self, exc) -> None:
-        self.relay.end("device_closed")
+        self.relay.link_ended(person=False)
 
 
 class Relay:
@@ -209,6 +214,19 @@ class Relay:
         if not task.cancelled() and task.exception() is not None:
             logger.error(f"session {self.session_id}: a step failed", exc_info=task.exception())
             self.end("internal_error", "The session ended: the session proxy failed.")
+
+    def link_ended(self, *, person: bool) -> None:
+        """The connection of the person or of the device ended. Just before the end of the certificate it is the broker
+        cutting the session, and that is what is written down, not that the device or the person left."""
+        if self._certificate_is_ending():
+            self.end("certificate_ended", CERTIFICATE_RAN_OUT)
+        else:
+            self.end("person_left" if person else "device_closed")
+
+    def _certificate_is_ending(self) -> bool:
+        if self.expires_at is None:
+            return False
+        return (self.expires_at - datetime.now(UTC)).total_seconds() <= CERTIFICATE_END_GRACE
 
     def end(self, reason: str, message: str | None = None) -> None:
         """Ask for the session to end. The first reason is the one that counts."""
@@ -262,7 +280,7 @@ class Relay:
 
     async def _follow(self, link: Link) -> None:
         await link.ended.wait()
-        self.end("person_left" if link is self.front else "device_closed")
+        self.link_ended(person=link is self.front)
 
     def begin(self, command: str | None) -> None:
         """The person asked for a shell or a command: take the session, log in to the device and start."""
@@ -342,7 +360,7 @@ class Relay:
             if self.expires_at is not None:
                 left = (self.expires_at - datetime.now(UTC)).total_seconds()
                 if left <= 0:
-                    return self.end("certificate_ended", "The session ended: the certificate of the session ran out.")
+                    return self.end("certificate_ended", CERTIFICATE_RAN_OUT)
                 if left <= WARN_BEFORE_END and not self._warned:
                     self._warned = True
                     self._tell(f"The session ends in {int(left)} seconds, when its certificate runs out.")

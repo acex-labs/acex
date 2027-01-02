@@ -452,6 +452,42 @@ class TestTheEndOfASession:
         assert api.lines == ["show version", "exit"]
 
 
+class TestALinkThatEndsAtTheEndOfTheCertificate:
+    """The broker cuts the session when the certificate ends, a moment before the timer of the proxy runs out."""
+
+    async def should_write_down_the_certificate_when_the_device_ends_it_just_before_the_end(self, proxy, api, device):
+        api.expires_at = datetime.now(UTC) + timedelta(seconds=3)
+        server = await proxy()
+        async with await person(server) as connection:
+            process = await connection.create_process(term_type="xterm", encoding=None)
+            await read_until(process, b"router#")
+            await type_into(process, "exit\r")
+            await process.wait_closed()
+        await until(lambda: api.closed)
+        assert api.closed == [("sess-1", "certificate_ended")]
+
+    async def should_write_down_the_certificate_when_the_person_is_cut_just_before_the_end(self, proxy, api, device):
+        api.expires_at = datetime.now(UTC) + timedelta(seconds=3)
+        server = await proxy()
+        async with await person(server) as connection:
+            process = await connection.create_process(term_type="xterm", encoding=None)
+            await read_until(process, b"router#")
+        await until(lambda: api.closed)
+        assert api.closed == [("sess-1", "certificate_ended")]
+
+    async def should_still_say_device_closed_when_the_device_ends_it_well_before_the_end(self, proxy, api, device):
+        api.expires_at = datetime.now(UTC) + timedelta(seconds=30)
+        server = await proxy()
+        async with await person(server) as connection:
+            process = await connection.create_process(term_type="xterm", encoding=None)
+            await read_until(process, b"router#")
+            await type_into(process, "exit\r")
+            await process.wait_closed()
+            assert process.exit_status == 0
+        await until(lambda: api.closed)
+        assert api.closed == [("sess-1", "device_closed")]
+
+
 class TestTheLimits:
     async def should_turn_away_a_connection_beyond_the_limit(self, proxy, api, device):
         server = await proxy(max_sessions=1)
