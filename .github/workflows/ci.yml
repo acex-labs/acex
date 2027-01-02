@@ -56,6 +56,7 @@ jobs:
       devkit-result: ${{ steps.result-devkit.outputs.result }}
       ai-result: ${{ steps.result-ai.outputs.result }}
       worker-result: ${{ steps.result-worker.outputs.result }}
+      session-proxy-result: ${{ steps.result-session-proxy.outputs.result }}
       cisco-iosxe-cli-result: ${{ steps.result-cisco-iosxe-cli.outputs.result }}
       cisco-ios-cli-result: ${{ steps.result-cisco-ios-cli.outputs.result }}
       juniper-junos-cli-result: ${{ steps.result-juniper-junos-cli.outputs.result }}
@@ -65,7 +66,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        component: [backend, cli, client, mcp, devkit, ai, worker, cisco-iosxe-cli, cisco-ios-cli, juniper-junos-cli, fortinet-fortios-cli, cisco-smb-cli, waystream-ibos-cli]
+        component: [backend, cli, client, mcp, devkit, ai, worker, session-proxy, cisco-iosxe-cli, cisco-ios-cli, juniper-junos-cli, fortinet-fortios-cli, cisco-smb-cli, waystream-ibos-cli]
         include:
           - component: backend
             working-dir: ./backend
@@ -81,6 +82,8 @@ jobs:
             working-dir: ./ai
           - component: worker
             working-dir: ./worker
+          - component: session-proxy
+            working-dir: ./session-proxy
           - component: cisco-iosxe-cli
             working-dir: ./drivers/cisco-iosxe-cli
           - component: cisco-ios-cli
@@ -161,6 +164,11 @@ jobs:
         run: echo "result=${{ steps.result.outputs.result }}" >> $GITHUB_OUTPUT
 
       - name: Set matrix output
+        id: result-session-proxy
+        if: always() && matrix.component == 'session-proxy'
+        run: echo "result=${{ steps.result.outputs.result }}" >> $GITHUB_OUTPUT
+
+      - name: Set matrix output
         id: result-cisco-iosxe-cli
         if: always() && matrix.component == 'cisco-iosxe-cli'
         run: echo "result=${{ steps.result.outputs.result }}" >> $GITHUB_OUTPUT
@@ -202,10 +210,11 @@ jobs:
       devkit-result: ${{ steps.result-devkit.outputs.result }}
       ai-result: ${{ steps.result-ai.outputs.result }}
       worker-result: ${{ steps.result-worker.outputs.result }}
+      session-proxy-result: ${{ steps.result-session-proxy.outputs.result }}
     strategy:
       fail-fast: false
       matrix:
-        component: [backend, cli, client, mcp, devkit, ai, worker]
+        component: [backend, cli, client, mcp, devkit, ai, worker, session-proxy]
         include:
           - component: backend
             working-dir: ./backend
@@ -221,6 +230,8 @@ jobs:
             working-dir: ./ai
           - component: worker
             working-dir: ./worker
+          - component: session-proxy
+            working-dir: ./session-proxy
     steps:
       - name: Checkout code
         uses: actions/checkout@v5
@@ -305,6 +316,11 @@ jobs:
         if: always() && matrix.component == 'worker'
         run: echo "result=${{ steps.run-tests.outputs.result }}" >> $GITHUB_OUTPUT
 
+      - name: Set matrix output
+        id: result-session-proxy
+        if: always() && matrix.component == 'session-proxy'
+        run: echo "result=${{ steps.run-tests.outputs.result }}" >> $GITHUB_OUTPUT
+
   integration-tests:
     name: Cross-package integration tests
     runs-on: ubuntu-latest
@@ -360,6 +376,7 @@ jobs:
           LINT_DEVKIT: ${{ needs.lint-per-package.outputs.devkit-result }}
           LINT_AI: ${{ needs.lint-per-package.outputs.ai-result }}
           LINT_WORKER: ${{ needs.lint-per-package.outputs.worker-result }}
+          LINT_SESSION_PROXY: ${{ needs.lint-per-package.outputs.session-proxy-result }}
           LINT_CISCO_IOSXE: ${{ needs.lint-per-package.outputs.cisco-iosxe-cli-result }}
           LINT_CISCO_IOS: ${{ needs.lint-per-package.outputs.cisco-ios-cli-result }}
           LINT_JUNIPER: ${{ needs.lint-per-package.outputs.juniper-junos-cli-result }}
@@ -373,6 +390,7 @@ jobs:
           UT_DEVKIT: ${{ needs.unit-tests.outputs.devkit-result }}
           UT_AI: ${{ needs.unit-tests.outputs.ai-result }}
           UT_WORKER: ${{ needs.unit-tests.outputs.worker-result }}
+          UT_SESSION_PROXY: ${{ needs.unit-tests.outputs.session-proxy-result }}
           IT_RESULT: ${{ needs.integration-tests.outputs.result }}
         run: |
           # Skriver ut en läsbar rad per testresultat. Samma "resultat"-koder
@@ -402,6 +420,7 @@ jobs:
           row "Lint: devkit" "$LINT_DEVKIT"
           row "Lint: ai" "$LINT_AI"
           row "Lint: worker" "$LINT_WORKER"
+          row "Lint: session-proxy" "$LINT_SESSION_PROXY"
           row "Lint: cisco-iosxe-cli" "$LINT_CISCO_IOSXE"
           row "Lint: cisco-ios-cli" "$LINT_CISCO_IOS"
           row "Lint: juniper-junos-cli" "$LINT_JUNIPER"
@@ -415,6 +434,7 @@ jobs:
           row "Unit tests: devkit" "$UT_DEVKIT"
           row "Unit tests: ai" "$UT_AI"
           row "Unit tests: worker" "$UT_WORKER"
+          row "Unit tests: session-proxy" "$UT_SESSION_PROXY"
           row "Integration tests" "$IT_RESULT"
 
   slack-notify:
@@ -441,6 +461,7 @@ jobs:
           LINT_DEVKIT: ${{ needs.lint-per-package.outputs.devkit-result }}
           LINT_AI: ${{ needs.lint-per-package.outputs.ai-result }}
           LINT_WORKER: ${{ needs.lint-per-package.outputs.worker-result }}
+          LINT_SESSION_PROXY: ${{ needs.lint-per-package.outputs.session-proxy-result }}
           LINT_CISCO_IOSXE: ${{ needs.lint-per-package.outputs.cisco-iosxe-cli-result }}
           LINT_CISCO_IOS: ${{ needs.lint-per-package.outputs.cisco-ios-cli-result }}
           LINT_JUNIPER: ${{ needs.lint-per-package.outputs.juniper-junos-cli-result }}
@@ -454,6 +475,7 @@ jobs:
           UT_DEVKIT: ${{ needs.unit-tests.outputs.devkit-result }}
           UT_AI: ${{ needs.unit-tests.outputs.ai-result }}
           UT_WORKER: ${{ needs.unit-tests.outputs.worker-result }}
+          UT_SESSION_PROXY: ${{ needs.unit-tests.outputs.session-proxy-result }}
           IT_RESULT: ${{ needs.integration-tests.outputs.result }}
         run: |
           if [ -z "$SLACK_WEBHOOK_URL" ]; then
@@ -488,6 +510,7 @@ jobs:
           $(badge "$LINT_DEVKIT") devkit
           $(badge "$LINT_AI") ai
           $(badge "$LINT_WORKER") worker
+          $(badge "$LINT_SESSION_PROXY") session-proxy
           $(badge "$LINT_CISCO_IOSXE") cisco-iosxe-cli
           $(badge "$LINT_CISCO_IOS") cisco-ios-cli
           $(badge "$LINT_JUNIPER") juniper-junos-cli
@@ -505,6 +528,7 @@ jobs:
           $(badge "$UT_DEVKIT") devkit
           $(badge "$UT_AI") ai
           $(badge "$UT_WORKER") worker
+          $(badge "$UT_SESSION_PROXY") session-proxy
           $(badge "$IT_RESULT") Integration tests
           EOF
           )
