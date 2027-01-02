@@ -18,15 +18,22 @@ person ── ssh ── broker ── the agent's tunnel ── device
    (the key login). If the request holds none, it answers 401 with `error="key_login_required"` and says where to log in
    (`key_issuer`, `key_client_id`, `max_age`). The CLI opens the browser for that login, once, and sends the request
    again with the access token of the key login in the header `X-Acex-Key-Token`. That token is not kept.
-3. ACEX checks the key token: the signature (keys from the issuer), the issuer, the audience, that it was made by the
-   client of the key login (`azp`), that `auth_time` is no older than `..._KEY_MAX_AGE_SECONDS`, and that the email is the
-   same as in your token and verified. A token that is too old or from another client is 401 again; one of another
-   person is 403.
+3. ACEX checks the key token: the signature (keys from the issuer, the key the token names by `kid` and of the kind its
+   algorithm is made with: RS256, RS384, RS512, ES256 or ES384), the issuer (with or without a slash at the end), the
+   audience and the expiry, which the token must have, that it was made by the client of the key login (`azp`), that
+   `auth_time` is no older than `..._KEY_MAX_AGE_SECONDS`, and that the email is the same as in your token and
+   verified. A token that is too old, from another client or signed in another way is 401 again; one of another
+   person is 403, and is written to the audit log (`ssh_session.refused`) and the log of ACEX.
 4. ACEX finds the address of the device (the primary SSH management connection of the node) and the agent of its site
-   (`ssh_session_agent`). The address must be a private IP address.
+   (`ssh_session_agent`). The address must be a private IP address, written as one: an IPv6 address with an interface
+   name (`fd00::1%eth0`) is refused. This is looked at before the key login of steps 2 and 3 is asked for, so that nobody is sent to
+   use their security key for a node that cannot have a session.
 5. ACEX logs in to Vault with the key token, as you, and asks it to sign your key for a new session id: one principal,
    the address of the device in an extension, valid for a short time. It ends the Vault login again when it has signed.
-6. ACEX puts the certificate on the queue `sessions.<agent>` and waits for the agent to say that it is ready.
+6. ACEX puts the certificate on the queue `sessions.<agent>` and waits for the agent to say that it is ready. Each
+   waiting session holds a thread, so at most 3 wait for one agent and 8 in all, in threads of their own; another
+   request is answered with 503 at once, before anything is signed, and the waits are counted until the agent has
+   answered or the time is up.
 7. You get the session id, the broker, the broker's host key and the certificate. The CLI runs `ssh` through the broker.
    The session ends when the certificate does.
 
@@ -165,16 +172,18 @@ acex node connect core-1 --show-command   # open the session and print the comma
 acex node connect core-1 --direct         # straight from this computer, without a session
 ```
 
-Every session that gets as far as the agent is audited with who, the node, the session and how it went. The key and the
-certificate are not.
+Every session that gets as far as the agent is audited with who, the node, the session and how it went, also when it
+failed in a way nobody foresaw (the log of ACEX then holds the error). The key and the certificate are not audited.
+The line for an opened session is required: when the audit log cannot be written, the answer is 503 and the certificate
+is not handed out, as for the login of the proxy.
 
 | Answer | Why |
 |---|---|
 | 401 with `key_login_required` | there is no key login, or it is too old, or from another client: log in with the security key (the CLI does it) |
 | 403 | no permission, a key login of another person or without a verified email, or Vault would not do it for you; the message says which |
 | 409 | the node has no SSH connection with a private IP address, or its site names no agent |
-| 502 | ACEX cannot get a certificate the agent accepts, or cannot reach the identity provider of the key login: the message says which part |
-| 503 | not set up, no agent listening for the site, or the agent is full (`busy`) |
+| 502 | ACEX cannot get a certificate the agent accepts, cannot reach the identity provider of the key login, or the message broker of the agents refuses the connection (for example a vhost that does not exist): the message says which part |
+| 503 | not set up, no agent listening for the site, the agent is full (`busy`), sessions are waiting for the agent already, or the audit log could not be written |
 | 504 | the agent did not answer in time |
 
 ## Through the session proxy
@@ -194,7 +203,7 @@ person ── ssh ── broker ──(mutual TLS)── session proxy ── as
 
 What the person gets is the device's shell without ever seeing its login: the proxy logs in with the stored login, and
 what the person types is written down in ACEX. The person's `ssh` goes to the proxy through the broker:
-`ssh -o ProxyCommand="ssh -i <key> -o CertificateFile=<certificate> -W %h:%p <session>@<broker>" <session>@session-proxy`,
+`ssh -o ProxyCommand="ssh -i <key> -o CertificateFile=<certificate> -W [%h]:%p <session>@<broker>" <session>@session-proxy`,
 with the proxy's host key in its known hosts. The hop to the broker is a ProxyCommand and not `-J`, because OpenSSH gives
 the options of the command line to the destination and none of them to a jump host. `acex node connect` does all of it.
 
@@ -219,6 +228,10 @@ the options of the command line to the destination and none of them to a jump ho
 6. The lines the person types are sent to ACEX (`/records`, at least once a second), and the proxy says why it ended
    (`/close`): `person_left`, `device_closed`, `certificate_ended`, `idle`, `record_failed`, `record_incomplete`,
    `input_too_early`, `attach_failed`, `device_login_refused`, `broker_error` or `proxy_stopping`.
+7. The person's `ssh` exits with the status of the command when the device gives one. It exits with 0 when the device
+   ends the session by itself (`exit`) or the person leaves, and with 255, as OpenSSH does when it has no status, for
+   every end the proxy decides: a session ACEX refused, a login the device refused, a time that ran out, the record
+   that could not be written. `ssh host 'command' && next-step` does not go on after a command that may never have run.
 
 ### What is written down, and what is not
 
@@ -258,7 +271,7 @@ In ACEX, in addition to the settings above:
 | `ACEX_SSH_SESSIONS_MODE_EXTENSION` | the extension of the certificate that says `proxy`; the broker reads it |
 | `ACEX_SSH_SESSIONS_PROXY_HOST_KEY` | the proxy's host key, `<type> <key>` (`acex-session-proxy host-key` prints it) |
 | `ACEX_SSH_SESSIONS_PROXY_CERTIFICATE_TTL_SECONDS` | how long a proxy session lasts (default 1800, at most 3600) |
-| `ACEX_SSH_SESSIONS_RECORD_RETENTION_DAYS` | how long the typed lines are kept (default 90) |
+| `ACEX_SSH_SESSIONS_RECORD_RETENTION_DAYS` | how long the typed lines are kept (default 90); ACEX removes older sessions every hour, in the background, a few hundred at a time |
 
 Vault must let the role that signs add the extension named by `..._MODE_EXTENSION` (`allowed_extensions`) and issue
 certificates of the longer time (`max_ttl`), and the agent's limit for the length of a certificate must allow it.

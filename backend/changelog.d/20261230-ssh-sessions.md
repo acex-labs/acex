@@ -30,3 +30,28 @@ certificate. The session ends when the certificate does.
   the queue of an agent. The name of the answer queue has a setting,
   `ACEX_SSH_SESSIONS_REPLY_QUEUE_PREFIX`.
 - Off until `ACEX_SSH_SESSIONS_*` is set; see `docs/guides/ssh-sessions.md`.
+- The check of the key token reads the algorithm first: RS256, RS384, RS512,
+  ES256 and ES384 are accepted (PS256 was listed and the library has none),
+  the key is the one the token names by `kid` and of the kind the algorithm
+  is made with, so a provider that lists an RSA key before its EC key works,
+  and a token the library cannot read is a 401 and not a 500. A token must
+  have an audience and an expiry, and an issuer that ends in a slash matches
+  with or without it.
+- The address of the device must be a plain IP address: an IPv6 address with
+  an interface name (`fd00::1%eth0`) is refused with 409, as the text after
+  the `%` went to Vault, the agent and the person's `ssh` as it was written.
+- A node that cannot have a session (no SSH connection, no agent for its
+  site) is answered before the person is asked to log in with their security
+  key.
+- At most 3 sessions wait for one agent and 8 for all agents, in threads of
+  their own. Another request is answered with 503 before anything is signed,
+  and the threads of the rest of the API are not used.
+- Every session is audited also when it fails in a way nobody foresaw, and a
+  key login of another person is audited as `ssh_session.refused` and logged.
+  The line for an opened session is required, as the login of the proxy is:
+  when the audit log cannot be written, the answer is 503 and the certificate
+  is not handed out. A connection error of the message broker of the agents,
+  such as a vhost that does not exist, is a 502 that says so.
+- The lines of old sessions are removed by ACEX every hour, in a thread of its
+  own, in batches and whether or not a session is opened. They used to be
+  removed only from a successful opening.

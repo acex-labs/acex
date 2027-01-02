@@ -11,3 +11,6 @@ which holds the identity provider, the client and the age it asked for, and
 token of that login in `X-Acex-Key-Token`. `AuthProvider.key_login()` does the
 login; only the browser login (`AuthorizationCodeAuth`) can, and the token it
 gets is not kept. `RestClient.request()` takes `headers`.
+
+The header `X-Acex-Key-Token` goes to the API only: when a redirect leads to
+another host it is taken off, as `X-ACEX-Session` already was.
