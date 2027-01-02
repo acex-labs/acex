@@ -1,6 +1,7 @@
 import base64
 import hashlib
 import json
+import traceback
 from datetime import UTC, datetime, timedelta
 from urllib.parse import parse_qs
 
@@ -11,9 +12,11 @@ from acex_client.auth import (
     ClientAssertionAuth,
     ClientCredentialsAuth,
     ClientKeyError,
+    ClientLoginError,
     client_assertion,
     create_auth_provider,
 )
+from acex_client.exceptions import AcexError
 from cryptography import x509
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes, serialization
@@ -93,7 +96,7 @@ def token_calls(idp):
     return [call for call in idp.calls if call.request.url == TOKEN_URL]
 
 
-def login(tmp_path, key=None, cert=False, key_id=None):
+def login(tmp_path, key=None, cert=False, key_id=None, audience=None):
     key = key or rsa_key()
     key_file = tmp_path / "client.key"
     key_file.write_bytes(pem(key))
@@ -102,7 +105,13 @@ def login(tmp_path, key=None, cert=False, key_id=None):
         cert_file = tmp_path / "client.crt"
         cert_file.write_bytes(cert_pem(certificate_for(key)))
     auth = ClientAssertionAuth(
-        "session-proxy", str(key_file), ISSUER, True, cert_file=str(cert_file) if cert_file else None, key_id=key_id
+        "session-proxy",
+        str(key_file),
+        ISSUER,
+        True,
+        cert_file=str(cert_file) if cert_file else None,
+        key_id=key_id,
+        audience=audience,
     )
     return auth, key
 
@@ -130,6 +139,12 @@ class TestTheAssertion:
         assert claims["aud"] == TOKEN_URL
         assert 0 < claims["exp"] - claims["iat"] <= 60
         verify(key, header, signature, signing_input)
+
+    def test_is_for_the_audience_it_is_given_in_place_of_the_token_endpoint(self, idp, tmp_path):
+        auth, _ = login(tmp_path, audience=ISSUER)
+        auth.get_token()
+
+        assert decoded(sent(idp.routes[1])["client_assertion"])[1]["aud"] == ISSUER
 
     @pytest.mark.parametrize(
         ("curve", "algorithm"),
@@ -277,6 +292,38 @@ class TestAKeyThatCannotBeUsed:
         with pytest.raises(ClientKeyError, match=r"x\.crt does not hold a PEM certificate"):
             ClientAssertionAuth("c", str(tmp_path / "x.key"), ISSUER, True, cert_file=str(tmp_path / "x.crt"))
 
+    @pytest.mark.parametrize("key", [rsa_key, lambda: ec.generate_private_key(ec.SECP256R1())])
+    def test_a_key_given_as_text_and_not_as_a_path_is_refused_without_repeating_it(self, idp, key):
+        text = pem(key()).decode()
+        body_lines = [line for line in text.splitlines() if line and not line.startswith("-----")]
+
+        with pytest.raises(ClientKeyError, match="not as the path of a file") as refused:
+            ClientAssertionAuth("c", text, ISSUER, True)
+
+        shown = "".join(traceback.format_exception(refused.value))
+        assert not [line for line in body_lines if line in shown]
+        assert "BEGIN" not in shown
+
+    def test_a_value_too_long_for_a_path_is_not_repeated_whole(self, idp):
+        value = "A" * 5000
+
+        with pytest.raises(ClientKeyError, match="cannot be read") as refused:
+            ClientAssertionAuth("c", value, ISSUER, True)
+
+        shown = "".join(traceback.format_exception(refused.value))
+        assert value not in shown
+        assert len(str(refused.value)) < 300
+
+    def test_a_certificate_given_as_text_is_refused_too(self, idp, tmp_path):
+        (tmp_path / "x.key").write_bytes(pem(rsa_key()))
+        text = cert_pem(certificate_for(rsa_key())).decode()
+        with pytest.raises(ClientKeyError, match="certificate is given as text"):
+            ClientAssertionAuth("c", str(tmp_path / "x.key"), ISSUER, True, cert_file=text)
+
+    def test_the_errors_of_the_login_are_errors_of_the_client_and_still_runtime_errors(self):
+        assert issubclass(ClientKeyError, (ClientLoginError, AcexError, RuntimeError))
+        assert issubclass(ClientLoginError, (AcexError, RuntimeError))
+
     def test_a_key_removed_after_the_start_is_named_at_the_next_request(self, idp, tmp_path):
         auth, _ = login(tmp_path)
         (tmp_path / "client.key").unlink()
@@ -300,6 +347,7 @@ class TestWhichLoginIsChosen:
             "ACEX_CLIENT_KEY_FILE",
             "ACEX_CLIENT_CERT_FILE",
             "ACEX_CLIENT_KEY_ID",
+            "ACEX_CLIENT_ASSERTION_AUDIENCE",
             "ACEX_ISSUER_URL",
             "ACEX_VERIFY_SSL",
         ):
@@ -328,6 +376,15 @@ class TestWhichLoginIsChosen:
         assert header["kid"] == "proxy-2027"
         assert "x5t#S256" in header
 
+    def test_it_reads_the_audience_too(self, monkeypatch, tmp_path):
+        login(tmp_path)
+        monkeypatch.setenv("ACEX_CLIENT_KEY_FILE", str(tmp_path / "client.key"))
+        monkeypatch.setenv("ACEX_CLIENT_ASSERTION_AUDIENCE", ISSUER)
+
+        chosen = create_auth_provider(API)
+
+        assert decoded(chosen._client_fields()["client_assertion"])[1]["aud"] == ISSUER
+
     def test_a_secret_gives_the_secret_login(self, monkeypatch):
         monkeypatch.setenv("ACEX_CLIENT_SECRET", "s3cret")
 
@@ -337,8 +394,9 @@ class TestWhichLoginIsChosen:
         monkeypatch.setenv("ACEX_CLIENT_SECRET", "s3cret")
         monkeypatch.setenv("ACEX_CLIENT_KEY_FILE", str(tmp_path / "client.key"))
 
-        with pytest.raises(RuntimeError, match="either ACEX_CLIENT_SECRET or ACEX_CLIENT_KEY_FILE"):
+        with pytest.raises(ClientLoginError, match="either ACEX_CLIENT_SECRET or ACEX_CLIENT_KEY_FILE") as refused:
             create_auth_provider(API)
+        assert isinstance(refused.value, (AcexError, RuntimeError))
 
     def test_an_empty_key_file_setting_is_no_key_login(self, monkeypatch):
         monkeypatch.setenv("ACEX_CLIENT_SECRET", "s3cret")
