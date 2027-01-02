@@ -199,3 +199,32 @@ def test_asks_for_the_mode_the_person_wants():
     session = nodes(Provider()).open_ssh_session(7, KEY, mode="proxy")
     assert session.mode == "proxy"
     assert b'"mode":"proxy"' in route.calls.last.request.content
+
+
+def test_does_not_send_the_key_token_to_another_host_a_redirect_leads_to():
+    with respx.mock:
+        respx.post(URL).mock(
+            side_effect=[
+                httpx.Response(401, headers={"WWW-Authenticate": CHALLENGE}),
+                httpx.Response(307, headers={"Location": "http://elsewhere.example/landing"}),
+            ]
+        )
+        landing = respx.post("http://elsewhere.example/landing").mock(return_value=httpx.Response(201, json=SESSION))
+        nodes(Provider()).open_ssh_session(7, KEY)
+
+    sent = landing.calls.last.request.headers
+    assert "x-acex-key-token" not in sent
+    assert "authorization" not in sent
+
+
+def test_sends_the_key_token_to_the_api():
+    with respx.mock:
+        route = respx.post(URL).mock(
+            side_effect=[
+                httpx.Response(401, headers={"WWW-Authenticate": CHALLENGE}),
+                httpx.Response(201, json=SESSION),
+            ]
+        )
+        nodes(Provider()).open_ssh_session(7, KEY)
+
+    assert route.calls.last.request.headers["x-acex-key-token"] == "key-token"
