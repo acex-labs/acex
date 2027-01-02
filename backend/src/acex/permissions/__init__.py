@@ -257,7 +257,11 @@ _ALL = (
         sensitive=True,
     ),
     # Tickets
-    Permission("tickets.read", "read the tickets, as the ticket provider shows them, and their timelines", TICKETS),
+    Permission(
+        "tickets.read",
+        "read the tickets you asked for, are assigned and the organization's, and their timelines",
+        TICKETS,
+    ),
     Permission(
         "tickets.write", "make tickets, comment on them, and change their status, priority and assignee", TICKETS
     ),

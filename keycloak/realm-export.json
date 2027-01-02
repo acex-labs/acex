@@ -328,7 +328,7 @@
         },
         {
           "name": "tickets.read",
-          "description": "Allows to read the tickets, as the ticket provider shows them, and their timelines."
+          "description": "Allows to read the tickets you asked for, are assigned and the organization's, and their timelines."
         },
         {
           "name": "tickets.write",

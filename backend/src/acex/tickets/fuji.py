@@ -91,7 +91,9 @@ class FujiTicketProvider(TicketProvider):
         return []
 
     def changes(self, cursor: str | None) -> TicketChanges:
-        """The customer's tickets changed since `cursor`, with their new events; set `capabilities.changes`."""
+        """The customer's tickets changed since `cursor`, with their new events; set `capabilities.changes`. Mark the
+        events Fuji says were made by the account of `settings.token` `through_acex`, and give an assignee that is a
+        user standing for an ACE-X agent as `Assignee(kind=agent, ref=<the agent's name in ACE-X>)`."""
         raise self.missing("changes")
 
     def missing(self, method: str) -> NotImplementedError:

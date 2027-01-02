@@ -9,6 +9,7 @@ from acex_devkit.tickets import (
     TicketCommentCreate,
     TicketCreate,
     TicketEvent,
+    TicketFinish,
     TicketPage,
     TicketProviderInfo,
     TicketReport,
@@ -55,6 +56,11 @@ class Tickets(Resource, ActionMixin):
 
     @action("POST", "{id}/comments")
     def comment(self, id: str, payload: TicketCommentCreate) -> TicketEvent: ...
+
+    @action("POST", "{id}/finish")
+    def finish(self, id: str, payload: TicketFinish) -> Ticket:
+        """As an AI agent: end its turn on a ticket assigned to it, with one comment, and the ticket waiting for an
+        answer, resolved or handed over."""
 
     @action("GET", "assignees")
     def assignees(self, q: str = "") -> list[Assignee]: ...

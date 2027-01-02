@@ -12,6 +12,7 @@ from acex_devkit.tickets import (
     TicketCommentCreate,
     TicketCreate,
     TicketEvent,
+    TicketFinish,
     TicketNotFound,
     TicketPage,
     TicketProviderInfo,
@@ -91,6 +92,11 @@ class TicketRoutes:
     def comment(self, id: str, payload: TicketCommentCreate, user: dict = _USER) -> TicketEvent:
         return self.answer(self.tickets.comment, id, payload, user)
 
+    def finish(self, id: str, payload: TicketFinish, user: dict = _USER) -> Ticket:
+        """An AI agent ends its turn on a ticket assigned to it: its one comment, and the ticket waiting for an
+        answer, resolved or handed over."""
+        return self.answer(self.tickets.finish, id, payload, user)
+
     def rules(self) -> builtins.list[TicketNotificationRuleResponse]:
         """Which destinations hear of what happens to tickets."""
         return self.tickets.notifier.rules()
@@ -152,4 +158,5 @@ def create_router(automation_engine):
         status_code=201,
         dependencies=[_WRITE],
     )
+    add("/{id}/finish", routes.finish, methods=["POST"], response_model=Ticket, dependencies=[_WRITE])
     return router

@@ -71,6 +71,7 @@ def upgrade() -> None:
         sa.Column("external_id", TEXT(), nullable=False),
         sa.Column("fingerprint", TEXT(), nullable=True),
         sa.Column("source", TEXT(), nullable=True),
+        sa.Column("audience", TEXT(), nullable=False, server_default="private"),
         sa.Column("created_at", WHEN, nullable=False),
         sa.UniqueConstraint("provider", "external_id", name="uq_ticket_link_ticket"),
     )
@@ -106,8 +107,31 @@ def upgrade() -> None:
         sa.Column("min_priority", TEXT(), nullable=False, server_default="low"),
     )
 
+    op.create_table(
+        "ticket_run",
+        sa.Column("id", sa.Integer(), primary_key=True),
+        sa.Column("link_id", sa.Integer(), sa.ForeignKey("ticket_link.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("run_id", sa.Integer(), sa.ForeignKey("ai_run.id", ondelete="CASCADE"), nullable=False, unique=True),
+        sa.Column("agent_name", TEXT(), nullable=False),
+        sa.Column("woken_by", TEXT(), nullable=False),
+        sa.Column("outcome", TEXT(), nullable=True),
+        sa.Column("pending_by", TEXT(), nullable=True),
+        sa.Column("created_at", WHEN, nullable=False),
+    )
+    op.create_index("ix_ticket_run_link_id", "ticket_run", ["link_id"])
+
+    op.create_table(
+        "ticket_cursor",
+        sa.Column("provider", TEXT(), primary_key=True),
+        sa.Column("cursor", TEXT(), nullable=False),
+        sa.Column("updated_at", WHEN, nullable=False),
+    )
+
 
 def downgrade() -> None:
+    op.drop_table("ticket_cursor")
+    op.drop_index("ix_ticket_run_link_id", table_name="ticket_run")
+    op.drop_table("ticket_run")
     op.drop_table("ticket_notification_rule")
     op.drop_index("ix_ticket_link_entity_ref", table_name="ticket_link_entity")
     op.drop_index("ix_ticket_link_entity_link_id", table_name="ticket_link_entity")

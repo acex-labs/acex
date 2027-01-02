@@ -49,7 +49,9 @@ class TicketProviderUnavailable(RuntimeError):
 
 class TicketProvider(ABC):
     """One system that keeps tickets. Every call says who it is for (`actor`): the provider shows that actor's view,
-    and writes them as the requester or the author of what they do."""
+    and writes them as the requester or the author of what they do. Of what it shows, ACE-X decides which the caller
+    sees, from the ticket's audience, requester and assignee, and which internal comments: so a provider behind a
+    system account maps its requester's e-mail and its assignee faithfully."""
 
     #: The name it is chosen by (ACEX_TICKETS_PROVIDER) and its settings' prefix: lowercase letters and digits.
     name: ClassVar[str]
@@ -103,7 +105,11 @@ class TicketProvider(ABC):
         return []
 
     def changes(self, cursor: str | None) -> TicketChanges:
-        """What changed in the system behind since `cursor`: needs `capabilities.changes`."""
+        """What changed in the system behind since `cursor`, in the tickets the provider shows ACE-X: needs
+        `capabilities.changes`. With no cursor, from now on: nothing before it. ACE-X reads the tickets live as
+        always; it asks this only to act on what happens (notify, and let an assigned agent take a turn), so a
+        provider gives the events it can (created, comment, status, assignment) and marks those made through its own
+        account `through_acex`. An agent of ACE-X as the assignee is an `agent` assignee named as in ACE-X."""
         raise NotImplementedError(f"The ticket provider {self.name!r} does not tell what changed.")
 
 

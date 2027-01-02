@@ -124,15 +124,30 @@ class AIRuns:
         self.settings = settings
         web_url = notification_settings.web_url if notification_settings is not None else None
         self.delivery = ReportDelivery(db, notifications, web_url)
+        #: Told the id of each run that has ended, however it ended.
+        self.on_ended: list[Callable[[int], None]] = []
+        #: Gives the ticket a run is a turn on, if any: such a run ends with `finish_ticket` instead of `report`.
+        self.ticket_of: Callable[[int], str | None] = self.no_ticket
         jobs.on_finished.append(self.finished)
 
     # ------------------------------------------------------------------
     # People: start, follow, cancel
     # ------------------------------------------------------------------
 
-    def start(self, agent_id: int, task: str, started_by: str, destination_ids: list[int] | None = None) -> AIRunDetail:
+    def start(
+        self,
+        agent_id: int,
+        task: str,
+        started_by: str,
+        destination_ids: list[int] | None = None,
+        max_rounds: int | None = None,
+        made: Callable[[int], None] | None = None,
+        trigger: str = "manual",
+    ) -> AIRunDetail:
         """Start a run of the agent on `task`. Its first step is queued at once. Its report goes to the agent's
-        notification destinations, or to `destination_ids` when given."""
+        notification destinations, or to `destination_ids` when given. `max_rounds` lowers the agent's rounds for
+        this run; `made` is told the run's id once it is kept, before its first step is queued. `trigger` says what
+        started it."""
         ai = self.available()
         agent = self.agents.get(agent_id)
         if not agent.enabled:
@@ -141,7 +156,8 @@ class AIRuns:
             self.delivery.check(destination_ids)
         except DestinationInvalid as exc:
             raise AIRunInvalid(str(exc)) from exc
-        max_rounds, max_tokens, max_seconds = self.limits(agent)
+        most_rounds, max_tokens, max_seconds = self.limits(agent)
+        max_rounds = min(max_rounds, most_rounds) if max_rounds is not None else most_rounds
         now = datetime.now(UTC)
         with self.session() as session:
             run = AIRun(
@@ -150,6 +166,7 @@ class AIRuns:
                 revision=agent.revision,
                 acex_version=self.acex_version(),
                 started_by=started_by,
+                trigger=trigger,
                 task=task,
                 state=AIRunState.queued,
                 step=1,
@@ -173,6 +190,8 @@ class AIRuns:
             self.delivery.choose(session, run_id, agent, destination_ids)
             session.add(run)
             session.commit()
+        if made is not None:
+            made(run_id)
         self.enqueue(run_id, 1, started_by, job.id)
         return self.get(run_id)
 
@@ -187,6 +206,7 @@ class AIRuns:
                 self.jobs.cancel(job_id, cancelled_by=cancelled_by)
             except JobConflict:
                 pass  # its last step finished meanwhile
+        self.ended(run_id)
         return self.get(run_id)
 
     def page(
@@ -279,6 +299,7 @@ class AIRuns:
             access_token=token,
             mcp_server_url=self.settings.mcp_server_url,
             skills=skills,
+            ticket_id=self.ticket_of(run_id),
         )
 
     def append(self, run_id: int, events: AgentEvents) -> None:
@@ -390,6 +411,20 @@ class AIRuns:
             if job_id is not None:
                 self.jobs.set_state(job_id, self.JOB_STATES[ended[0]], error=ended[1])
             self.delivery.send(ref.run_id)
+            self.ended(ref.run_id)
+
+    @staticmethod
+    def no_ticket(run_id: int) -> None:
+        """A run is a turn on no ticket while nothing keeps tickets."""
+        return None
+
+    def ended(self, run_id: int) -> None:
+        """Tell those who listen that the run has ended. One that fails does not undo the end."""
+        for listener in self.on_ended:
+            try:
+                listener(run_id)
+            except Exception:
+                logger.exception(f"Listener {listener!r} failed on the end of AI run {run_id}")
 
     def outcome(self, run: AIRun) -> tuple[AIRunState, str | None] | None:
         """How the run ends after its last step, or None when it goes on."""
@@ -425,11 +460,15 @@ class AIRuns:
         live = {run.job_id: run for run in runs if run.state in LIVE_RUN_STATES and run.job_id is not None}
         if not live:
             return
+        cancelled = []
         for job in session.exec(select(Job).where(col(Job.id).in_(live), Job.state == JobState.cancelled)).all():
             run = live[job.id]
             self.end(session, run, AIRunState.cancelled, f"Cancelled by {job.cancelled_by or 'someone'}.")
             session.add(run)
+            cancelled.append(run.id)
         session.commit()
+        for run_id in cancelled:
+            self.ended(run_id)
 
     # ------------------------------------------------------------------
     # The run's columns

@@ -427,6 +427,37 @@ class TestCancelling:
         assert (run.state, run.error) == ("cancelled", "Cancelled by carol.")
 
 
+class TestWhoListensToRuns:
+    """What the tickets take runs with: a lower budget, being told of the run before its step, and of its end."""
+
+    def should_start_a_run_with_fewer_rounds_told_before_its_step_and_marked_with_its_trigger(self, lab):
+        told = []
+        run_id = lab.runs.start(lab.agent(), "Ticket 4", "alice", max_rounds=7, made=told.append, trigger="ticket").id
+        run = lab.run(run_id)
+        assert (run.max_rounds, run.trigger, told) == (7, "ticket", [run_id])
+
+    def should_give_the_worker_the_ticket_a_run_is_a_turn_on(self, lab):
+        run_id = lab.start()
+        assert asyncio.run(lab.runs.step(run_id, 1)).ticket_id is None
+        lab.runs.ticket_of = {run_id: "42"}.get
+        with Session(lab.db.engine) as session:
+            session.get(AIRun, run_id).state = "queued"
+            session.commit()
+        assert asyncio.run(lab.runs.step(run_id, 1)).ticket_id == "42"
+
+    def should_tell_of_each_end_however_it_came(self, lab):
+        ended = []
+        lab.runs.on_ended.append(ended.append)
+        agent = lab.agent()
+        reported = lab.runs.start(agent, "t", "alice").id
+        lab.work(1, tools_phase(1), [("report", REPORT)])
+        cancelled, from_jobs = lab.runs.start(agent, "t", "alice").id, lab.runs.start(agent, "t", "alice").id
+        lab.runs.cancel(cancelled, "bob")
+        lab.jobs.cancel(lab.run(from_jobs).job_id, cancelled_by="carol")
+        lab.runs.get(from_jobs)
+        assert ended == [reported, cancelled, from_jobs]
+
+
 class TestTheApi:
     @pytest.fixture
     def client(self, lab):

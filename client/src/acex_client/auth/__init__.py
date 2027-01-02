@@ -6,7 +6,7 @@ from acex_devkit.models.auth_config import AuthConfig
 from .authorization_code import AuthorizationCodeAuth
 from .client_assertion import ClientAssertionAuth, ClientKeyError
 from .client_credentials import ClientCredentialsAuth
-from .provider import AuthProvider, NullAuthProvider
+from .provider import AuthProvider, BearerTokenAuth, NullAuthProvider
 
 
 def create_auth_provider(api_url: str, verify_ssl: bool = True) -> AuthProvider:
@@ -60,6 +60,7 @@ def _fetch_auth_config(api_url: str, verify_ssl: bool) -> AuthConfig:
 
 __all__ = [
     "AuthProvider",
+    "BearerTokenAuth",
     "NullAuthProvider",
     "AuthorizationCodeAuth",
     "ClientAssertionAuth",
