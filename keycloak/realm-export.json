@@ -19,6 +19,8 @@
               "credentials.reveal",
               "operations.execute",
               "operations.apply",
+              "operations.session",
+              "operations.session.review",
               "operations.inspect",
               "operations.jobs",
               "operations.jobs.all",
@@ -40,6 +42,18 @@
           "client": {
             "acex": [
               "*.read"
+            ]
+          }
+        }
+      },
+      {
+        "name": "acex-session-proxy",
+        "description": "An example of a role made of permissions, for the session proxy: it serves SSH sessions and nothing else",
+        "composite": true,
+        "composites": {
+          "client": {
+            "acex": [
+              "operations.session.serve"
             ]
           }
         }
@@ -157,6 +171,18 @@
         {
           "name": "operations.apply",
           "description": "Allows to send a patch of configuration to devices."
+        },
+        {
+          "name": "operations.session",
+          "description": "Allows to open an SSH session to a device through the agent of its site, with a certificate made for that session."
+        },
+        {
+          "name": "operations.session.serve",
+          "description": "Allows to serve SSH sessions as the session proxy: take a session once, use the login of its node without showing it to anyone, write what is typed and close it."
+        },
+        {
+          "name": "operations.session.review",
+          "description": "Allows to read which SSH sessions went through the session proxy and the lines that were typed in them."
         },
         {
           "name": "operations.inspect",
@@ -417,6 +443,29 @@
       ]
     },
     {
+      "clientId": "acex-session-proxy",
+      "name": "ACEX Session Proxy",
+      "enabled": true,
+      "publicClient": false,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "secret": "acex-session-proxy-secret",
+      "protocolMappers": [
+        {
+          "name": "acex-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "acex",
+            "access.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
       "clientId": "acex-aiops",
       "name": "ACEX AI Ops",
       "description": "The ACEX assistant: exchanges a user's token for one that acts for the same user as the assistant. Its scope decides what the assistant may do, at most what the user may. No logins of its own.",
@@ -507,6 +556,12 @@
       "enabled": true,
       "serviceAccountClientId": "acex-agents",
       "realmRoles": ["acex-service"]
+    },
+    {
+      "username": "service-account-acex-session-proxy",
+      "enabled": true,
+      "serviceAccountClientId": "acex-session-proxy",
+      "realmRoles": ["acex-session-proxy"]
     }
   ]
 }

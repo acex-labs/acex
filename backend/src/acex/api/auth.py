@@ -489,6 +489,38 @@ def require_permission(name: str):
     return dep
 
 
+def require_permission_always(name: str):
+    """As `require_permission`, for a route that hands a secret to a service: the caller's token must hold the
+    permission whatever the mode of its group is, so that `off` and `log` never leave such a route open to anyone who is
+    logged in. Without an OIDC issuer there are no roles to check, and the route refuses.
+
+        Depends(require_permission_always("operations.session.serve"))
+    """
+    _permissions.PERMISSIONS[name]  # a name that does not exist fails when the route is made
+
+    def dep(request: Request, user: dict = Depends(get_current_user)) -> dict:  # noqa: B008
+        if OIDC_ISSUER_URL is None:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=f"The permission {name} can only be checked where logins are set up (OIDC)",
+            )
+        if name in permissions_of(user):
+            return user
+        route = getattr(request.scope.get("route"), "path", request.url.path)
+        who = _UNSAFE_LOG_CHARS.sub("?", str(user.get("azp") or user.get("sub") or "unknown"))[:64]
+        holders = _held_by(name)
+        by = f" (held by the roles {', '.join(holders)})" if holders else ""
+        logger.warning(
+            f"Authorization denied ({request.method} {route}): '{who}' does not hold the permission {name}{by}; "
+            f"{_roles_for_the_log(user)}"
+        )
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=f"Requires the permission {name}{by}")
+
+    dep.permission = name  # type: ignore[attr-defined]  # read by describe_permission_rules()
+    dep.always = True  # type: ignore[attr-defined]  # read by describe_permission_rules()
+    return dep
+
+
 def require_permission_to_reveal(name: str):
     """As `require_permission`, for a route that hands out secrets only when it is called with `reveal_secrets=true`:
     a call without it is let through to get the answer with the secrets masked.
@@ -561,6 +593,13 @@ def describe_permission_rules(router) -> None:
             by = f"The roles {', '.join(f'`{role}`' for role in holders)} of the settings hold it. " if holders else ""
             only_with = getattr(dependency.dependency, "only_with", None)
             heading = f"Permission with `{only_with}`" if only_with else "Permission"
+            if getattr(dependency.dependency, "always", False):
+                note = (
+                    f"**Permission:** `{name}`, to {permission.summary}. {by}Checked in every mode: a caller without "
+                    "it gets 403, also where the group is `off` or `log`, because the route hands out a secret."
+                )
+                route.description = f"{route.description}\n\n{note}" if route.description else note
+                continue
             note = (
                 f"**{heading}:** `{name}`, to {permission.summary}. {by}Checked when "
                 f"`{_permissions.MODE_SETTINGS[permission.group]}` is `enforce` (403 without it) and only logged when "

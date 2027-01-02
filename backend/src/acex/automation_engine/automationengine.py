@@ -35,6 +35,7 @@ from acex.plugins import PluginManager
 from acex.plugins.neds.manager import NEDManager
 from acex.policies import SoftwarePolicyManager
 from acex.settings import AIOpsSettings, InfluxDBOutput, OidcSettings, Settings, VaultSettings
+from acex.ssh_sessions import SshSessionManager
 from acex.topology import LldpTopologySource, TopologyPositions, TopologyService
 from acex.workflows.library import WorkflowLibrary
 from acex.workflows.runs import WorkflowRuns
@@ -151,6 +152,14 @@ class AutomationEngine:
             config_compiler=self.config_compiler,
             integrations=self.integrations,
             influxdb_settings=self.influxdb_settings,
+        )
+
+        self.ssh_sessions = SshSessionManager(
+            self.settings.ssh_sessions,
+            self.db,
+            self.audit,
+            self.inventory.node_instances,
+            credentials=lambda: self.inventory.credential_manager,
         )
 
         # Create DeviceConfigManager

@@ -65,6 +65,8 @@ SERVICE_HOLDS = frozenset(
         "ai.agents.report",
     }
 )
+#: The session proxy holds the one permission that lets it take the login of a device for a session, and nothing else.
+SESSION_PROXY_HOLDS = frozenset({"operations.session.serve"})
 
 
 def _keycloak(sub: str, roles: dict[str, frozenset[str]], **claims) -> dict:
@@ -250,12 +252,17 @@ class TestTheRolesOfTheDevRealm:
 
     def should_hold_what_these_tests_give_a_person_a_viewer_and_a_worker(self, realm):
         made = {role["name"]: expand(role["composites"]["client"]["acex"]) for role in realm["roles"]["realm"]}
-        assert made == {"acex-admin": PERSON_HOLDS, "acex-viewer": VIEWER_HOLDS, "acex-service": SERVICE_HOLDS}
+        assert made == {
+            "acex-admin": PERSON_HOLDS,
+            "acex-viewer": VIEWER_HOLDS,
+            "acex-service": SERVICE_HOLDS,
+            "acex-session-proxy": SESSION_PROXY_HOLDS,
+        }
         assert all(role["composite"] is True for role in realm["roles"]["realm"])
 
     def should_hold_every_permission_between_them(self):
         # A permission added later goes into one of them, or nobody in that setup gets past its routes.
-        assert PERSON_HOLDS | SERVICE_HOLDS == set(PERMISSIONS)
+        assert PERSON_HOLDS | SERVICE_HOLDS | SESSION_PROXY_HOLDS == set(PERMISSIONS)
 
     def should_be_given_to_the_user_and_to_the_agents_of_that_realm(self, realm):
         given = {user["username"]: user["realmRoles"] for user in realm["users"]}
@@ -263,6 +270,7 @@ class TestTheRolesOfTheDevRealm:
             "admin": ["acex-admin"],
             "viewer": ["acex-viewer"],
             "service-account-acex-agents": ["acex-service"],
+            "service-account-acex-session-proxy": ["acex-session-proxy"],
         }
 
 

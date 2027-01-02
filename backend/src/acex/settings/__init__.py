@@ -48,6 +48,7 @@ from acex.settings.sections import (
     ZtpSettings,
 )
 from acex.settings.settings import Settings, UnsafeConfiguration
+from acex.settings.ssh_sessions import SshSessionBrokerSettings, SshSessionSettings
 
 __all__ = [
     "AIChainLevel",
@@ -76,6 +77,8 @@ __all__ = [
     "ServicesSettings",
     "Settings",
     "SlackBugReportSettings",
+    "SshSessionBrokerSettings",
+    "SshSessionSettings",
     "UnsafeConfiguration",
     "VaultSettings",
     "WebhookBugReportSettings",

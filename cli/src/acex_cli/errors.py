@@ -11,7 +11,7 @@ from acex_client import (
     AcexTimeoutError,
     AcexValidationError,
 )
-from acex_client.exceptions import AcexConflictError
+from acex_client.exceptions import AcexConflictError, AcexKeyLoginRequired
 
 
 class CliError(Exception):
@@ -42,6 +42,11 @@ def explain(error: Exception, url: str | None = None) -> str:
         )
     if isinstance(error, AcexTimeoutError):
         return "The server did not answer in time."
+    if isinstance(error, AcexKeyLoginRequired):
+        return (
+            f"A login with your security key is needed for this, and it did not come through: {_detail(error)} "
+            "Run the command again and log in with your security key when the browser opens."
+        )
     if isinstance(error, AcexAuthError):
         return "You are not signed in, or the login has run out (HTTP 401). Run the command again to sign in."
     if isinstance(error, AcexPermissionError):

@@ -121,11 +121,38 @@ class TestWhatOnlyMachinesDo:
             "collection.report",
             "ai.agents.report",
             "notifications.report",
+            "operations.session.serve",
         }
 
     @pytest.mark.parametrize("pattern", ["*.read", "*.write"])
     def should_not_be_covered_by_a_pattern_of_people(self, pattern):
         assert not {name for name in expand([pattern]) if PERMISSIONS[name].machine}
+
+    def should_not_be_covered_by_a_beginning_that_people_are_given_for_an_area(self):
+        """`operations.*` is what people who work under Operations are given. What ends in `.serve` hands out the login
+        of a device, so of the patterns only `*` and `*.serve` cover it, and it is held by name."""
+        serving = [name for name in PERMISSIONS if name.endswith(".serve")]
+        assert serving == ["operations.session.serve"]
+        beginnings = {name.rsplit(".", 1)[0] + ".*" for name in PERMISSIONS} | {
+            name.split(".")[0] + ".*" for name in PERMISSIONS
+        }
+        for beginning in sorted(beginnings):
+            assert not [name for name in serving if matches(beginning, name)], (
+                f"{beginning} covers what only a machine holds"
+            )
+        assert "operations.session.serve" not in expand(["operations.*"])
+        assert "operations.session.serve" not in expand(["operations.session.*"])
+        assert "operations.session.review" in expand(["operations.session.*"])
+
+    def should_still_be_covered_by_its_name_its_ending_and_everything(self):
+        for role in ("operations.session.serve", "*.serve", "*"):
+            assert matches(role, "operations.session.serve"), role
+        assert expand(["*.serve"]) == {"operations.session.serve"}
+
+    def should_leave_what_a_beginning_covers_as_it_was_for_the_rest(self):
+        assert {"operations.read", "operations.execute", "operations.session"} <= expand(["operations.*"])
+        assert matches("collection.*", "collection.report")
+        assert matches("workers.*", "workers.connect")
 
     def should_be_covered_by_its_own_pattern(self):
         assert expand(["*.report"]) == {name for name, p in PERMISSIONS.items() if name.endswith(".report")}
@@ -148,7 +175,9 @@ class TestRolesOfTheSettings:
 
     def should_expand_a_pattern(self):
         bundles = resolve_bundles({"operations": ["operations.*"], "everything": ["*"]})
-        assert bundles["operations"] == {name for name in PERMISSIONS if name.startswith("operations.")}
+        assert bundles["operations"] == {
+            name for name in PERMISSIONS if name.startswith("operations.") and not name.endswith(".serve")
+        }
         assert bundles["everything"] == set(PERMISSIONS)
 
     @pytest.mark.parametrize("name", ["operations.execute", "operations.*", "*"])
@@ -259,7 +288,9 @@ class TestTheCaller:
         assert granted["operations.inspect"] == ["inspector", "operations.*"]
         assert granted["operations.execute"] == ["operations.*"]
         assert all(g["scope"] is None for p in body["permissions"] for g in p["grants"])
-        assert set(granted) == {name for name in PERMISSIONS if name.startswith("operations.")}
+        assert set(granted) == {
+            name for name in PERMISSIONS if name.startswith("operations.") and not name.endswith(".serve")
+        }
         assert [p["name"] for p in body["permissions"]] == [name for name in PERMISSIONS if name in granted]
 
     def should_list_what_keycloak_gives_as_the_permissions_themselves(self):

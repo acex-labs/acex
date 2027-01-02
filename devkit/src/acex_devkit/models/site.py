@@ -3,6 +3,10 @@ from pydantic import BaseModel, Field, model_validator
 from acex_devkit.models.base import AuthoredResponse, PersistedResponse
 from acex_devkit.models.contact import ContactResponse
 
+#: Letters, digits, dashes and underscores, starting with a letter or digit: what an agent is called in the name of its
+#: queue, so that no id can name another queue.
+SSH_SESSION_AGENT_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9_-]{0,62}$"
+
 
 class SiteBase(BaseModel):
     name: str = Field(default="")
@@ -13,6 +17,9 @@ class SiteBase(BaseModel):
     latitude: float | None = None
     longitude: float | None = None
     description: str | None = None
+    #: The agent that reaches the devices of this site for an SSH session: one agent per site (its jumphost), shared
+    #: by every node of the site. It names the queue the session job goes to. Empty: no session can be opened.
+    ssh_session_agent: str | None = Field(default=None, pattern=SSH_SESSION_AGENT_PATTERN)
 
 
 class SitePlacementFields(BaseModel):
@@ -47,6 +54,7 @@ class SiteUpdate(SitePlacementFields):
     latitude: float | None = None
     longitude: float | None = None
     description: str | None = None
+    ssh_session_agent: str | None = Field(default=None, pattern=SSH_SESSION_AGENT_PATTERN)
 
 
 class SiteResponse(PersistedResponse, SiteBase, AuthoredResponse):

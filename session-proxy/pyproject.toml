@@ -1,0 +1,44 @@
+[tool.poetry]
+name = "acex-session-proxy"
+version = "0.1.0"
+description = "ACE-X Session Proxy - ends a person's SSH session, logs in to the device with its stored login and records what is typed"
+authors = ["Isak Ljunggren <Isak.Ljunggren@Acebit.se>"]
+readme = "README.md"
+license = "Apache-2.0"
+homepage = "https://github.com/acex-labs/acex"
+repository = "https://github.com/acex-labs/acex"
+keywords = ["automation", "ssh", "audit", "network"]
+packages = [
+    { include = "acex_session_proxy", from = "src" }
+]
+
+[tool.poetry.dependencies]
+python = "^3.13"
+acex-client = { path = "../client", develop = true }
+acex-devkit = { path = "../devkit", develop = true }
+asyncssh = { version = "^2.14", extras = ["bcrypt"] }
+pydantic-settings = ">=2.7.0"
+
+[tool.poetry.scripts]
+acex-session-proxy = "acex_session_proxy.main:run"
+
+[tool.poetry.group.dev.dependencies]
+pytest = "^8.0.0"
+pytest-asyncio = "^0.23.0"
+cryptography = ">=42"
+respx = "^0.22.0"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+python_functions = ["test_*", "should_*", "when_*"]
+
+[tool.poetry.plugins."acex.changelog"]
+acex-session-proxy = "acex_session_proxy"
+
+# Shown as the component's name in Settings > What's new.
+[tool.acex.changelog]
+name = "ACEX session proxy"
+
+[build-system]
+requires = ["poetry-core>=2.0.0,<3.0.0"]
+build-backend = "poetry.core.masonry.api"

@@ -82,7 +82,14 @@ class Api:
                 publisher.start()
             if audit_requests.enabled:
                 audit_requests.start()
+            # The lines typed in SSH sessions are kept for the retention, and removed from here whether or not a
+            # session is opened.
+            ssh_sessions = getattr(automation_engine, "ssh_sessions", None)
+            if ssh_sessions is not None:
+                ssh_sessions.start()
             yield
+            if ssh_sessions is not None:
+                ssh_sessions.stop()
             if audit_requests.enabled:
                 await audit_requests.stop()
             dispatcher.cancel()
