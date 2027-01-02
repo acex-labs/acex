@@ -16,13 +16,16 @@ import httpx
 from acex.settings.ssh_sessions import SshSessionSettings
 from acex.ssh_sessions.errors import SshSessionError
 from jose import jwt
-from jose.exceptions import ExpiredSignatureError, JWTError
+from jose.exceptions import ExpiredSignatureError, JOSEError, JWTClaimsError
 
 logger = logging.getLogger("acex.ssh_sessions")
 
 HEADER = "X-Acex-Key-Token"
 ERROR = "key_login_required"
-ALGORITHMS = ["RS256", "RS384", "RS512", "ES256", "ES384", "PS256"]
+#: The algorithms a key token may be signed with, and the kind of key each is made with. PS256 is not here: the
+#: library does not have it.
+KEY_KINDS = {"RS256": "RSA", "RS384": "RSA", "RS512": "RSA", "ES256": "EC", "ES384": "EC"}
+ALGORITHMS = list(KEY_KINDS)
 TIMEOUT = 10.0
 #: How long the keys of the provider are kept before they are fetched again, and how much a clock may differ.
 KEYS_TTL = 3600.0
@@ -46,6 +49,22 @@ def challenge(settings: SshSessionSettings, why: str) -> SshSessionError:
         f"A new login with a security key is needed: {why}",
         {"WWW-Authenticate": "Bearer " + ", ".join(parameters)},
     )
+
+
+def _keys_for(key_set: dict, algorithm: str, kid: str | None) -> list[dict]:
+    """The keys of the provider that can have signed a token: of the kind the algorithm is made with, not made for
+    encryption, and the one the token names when it names one. The library tries every key it is given with the
+    algorithm of the token, and stops at the first that is not of that kind, so a provider that publishes keys of two
+    kinds would make a valid token fail by the order of its keys."""
+    kind = KEY_KINDS[algorithm]
+    found = [
+        key
+        for key in key_set.get("keys", [])
+        if isinstance(key, dict) and key.get("kty") == kind and key.get("use") != "enc"
+    ]
+    if kid is None:
+        return found
+    return [key for key in found if key.get("kid") == kid]
 
 
 def _email(claims: dict) -> str:
@@ -94,20 +113,39 @@ class KeyStep:
 
     async def _decode(self, token: str) -> dict:
         settings = self.settings
+        try:
+            header = jwt.get_unverified_header(token)
+        except JOSEError as exc:
+            raise challenge(settings, "the key token is not valid for this installation") from exc
+        algorithm = header.get("alg")
+        if algorithm not in KEY_KINDS:
+            raise challenge(settings, "the key token is not valid for this installation")
+        issuer = settings.key_issuer_url.rstrip("/")
         for refresh in (False, True):
-            keys = await self._get_keys(refresh)
+            keys = _keys_for(await self._get_keys(refresh), algorithm, header.get("kid"))
+            if not keys:
+                # A key the provider has made since: fetch the keys once more before refusing.
+                if refresh:
+                    logger.info("[ssh] a key token was refused: the provider has no key for it")
+                    raise challenge(settings, "the key token is not valid for this installation")
+                continue
             try:
                 return jwt.decode(
                     token,
-                    keys,
-                    algorithms=ALGORITHMS,
+                    {"keys": keys},
+                    algorithms=[algorithm],
                     audience=settings.key_client_id,
-                    issuer=settings.key_issuer_url.rstrip("/"),
+                    issuer=[issuer, issuer + "/"],
+                    options={"require_aud": True, "require_exp": True},
                 )
             except ExpiredSignatureError as exc:
                 raise challenge(settings, "the key login has expired") from exc
-            except JWTError as exc:
-                if refresh or "audience" in str(exc).lower() or "issuer" in str(exc).lower():
+            except JWTClaimsError as exc:
+                # The signature was good, so other keys would not change a claim that is wrong or missing.
+                logger.info(f"[ssh] a key token was refused: {exc}")
+                raise challenge(settings, "the key token is not valid for this installation") from exc
+            except JOSEError as exc:
+                if refresh:
                     logger.info(f"[ssh] a key token was refused: {exc}")
                     raise challenge(settings, "the key token is not valid for this installation") from exc
                 # a key the provider has changed since: fetch the keys once more before refusing
@@ -139,4 +177,7 @@ class KeyStep:
             discovery.raise_for_status()
             keys = await client.get(discovery.json()["jwks_uri"])
             keys.raise_for_status()
-            return keys.json()
+            key_set = keys.json()
+            if not isinstance(key_set, dict) or not isinstance(key_set.get("keys"), list):
+                raise ValueError("the answer is not a set of keys")
+            return key_set
