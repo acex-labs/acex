@@ -327,6 +327,18 @@
           "description": "Allows to send notifications, as a worker: get where a message goes and what it says."
         },
         {
+          "name": "tickets.read",
+          "description": "Allows to read the tickets, as the ticket provider shows them, and their timelines."
+        },
+        {
+          "name": "tickets.write",
+          "description": "Allows to make tickets, comment on them, and change their status, priority and assignee."
+        },
+        {
+          "name": "tickets.report",
+          "description": "Allows to report a ticket as a machine, such as an alert source: added to the open ticket of the same fingerprint."
+        },
+        {
           "name": "bug_reports.write",
           "description": "Allows to send a bug report or a feature request."
         },

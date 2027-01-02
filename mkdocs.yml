@@ -70,6 +70,7 @@ nav:
     - Integrations: guides/integrations.md
     - Notifications: guides/notifications.md
     - Skills of the AI: guides/ai-skills.md
+    - Tickets: guides/tickets.md
     - API FAQ: guides/api-faq.md
     - Release notes: guides/changelog.md
     - Image builds: guides/image-builds.md

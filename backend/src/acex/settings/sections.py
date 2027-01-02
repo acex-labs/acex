@@ -330,3 +330,11 @@ class NotificationSettings(Section, name="notifications"):
         if parts.scheme not in ("http", "https") or not parts.netloc or parts.query or parts.fragment:
             raise ValueError(f"must be a plain http(s) URL, got {value!r}")
         return value.rstrip("/")
+
+
+class TicketSettings(Section, name="tickets"):
+    """Where the tickets of the installation are kept: one ticket provider at a time."""
+
+    #: `local` keeps them in ACE-X; `fuji`, or a provider a package registers under `acex.ticket_providers`, keeps them
+    #: in another system, with its own settings as ACEX_TICKETS_<PROVIDER>_<FIELD>.
+    provider: str = "local"

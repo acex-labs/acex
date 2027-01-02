@@ -44,6 +44,7 @@ from acex.settings.sections import (
     RabbitMQSettings,
     ServerSettings,
     ServicesSettings,
+    TicketSettings,
     VaultSettings,
     ZtpSettings,
 )
@@ -74,6 +75,7 @@ __all__ = [
     "Section",
     "ServerSettings",
     "ServicesSettings",
+    "TicketSettings",
     "Settings",
     "SlackBugReportSettings",
     "UnsafeConfiguration",

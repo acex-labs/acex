@@ -191,6 +191,9 @@ still read and write the inventory, so treat every such token as full access to 
 | `notifications.read` | read the notification destinations and the messages sent to them |
 | `notifications.write` | create, change, test and delete notification destinations, and set where they post and how they sign |
 | `notifications.report` | send notifications, as a worker: get where a message goes and what it says |
+| `tickets.read` | read the tickets, as the ticket provider shows them, and their timelines |
+| `tickets.write` | make tickets, comment on them, and change their status, priority and assignee |
+| `tickets.report` | report a ticket as a machine, such as an alert source: added to the open ticket of the same fingerprint |
 | `bug_reports.write` | send a bug report or a feature request |
 <!-- permissions:end -->
 
