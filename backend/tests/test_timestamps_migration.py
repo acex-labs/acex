@@ -157,6 +157,12 @@ LATER: set[tuple[str, str]] = {
     # Skills of the AI (d3b8e5a1f7c4).
     ("ai_skill", "created_at"),
     ("ai_skill", "updated_at"),
+    # Sessions through the session proxy and what was typed in them (e4a8c2d6b9f1).
+    ("ssh_session", "opened_at"),
+    ("ssh_session", "expires_at"),
+    ("ssh_session", "attached_at"),
+    ("ssh_session", "closed_at"),
+    ("ssh_session_command", "at"),
 }
 #: Datetime columns that migrations after this one drop, with their table.
 DROPPED: set[tuple[str, str]] = {("sync_state", "last_sync")}
