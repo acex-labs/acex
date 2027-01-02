@@ -2,7 +2,7 @@
 
 import dataclasses
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
 
 from acex_ai.types import StreamEvent, Turn, Usage
@@ -45,10 +45,18 @@ class ModelRouter:
     the retries.
     """
 
-    def __init__(self, settings: AIOpsSettings, endpoints: Endpoints, catalog: ModelCatalog):
+    def __init__(
+        self,
+        settings: AIOpsSettings,
+        endpoints: Endpoints,
+        catalog: ModelCatalog,
+        chains: Callable[[str], list[AIChainLevel]] | None = None,
+    ):
+        """`chains` gives a task's chain, read for every request: the settings' own without it."""
         self.settings = settings
         self.endpoints = endpoints
         self.catalog = catalog
+        self.chain_for = chains or settings.chain_for
         self._degraded: dict[tuple[str, str], frozenset[str]] = {}
 
     def session(self, task: str, model_override: str | None = None) -> "ModelSession":
@@ -60,7 +68,7 @@ class ModelRouter:
         An explicit override is a single level: the model in the provider it
         names ("provider/model"), or in the first chain level's provider.
         """
-        chain = self.settings.chain_for(task)
+        chain = self.chain_for(task)
         if model_override:
             provider, model = (
                 model_override.split("/", 1) if "/" in model_override else (chain[0].provider, model_override)

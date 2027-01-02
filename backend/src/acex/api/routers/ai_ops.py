@@ -86,11 +86,10 @@ def create_router(automation_engine):
                 }
             )
 
-        # Per-task chain overview so the frontend can pre-select defaults
+        # The chain each task uses now, a chain chosen in ACE-X included, so the frontend can pre-select it
         chains = {
-            task: [{"provider": lvl.provider, "model": lvl.model} for lvl in aiom.settings.chain_for(task)]
+            task: [{"provider": lvl.provider, "model": lvl.model} for lvl in aiom.router.chain_for(task)]
             for task in ("default", "chat", "analysis", "agent")
-            if aiom.settings.chains.get(task) or task == "default"
         }
 
         return {"providers": providers, "chains": chains}

@@ -75,4 +75,19 @@ class AIOrganizationContext(SQLModel, Authored, table=True):
     text: str = Field(default="", sa_column=Column(Text, nullable=False, default=""))
 
 
-__all__ = ["AIAgent", "AIAgentDestination", "AIAgentLevel", "AIOrganizationContext"]
+class AIChainLevelRecord(SQLModel, table=True):
+    """One level of the chain of models chosen in ACE-X for one of its own AI tasks (`chat`, `analysis`), which
+    overrides the environment's chain for it. The levels are tried by position, from 0. A task without levels uses the
+    default."""
+
+    __tablename__ = "ai_chain_level"
+    __table_args__ = (UniqueConstraint("task", "position", name="uq_ai_chain_level_position"),)
+
+    id: int | None = Field(default=None, primary_key=True)
+    task: str = Field(index=True)
+    position: int
+    provider: str
+    model: str
+
+
+__all__ = ["AIAgent", "AIAgentDestination", "AIAgentLevel", "AIChainLevelRecord", "AIOrganizationContext"]
