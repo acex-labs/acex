@@ -12,7 +12,8 @@ A token holds a permission when one of its roles is the permission, or a pattern
 A permission ends in its verb. People read and write (`.read`, `.write`) and do what an area has more to allow
 (`.reveal`, `.apply`, `.use`). What only machines do has verbs of its own, so that no pattern a person's role holds
 (`*.read`, `*.write`) covers it: `.report`, to send in what a machine observed or the state of its work, whichever
-machine collects it, and `.connect`, to get a login to the infrastructure.
+machine collects it, `.connect`, to get a login to the infrastructure, and `.serve`, to serve SSH sessions as the
+session proxy, which is handed the login of a device.
 
     python -m acex.permissions table      the permissions as a table for the documentation
     python -m acex.permissions keycloak   the permissions as client roles, to import into a realm
@@ -55,9 +56,9 @@ MODE_SETTINGS = {
 }
 
 
-#: The verbs of what only machines do: send in what they observed or the state of their work, and get a login to the
-#: infrastructure.
-MACHINE_VERBS = ("report", "connect")
+#: The verbs of what only machines do: send in what they observed or the state of their work, get a login to the
+#: infrastructure, and serve SSH sessions as the session proxy.
+MACHINE_VERBS = ("report", "connect", "serve")
 
 
 @dataclass(frozen=True)
@@ -128,6 +129,19 @@ _ALL = (
     Permission(
         "operations.session",
         "open an SSH session to a device through the agent of its site, with a certificate made for that session",
+        OPERATIONS,
+        sensitive=True,
+    ),
+    Permission(
+        "operations.session.serve",
+        "serve SSH sessions as the session proxy: take a session once, use the login of its node without showing it to "
+        "anyone, write what is typed and close it",
+        OPERATIONS,
+        sensitive=True,
+    ),
+    Permission(
+        "operations.session.review",
+        "read which SSH sessions went through the session proxy and the lines that were typed in them",
         OPERATIONS,
         sensitive=True,
     ),
