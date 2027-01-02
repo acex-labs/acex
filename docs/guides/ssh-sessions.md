@@ -193,9 +193,10 @@ person ── ssh ── broker ──(mutual TLS)── session proxy ── as
 ```
 
 What the person gets is the device's shell without ever seeing its login: the proxy logs in with the stored login, and
-what the person types is written down in ACEX. The person's `ssh` is given the proxy as the second hop:
-`ssh -J <session>@<broker> <session>@session-proxy`, with the proxy's host key in its known hosts. `acex node connect` does
-all of it.
+what the person types is written down in ACEX. The person's `ssh` goes to the proxy through the broker:
+`ssh -o ProxyCommand="ssh -i <key> -o CertificateFile=<certificate> -W %h:%p <session>@<broker>" <session>@session-proxy`,
+with the proxy's host key in its known hosts. The hop to the broker is a ProxyCommand and not `-J`, because OpenSSH gives
+the options of the command line to the destination and none of them to a jump host. `acex node connect` does all of it.
 
 ### What happens
 
@@ -216,8 +217,8 @@ all of it.
    `OK`, or `ERR <reason>` (`bad request`, `session not found`, `session not attached`, `agent unreachable`). After `OK`
    the stream is a connection to port 22 of the device, through the agent. The proxy logs in to it over that stream.
 6. The lines the person types are sent to ACEX (`/records`, at least once a second), and the proxy says why it ended
-   (`/close`): `person_left`, `device_closed`, `certificate_ended`, `idle`, `record_failed`, `attach_failed`,
-   `device_login_refused`, `broker_error` or `proxy_stopping`.
+   (`/close`): `person_left`, `device_closed`, `certificate_ended`, `idle`, `record_failed`, `record_incomplete`,
+   `input_too_early`, `attach_failed`, `device_login_refused`, `broker_error` or `proxy_stopping`.
 
 ### What is written down, and what is not
 
@@ -234,6 +235,12 @@ all of it.
   `<recalled from history>` alone.
 - The proxy serves one shell or command on each connection. Port forwarding, agent and X11 forwarding, and SFTP are
   refused.
+- What the person sends before the device is logged in to (a fast typist, a paste, a script piped into `ssh`) is held,
+  up to 256 KiB, and given to the device when it is there, and it is written down like the rest. More than that ends
+  the session with `input_too_early`.
+- When a session is over and ACEX has not taken its last lines, the proxy tries again, a little longer apart each time,
+  for 20 seconds. If they are still not taken, the session is closed with `record_incomplete`, so that it is not taken
+  for a whole one.
 - If the lines cannot be written down, the person is cut off: when the oldest line ACEX has not taken is more than 30
   seconds old, or the lines waiting are more than 64 KB (`ACEX_SESSION_PROXY_RECORD_WINDOW_SECONDS` and `..._BYTES`).
   The line that broke the window is not sent on to the device.
@@ -259,8 +266,10 @@ certificates of the longer time (`max_ttl`), and the agent's limit for the lengt
 The proxy logs in to ACEX as a service account with the permission `operations.session.serve`, which is checked in every
 mode of `ACEX_AUTHZ_OPERATIONS_MODE` (it is the permission to take a device's login). The dev realm has the client
 `acex-session-proxy` and the realm role of the same name. Elsewhere, make a client with a service account and give it the
-client role `operations.session.serve` of the ACEX client. Whoever may read the sessions and what was typed needs
-`operations.session.review` (the role `acex-admin` has it).
+client role `operations.session.serve` of the ACEX client. A person's role does not cover it: `operations.*` and
+`operations.session.*` hold `operations.session.review` and not `operations.session.serve`, which only its name,
+`*.serve` and `*` hold. Whoever may read the sessions and what was typed needs `operations.session.review` (the role
+`acex-admin` has it).
 
 The proxy, as `ACEX_SESSION_PROXY_<NAME>` (see `session-proxy/src/acex_session_proxy/settings.py`):
 
