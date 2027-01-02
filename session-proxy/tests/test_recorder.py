@@ -1,6 +1,7 @@
 import asyncio
 
 import pytest
+from acex_session_proxy import recorder as recorder_module
 from acex_session_proxy.masking import HIDDEN
 from acex_session_proxy.recorder import FROM_HISTORY, HIDDEN_INPUT, LineAssembler, RecordSink
 
@@ -384,6 +385,38 @@ class TestTheSink:
         assert await recorder.finish(0.5) is False
         down = False
         assert await recorder.finish(0.5) is True
+
+    async def should_try_again_until_the_api_takes_the_rest(self, monkeypatch):
+        monkeypatch.setattr(recorder_module, "FINISH_FIRST_WAIT", 0.01)
+        calls = 0
+        taken: list[str] = []
+
+        async def send(records):
+            nonlocal calls
+            calls += 1
+            if calls < 4:
+                raise RuntimeError("down")
+            taken.extend(record.line for record in records)
+            return records[-1].seq
+
+        recorder = sink(send)
+        recorder.add("a")
+        recorder.add("b")
+        assert await recorder.finish(5) is True
+        assert (calls, taken) == (4, ["a", "b"])
+        assert recorder.unacknowledged == 0
+
+    async def should_give_up_when_the_time_is_out_and_say_how_many_lines_were_not_taken(self, monkeypatch):
+        monkeypatch.setattr(recorder_module, "FINISH_FIRST_WAIT", 0.01)
+
+        async def send(records):
+            raise RuntimeError("down")
+
+        recorder = sink(send)
+        recorder.add("a")
+        recorder.add("b")
+        assert await recorder.finish(0.3) is False
+        assert recorder.unacknowledged == 2
 
     @pytest.mark.parametrize("count", [0, 1])
     async def should_be_done_at_once_with_nothing_to_send(self, count):

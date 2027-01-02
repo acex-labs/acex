@@ -6,7 +6,10 @@ from datetime import UTC, datetime, timedelta
 
 import asyncssh
 import pytest
+from acex_session_proxy import recorder as recorder_module
+from acex_session_proxy import session as session_module
 
+from tests.conftest import local_settings
 from tests.fakes import until
 
 
@@ -119,6 +122,66 @@ class TestAShellSession:
             await until(lambda: (100, 40) in device.terminal_sizes)
             await type_into(process, "exit\r")
             await process.wait_closed()
+
+
+class TestWhatIsSentBeforeTheDeviceIsThere:
+    """A person who types fast, pastes, or pipes a script into `ssh` sends their lines right behind the request for a
+    shell, before the proxy has logged in to the device."""
+
+    async def should_give_the_device_what_was_typed_before_its_prompt_and_write_it_down(self, proxy, api, device):
+        server = await proxy()
+        async with await person(server) as connection:
+            process = await connection.create_process(term_type="xterm", encoding=None)
+            process.stdin.write(b"show version\r")
+            await until(lambda: device.lines == ["show version"])
+            await type_into(process, "exit\r")
+            await process.wait_closed()
+        await until(lambda: api.closed)
+        assert device.lines == ["show version", "exit"]
+        assert api.lines == ["show version", "exit"]
+
+    async def should_run_a_piped_script_and_end_when_the_device_does(self, proxy, api, device):
+        """`printf 'show version\\nexit\\n' | ssh <session>@proxy`: two lines and the end of input, at once."""
+        server = await proxy()
+        async with await person(server) as connection:
+            process = await connection.create_process(encoding=None)
+            process.stdin.write(b"show version\nexit\n")
+            process.stdin.write_eof()
+            await asyncio.wait_for(process.wait_closed(), 10)
+        await until(lambda: api.closed)
+        assert device.lines == ["show version", "exit"]
+        assert api.lines == ["show version", "exit"]
+        assert api.closed[0][1] != "idle"
+
+    async def should_pass_the_end_of_the_input_on_to_a_command(self, proxy, api, device):
+        server = await proxy()
+        async with await person(server) as connection:
+            result = await asyncio.wait_for(connection.run("show clock", input=b"", check=False), 10)
+        assert result.exit_status == 0
+        assert device.commands == ["show clock"]
+
+    async def should_end_a_session_that_is_sent_more_than_it_can_hold(self, proxy, api, device, monkeypatch):
+        monkeypatch.setattr(session_module, "MAX_EARLY_BYTES", 16)
+        relay = session_module.Relay(
+            session_module.Services(
+                settings=local_settings(), api=api, host_key=asyncssh.generate_private_key("ssh-ed25519")
+            )
+        )
+        relay.from_person(b"show version\r", None)
+        assert relay.reason is None
+        relay.from_person(b"show clock\r", None)
+        assert relay.reason == "input_too_early"
+        assert relay.device_chan is None
+
+    async def should_hold_the_end_of_the_input_until_the_device_is_there(self, proxy, api, device):
+        relay = session_module.Relay(
+            session_module.Services(
+                settings=local_settings(), api=api, host_key=asyncssh.generate_private_key("ssh-ed25519")
+            )
+        )
+        relay.person_eof()
+        assert relay.reason is None
+        assert relay._early_eof is True
 
 
 class TestACommand:
@@ -261,6 +324,41 @@ class TestTheEndOfASession:
             await process.wait_closed()
         await until(lambda: api.closed)
         assert api.closed == [("sess-1", "record_failed")]
+
+    async def should_write_down_the_last_lines_when_acex_is_back_a_moment_after_the_end(
+        self, proxy, api, device, monkeypatch
+    ):
+        """A call to ACEX that fails just as the device closes the session is not the end of the lines behind it."""
+        monkeypatch.setattr(recorder_module, "FINISH_FIRST_WAIT", 0.05)
+        api.record_fails = True
+        server = await proxy(record_flush_seconds=30)
+        async with await person(server) as connection:
+            process = await connection.create_process(term_type="xterm", encoding=None)
+            await read_until(process, b"router#")
+            await type_into(process, "reload\r")
+            await type_into(process, "exit\r")
+            await process.wait_closed()
+        await asyncio.sleep(0.3)
+        assert api.closed == []
+        api.record_fails = False
+        await until(lambda: api.closed)
+        assert api.lines == ["reload", "exit"]
+        assert api.closed[0][1] == "device_closed"
+
+    async def should_say_so_when_the_last_lines_were_never_taken(self, proxy, api, device, monkeypatch):
+        monkeypatch.setattr(recorder_module, "FINISH_FIRST_WAIT", 0.05)
+        monkeypatch.setattr(session_module, "FLUSH_AT_END", 0.5)
+        api.record_fails = True
+        server = await proxy(record_flush_seconds=30)
+        async with await person(server) as connection:
+            process = await connection.create_process(term_type="xterm", encoding=None)
+            await read_until(process, b"router#")
+            await type_into(process, "reload\r")
+            await type_into(process, "exit\r")
+            await process.wait_closed()
+        await until(lambda: api.closed)
+        assert api.lines == []
+        assert api.closed == [("sess-1", "record_incomplete")]
 
     async def should_not_send_the_line_that_it_could_not_write_down(self, proxy, api, device):
         api.record_fails = True
