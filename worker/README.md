@@ -30,7 +30,8 @@ queues that carry the job types it has code for.
 |---|---|
 | `ACEX_BASE_URL` | The acex backend. Default `http://127.0.0.1:8080/`, the backend's dev port. |
 | `ACEX_CLIENT_ID` | The worker's OIDC client. Defaults to the backend's client from `/auth/config`. |
-| `ACEX_CLIENT_SECRET` | Required when the backend has auth enabled. |
+| `ACEX_CLIENT_SECRET` | Required when the backend has auth enabled, unless a key file is given. |
+| `ACEX_CLIENT_KEY_FILE` | A PEM private key in place of the secret, for an identity provider that holds the client's certificate. See the client's README for the related `ACEX_CLIENT_CERT_FILE`, `ACEX_CLIENT_KEY_ID` and `ACEX_CLIENT_ASSERTION_AUDIENCE`. |
 | `ACEX_ISSUER_URL` | Overrides the issuer from `/auth/config`. |
 | `ACEX_VERIFY_SSL` | `false` turns off TLS verification. |
 | `ACEX_BROKER_TLS_CA_FILE` | CA bundle that the broker's certificate is checked against, when the API says to use TLS. Default: the system's trusted roots. |

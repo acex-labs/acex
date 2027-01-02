@@ -4,6 +4,7 @@ import time
 import uuid
 from pathlib import Path
 
+from ..exceptions import AcexError
 from .token_endpoint import TokenEndpointAuth
 
 try:
@@ -21,7 +22,11 @@ ASSERTION_SECONDS = 30
 _EC_CURVES = {"secp256r1": ("ES256", 32), "secp384r1": ("ES384", 48), "secp521r1": ("ES512", 66)}
 
 
-class ClientKeyError(RuntimeError):
+class ClientLoginError(AcexError, RuntimeError):
+    """The login of the client cannot be set up from how it is configured."""
+
+
+class ClientKeyError(ClientLoginError):
     """The key or the certificate of the client cannot be used."""
 
 
@@ -32,7 +37,8 @@ class ClientAssertionAuth(TokenEndpointAuth):
 
     The files are read again at every token request, so a key that is replaced on disk is used from the next request.
     `cert_file` is needed only by an identity provider that finds the key by the certificate's thumbprint (Entra);
-    `key_id` only by one that finds it by `kid`.
+    `key_id` only by one that finds it by `kid`. `audience` is who the assertion is for: the token endpoint that the
+    identity provider names, unless another is given (some want the issuer).
     """
 
     def __init__(
@@ -43,10 +49,12 @@ class ClientAssertionAuth(TokenEndpointAuth):
         verify_ssl: bool,
         cert_file: str | None = None,
         key_id: str | None = None,
+        audience: str | None = None,
     ):
         self._key_file = key_file
         self._cert_file = cert_file
         self._key_id = key_id
+        self._audience = audience
         self._load()
         super().__init__(client_id, issuer_url, verify_ssl)
 
@@ -64,7 +72,7 @@ class ClientAssertionAuth(TokenEndpointAuth):
         claims = {
             "iss": self._client_id,
             "sub": self._client_id,
-            "aud": self._token_url,
+            "aud": self._audience or self._token_url,
             "jti": uuid.uuid4().hex,
             "iat": now,
             "exp": now + ASSERTION_SECONDS,
@@ -87,22 +95,38 @@ class ClientAssertionAuth(TokenEndpointAuth):
         return key, algorithm, header
 
 
+def _refuse_text(value: str, what: str) -> None:
+    """A variable that was filled with the key itself, as a variable for a secret is, and not with the path of a file.
+    The error is not to repeat it: it goes to a log."""
+    if "-----BEGIN" in value or "\n" in value or "\r" in value:
+        raise ClientKeyError(
+            f"The {what} is given as text, not as the path of a file. Save it in a file and name the file."
+        )
+
+
+def _shown(path: str) -> str:
+    """A path as an error shows it: one too long to be a path is cut, in case it is not one."""
+    return path if len(path) <= 200 else path[:40] + "..."
+
+
 def _read_key(path: str):
+    _refuse_text(path, "private key")
     try:
         return serialization.load_pem_private_key(Path(path).read_bytes(), password=None)
     except OSError as exc:
-        raise ClientKeyError(f"The key file {path} cannot be read: {exc.strerror or exc}") from exc
+        raise ClientKeyError(f"The key file {_shown(path)} cannot be read: {exc.strerror or exc}") from None
     except TypeError as exc:
         raise ClientKeyError(f"The key in {path} is protected by a passphrase, which is not supported.") from exc
     except ValueError as exc:
-        raise ClientKeyError(f"The file {path} does not hold a PEM private key.") from exc
+        raise ClientKeyError(f"The file {_shown(path)} does not hold a PEM private key.") from exc
 
 
 def _read_certificate(path: str):
+    _refuse_text(path, "certificate")
     try:
         return x509.load_pem_x509_certificate(Path(path).read_bytes())
     except OSError as exc:
-        raise ClientKeyError(f"The certificate file {path} cannot be read: {exc.strerror or exc}") from exc
+        raise ClientKeyError(f"The certificate file {_shown(path)} cannot be read: {exc.strerror or exc}") from None
     except ValueError as exc:
         raise ClientKeyError(f"The file {path} does not hold a PEM certificate.") from exc
 
@@ -136,4 +160,4 @@ def _part(value: dict) -> str:
     return _b64(json.dumps(value, separators=(",", ":")).encode("utf-8"))
 
 
-__all__ = ["ASSERTION_TYPE", "ClientAssertionAuth", "ClientKeyError"]
+__all__ = ["ASSERTION_TYPE", "ClientAssertionAuth", "ClientKeyError", "ClientLoginError"]

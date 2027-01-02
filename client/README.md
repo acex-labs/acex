@@ -23,7 +23,7 @@ Auth is auto-detected from `/auth/config`. Override via env vars:
 
 - `ACEX_BASE_URL` — backend URL
 - `ACEX_ISSUER_URL`, `ACEX_CLIENT_ID`, `ACEX_CLIENT_SECRET` — OIDC override
-- `ACEX_CLIENT_KEY_FILE` (and `ACEX_CLIENT_CERT_FILE`, `ACEX_CLIENT_KEY_ID`) — log in with a private key instead of a secret, see below
+- `ACEX_CLIENT_KEY_FILE` (and `ACEX_CLIENT_CERT_FILE`, `ACEX_CLIENT_KEY_ID`, `ACEX_CLIENT_ASSERTION_AUDIENCE`) — log in with a private key instead of a secret, see below
 - `ACEX_VERIFY_SSL=false` — disable TLS verification
 
 Every call carries the header `X-ACEX-Session`, so that the API's audit log and a bug report can tell what one session did.
@@ -58,7 +58,15 @@ ACEX_CLIENT_KEY_FILE=/etc/acex/client.key
 - `ACEX_CLIENT_CERT_FILE` (the PEM certificate for the key) adds its thumbprint to the assertion, for an identity
   provider that finds the key that way. Keycloak ignores it. It is checked against the key, so a certificate for
   another key stops the client at start.
-- It has been tried against Keycloak 26.2 only. The client sends no `scope`, as with a secret.
+- `ACEX_CLIENT_ASSERTION_AUDIENCE` is who the signed assertion is for (its `aud`). By default it is the identity
+  provider's token endpoint, which is what RFC 7523 and Entra ID ask for. Keycloak 26.2 and 26.8 accept the token endpoint
+  and the issuer URL, and refuse any other value with `Invalid token audience`. Set the variable to the issuer URL for an
+  identity provider that wants that instead.
+- The values are paths to files. Text pasted into `ACEX_CLIENT_KEY_FILE` or `ACEX_CLIENT_CERT_FILE` is refused with a
+  message that says so, and the message never repeats the key.
+- A service that installs `acex-client` without the `certificate` extra stops with a message that names it. The
+  collection agent, the telemetry agent and grafana-sync are built that way today and log in with a secret.
+- The client sends no `scope`, as with a secret.
 
 ## Namespaces
 

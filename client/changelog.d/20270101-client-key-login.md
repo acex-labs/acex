@@ -13,8 +13,12 @@ from then on.
 `ACEX_CLIENT_CERT_FILE` adds the certificate's thumbprint to the assertion, for
 an identity provider that finds the key that way. `ACEX_CLIENT_KEY_ID` adds a
 `kid`; leave it out with Keycloak, which then looks for a key of that name and
-refuses the login. Setting both a secret and a key file is an error.
+refuses the login. `ACEX_CLIENT_ASSERTION_AUDIENCE` sets who the assertion is
+for; it is the token endpoint unless you name another, which Keycloak accepts
+as the issuer URL too. Setting both a secret and a key file is an error.
+Text pasted where a file is expected is refused without repeating it.
 
-The new classes are `ClientAssertionAuth` and `ClientKeyError` in
-`acex_client.auth`. They need the `cryptography` package: install
-`acex-client[certificate]`.
+The new classes are `ClientAssertionAuth`, `ClientLoginError` and
+`ClientKeyError` in `acex_client.auth`; both errors are `AcexError`s, so code
+that catches those also catches a refused key. They need the `cryptography`
+package: install `acex-client[certificate]`.
