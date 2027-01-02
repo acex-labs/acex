@@ -279,6 +279,67 @@ class TestARefusedSession:
             await process.wait_closed()
 
 
+class TestTheStatusOfASessionThatEndedHere:
+    """`ssh host 'copy running-config startup-config' && next-step` goes on when ssh says success, so a session that
+    was ended here, and in which the command may never have run, is not a success."""
+
+    async def should_not_be_success_when_acex_refuses_the_session(self, proxy, api, device):
+        api.refuse_with = "This session has already been used."
+        server = await proxy()
+        async with await person(server) as connection:
+            result = await connection.run("copy running-config startup-config", check=False)
+        assert device.commands == []
+        assert result.exit_status == 255
+
+    async def should_not_be_success_when_the_device_refuses_the_login(self, proxy, api, device):
+        api.password = "stale"
+        server = await proxy()
+        async with await person(server) as connection:
+            result = await connection.run("copy running-config startup-config", check=False)
+        assert device.commands == []
+        assert result.exit_status == 255
+
+    async def should_not_be_success_when_acex_cannot_be_reached(self, proxy, api, device):
+        api.unavailable = True
+        server = await proxy()
+        async with await person(server) as connection:
+            result = await connection.run("copy running-config startup-config", check=False)
+        assert device.commands == []
+        assert result.exit_status == 255
+
+    async def should_not_be_success_when_the_certificate_runs_out(self, proxy, api, device):
+        api.expires_at = datetime.now(UTC) + timedelta(seconds=1)
+        server = await proxy()
+        async with await person(server) as connection:
+            process = await connection.create_process(term_type="xterm", encoding=None)
+            await read_until(process, b"router#")
+            await process.wait_closed()
+            assert process.exit_status == 255
+
+    async def should_not_be_success_when_a_quiet_session_is_cut(self, proxy, api, device):
+        server = await proxy(idle_seconds=0.3)
+        async with await person(server) as connection:
+            process = await connection.create_process(term_type="xterm", encoding=None)
+            await read_until(process, b"router#")
+            await process.wait_closed()
+            assert process.exit_status == 255
+
+    async def should_be_success_when_the_device_ends_the_session_by_itself(self, proxy, api, device):
+        server = await proxy()
+        async with await person(server) as connection:
+            process = await connection.create_process(term_type="xterm", encoding=None)
+            await read_until(process, b"router#")
+            await type_into(process, "exit\r")
+            await process.wait_closed()
+            assert process.exit_status == 0
+
+    async def should_give_the_status_of_the_device_when_it_gives_one(self, proxy, api, device):
+        server = await proxy()
+        async with await person(server) as connection:
+            result = await connection.run("fail", check=False)
+        assert result.exit_status == 3
+
+
 class TestTheEndOfASession:
     async def should_end_when_the_certificate_runs_out(self, proxy, api, device):
         api.expires_at = datetime.now(UTC) + timedelta(seconds=1)

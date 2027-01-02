@@ -29,6 +29,8 @@ FLUSH_AT_END = 20.0
 FLUSH_AFTER_FAILURE = 1.0
 #: How long before the end of the certificate the person is warned, in seconds.
 WARN_BEFORE_END = 60
+#: What the person's `ssh` exits with when nothing says how a command ended, as OpenSSH does.
+NO_STATUS = 255
 #: How much the person may send before the device is logged in to, in bytes. It is held until then.
 MAX_EARLY_BYTES = 256 * 1024
 
@@ -438,6 +440,17 @@ class Relay:
         if self.person is not None:
             self.person.resume_reading()
 
+    def _status_for_the_person(self, reason: str) -> int:
+        """What the person's `ssh` exits with. The status of the device when it gave one. Success when the device ended
+        the session by itself, as `exit` does on a device that gives no status, and when the person left. Otherwise
+        the session was ended here (refused, a login that failed, the record, the time) and a command may never have
+        run, so 255, as OpenSSH answers when it has no status."""
+        if self.exit_status is not None:
+            return self.exit_status
+        if reason in ("device_closed", "person_left") and not self.message:
+            return 0
+        return NO_STATUS
+
     async def _teardown(self) -> None:
         """Tell the person why, cut both connections, write the rest of the lines and say the session is over."""
         reason = self.reason or "person_left"
@@ -446,7 +459,7 @@ class Relay:
                 self.person.write(f"\r\n{self.message}\r\n".encode(), STDERR)
         if self.person is not None:
             with contextlib.suppress(Exception):
-                self.person.exit(self.exit_status if self.exit_status is not None else 0)
+                self.person.exit(self._status_for_the_person(reason))
                 # The status and the end of the channel have to reach the person before the connection is cut.
                 await asyncio.wait_for(self.person.wait_closed(), 2)
         for task in list(self._tasks):
