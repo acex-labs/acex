@@ -330,3 +330,18 @@ class NotificationSettings(Section, name="notifications"):
         if parts.scheme not in ("http", "https") or not parts.netloc or parts.query or parts.fragment:
             raise ValueError(f"must be a plain http(s) URL, got {value!r}")
         return value.rstrip("/")
+
+
+class TicketSettings(Section, name="tickets"):
+    """Where the tickets of the installation are kept: one ticket provider at a time."""
+
+    #: `local` keeps them in ACE-X; `fuji`, or a provider a package registers under `acex.ticket_providers`, keeps them
+    #: in another system, with its own settings as ACEX_TICKETS_<PROVIDER>_<FIELD>.
+    provider: str = "local"
+    #: The model rounds an AI agent's turn on a ticket may take, within the agent's own limits: a turn that needs more
+    #: asks or hands the ticket over instead.
+    agent_max_rounds: int = Field(15, ge=1)
+    #: The turns AI agents may take on a ticket in a row without a person acting on it; then it waits for one.
+    agent_max_turns: int = Field(5, ge=1)
+    #: How often ACE-X asks a provider that can tell what changed in its system since the last time.
+    changes_seconds: int = Field(60, ge=5)

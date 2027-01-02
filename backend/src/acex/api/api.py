@@ -72,6 +72,9 @@ class Api:
             dispatcher = asyncio.create_task(JobDispatcher(automation_engine.jobs).run())
             # ConfigMaps from git repositories: loaded now, then checked for changes on an interval.
             git_sync = asyncio.create_task(automation_engine.git_sync.run()) if automation_engine.git_sync else None
+            # What changes in the system that keeps the tickets, when it can tell: asked now, then on an interval.
+            feed = getattr(automation_engine, "ticket_feed", None)
+            ticket_feed = asyncio.create_task(feed.run()) if feed is not None and feed.enabled else None
             # Compliance of the whole installation takes minutes to measure, so it is measured from the start.
             compliance = getattr(automation_engine, "compliance", None)
             if compliance is not None:
@@ -92,6 +95,8 @@ class Api:
                 publisher.stop()
             if git_sync is not None:
                 git_sync.cancel()
+            if ticket_feed is not None:
+                ticket_feed.cancel()
 
         Api = FastAPI(
             title="ACE-X - Extendable Automation & Control Ecosystem",

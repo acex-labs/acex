@@ -25,6 +25,7 @@ Namespaces:
     client.ai_agents         — query, get, create, update, delete, verify (AI agents and their identity)
     client.ai_skills         — query, get, create, update, delete, import_markdown, export_markdown (SKILL.md skills)
     client.ai_chains         — query, set, reset (the models of the assistant and the analysis)
+    client.tickets           — query, get, create, report, update, comment, events (through the ticket provider)
     client.system            — auth_config
     client.topology          — graph (links over layers, by region or site), layers
     client.workers           — connect, job_types, jobs (claim, succeed, fail, ...), ai_runs (step, round, events)
@@ -55,6 +56,7 @@ from acex_client.resources.oper import Oper
 from acex_client.resources.operations import OperationsNamespace
 from acex_client.resources.policies import PoliciesNamespace
 from acex_client.resources.system import SystemNamespace
+from acex_client.resources.tickets import Tickets
 from acex_client.resources.topology import Topology
 from acex_client.resources.workers import Workers
 from acex_client.resources.ztp_dhcp import ZtpDhcp
@@ -110,6 +112,7 @@ class Acex:
         self.ai_agents = AIAgents(self.rest)
         self.ai_skills = AISkills(self.rest)
         self.ai_chains = AIChains(self.rest)
+        self.tickets = Tickets(self.rest)
 
         # AI is optional — HEAD-probe /ai_ops/ai/ask/. If the backend doesn't
         # mount ai_ops, set self.ai to None so callers can `if client.ai:`.

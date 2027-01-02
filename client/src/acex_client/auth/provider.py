@@ -19,4 +19,14 @@ class NullAuthProvider(AuthProvider):
         return ""
 
 
-__all__ = ["AuthProvider", "NullAuthProvider"]
+class BearerTokenAuth(AuthProvider):
+    """A token someone else got, such as an AI agent's for one step of its run: used as it is, never refreshed."""
+
+    def __init__(self, token: str):
+        self._token = token
+
+    def get_token(self) -> str:
+        return self._token
+
+
+__all__ = ["AuthProvider", "BearerTokenAuth", "NullAuthProvider"]

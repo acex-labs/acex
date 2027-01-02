@@ -53,6 +53,7 @@ SERVICE_HOLDS = frozenset(
         "workers.connect",
         "workers.report",
         "notifications.report",
+        "tickets.report",
         "vulnerabilities.read",
         "vulnerabilities.write",
         "observability.read",
@@ -388,8 +389,11 @@ class TestLog:
             "'bob' does not hold the permission workers.connect (held by the roles night-shift); its roles are "
             "acex-admin, acex-service, acex-viewer. Set"
         ) in named
-        roles = ", ".join(sorted({"acex-service", "offline_access", *SERVICE_HOLDS}))
-        assert f"'acex-worker' does not hold the permission operations.execute; its roles are {roles}. Set" in worker
+        held = sorted({"acex-service", "offline_access", *SERVICE_HOLDS})
+        roles = ", ".join(held[: auth._LOGGED_ROLES])
+        more = f" and {len(held) - auth._LOGGED_ROLES} more" if len(held) > auth._LOGGED_ROLES else ""
+        said = f"'acex-worker' does not hold the permission operations.execute; its roles are {roles}{more}. Set"
+        assert said in worker
 
     def should_say_it_once_per_caller_and_route(self, stub_app, caplog):
         _configure("log")

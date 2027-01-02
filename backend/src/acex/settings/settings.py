@@ -17,6 +17,7 @@ from acex.settings.sections import (
     RabbitMQSettings,
     ServerSettings,
     ServicesSettings,
+    TicketSettings,
     ZtpSettings,
 )
 from pydantic import Field, model_validator
@@ -48,6 +49,7 @@ class Settings(Section):
     git_sync: GitSyncSettings = Field(default_factory=GitSyncSettings)
     services: ServicesSettings = Field(default_factory=ServicesSettings)
     notifications: NotificationSettings = Field(default_factory=NotificationSettings)
+    tickets: TicketSettings = Field(default_factory=TicketSettings)
 
     @model_validator(mode="after")
     def _dev_conveniences(self) -> "Settings":

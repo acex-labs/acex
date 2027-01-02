@@ -35,6 +35,7 @@ from acex.plugins import PluginManager
 from acex.plugins.neds.manager import NEDManager
 from acex.policies import SoftwarePolicyManager
 from acex.settings import AIOpsSettings, InfluxDBOutput, OidcSettings, Settings, VaultSettings
+from acex.tickets import TicketFeed, TicketManager, TicketNotifier, TicketProviders, TicketWork
 from acex.topology import LldpTopologySource, TopologyPositions, TopologyService
 from acex.workflows.library import WorkflowLibrary
 from acex.workflows.runs import WorkflowRuns
@@ -188,6 +189,9 @@ class AutomationEngine:
         self.ai_runs = None
         # Built in create_app(), with the credential manager that keeps the destinations' URLs.
         self.notifications = None
+        # Built in create_app(), with the notifications it sends and the agents it knows.
+        self.tickets = None
+        self.ticket_feed = None
 
         self._run_migrations()
 
@@ -240,6 +244,15 @@ class AutomationEngine:
         self.notifications = NotificationManager(
             self.db, self.credential_manager, self.jobs, self.settings.notifications
         )
+        # The tickets, through the one provider the settings choose; their happenings go to the notifications.
+        self.tickets = TicketManager(
+            self.db,
+            TicketProviders(self.db).make(self.settings.tickets.provider),
+            TicketNotifier(self.db, self.notifications, self.settings.notifications),
+            self.ai_agents,
+        )
+        # What changes in the system that keeps the tickets, learned to act on it as on changes made through ACE-X.
+        self.ticket_feed = TicketFeed(self.tickets, self.settings.tickets)
         if self.ai_runs is not None:
             self.jobs.on_finished.remove(self.ai_runs.finished)
         self.ai_runs = AIRuns(
@@ -252,6 +265,10 @@ class AutomationEngine:
             self.notifications,
             self.settings.notifications,
         )
+        # The AI agents work the tickets assigned to them, a run for each turn.
+        self.tickets.work = TicketWork(self.tickets, self.ai_runs, self.settings.tickets)
+        self.ai_runs.on_ended.append(self.tickets.work.ended)
+        self.ai_runs.ticket_of = self.tickets.work.ticket_of
         if not hasattr(self, "ai_ops_manager") and self.settings.ai_ops.enabled:
             self.ai_ops_manager = AIOpsManager(
                 settings=self.settings.ai_ops,

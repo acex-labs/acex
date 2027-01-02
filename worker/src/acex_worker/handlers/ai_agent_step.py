@@ -17,7 +17,9 @@ from acex_ai.skills import Skill, SkillTool
 from acex_ai.tools import LocalTool, PlanTool, Toolbox
 from acex_ai.types import ConversationItem, ToolCall, ToolResult, ToolSpec, Turn, Usage
 from acex_client import Acex
-from acex_client.http import SESSION_HEADER
+from acex_client.auth import BearerTokenAuth
+from acex_client.http import SESSION_HEADER, RestClient
+from acex_client.resources.tickets import Tickets
 from acex_devkit.models.ai_run import (
     AgentEventIn,
     AgentEvents,
@@ -31,6 +33,7 @@ from acex_devkit.models.ai_run import (
     Severity,
 )
 from acex_devkit.models.job import JobResponse
+from acex_devkit.tickets import TicketFinish, TicketOutcome
 from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
 from pydantic import ValidationError
@@ -90,6 +93,75 @@ class ReportTool(LocalTool):
             return
         yield report
         yield self.shown(call, "The report is kept, and the run ends after this step. Call no more tools.")
+
+
+#: Ends a turn on a ticket: in place of `report` when the run is one.
+FINISH_TICKET_TOOL = ToolSpec(
+    name="finish_ticket",
+    description=(
+        "End your turn on the ticket, once, when you are done: your one comment on it, and where the ticket goes. "
+        "`waiting` when you asked something, `resolved` when it is done, `handed_over` to a person, a group or "
+        "another agent when it needs them. The run ends after it."
+    ),
+    parameters={
+        "type": "object",
+        "properties": {
+            "outcome": {"type": "string", "enum": [outcome.value for outcome in TicketOutcome]},
+            "comment": {
+                "type": "string",
+                "maxLength": 3000,
+                "description": (
+                    "What you saw, with where you saw it; what you conclude; the next step or your numbered "
+                    "questions. Short, and without repeating the ticket."
+                ),
+            },
+            "assignee": {
+                "type": "object",
+                "description": "Whom the ticket is handed over to: for `handed_over` only.",
+                "properties": {
+                    "kind": {"type": "string", "enum": ["person", "group", "agent"]},
+                    "ref": {"type": "string", "description": "A person's e-mail, a group's or an agent's name."},
+                },
+                "required": ["kind", "ref"],
+            },
+        },
+        "required": ["outcome", "comment"],
+    },
+)
+
+
+class FinishTicketTool(LocalTool):
+    """Finishes the turn as the agent, with its own token, so its identity decides whether it may."""
+
+    spec = FINISH_TICKET_TOOL
+    #: How severe the run's report is, by how the turn left the ticket.
+    SEVERITIES = {
+        TicketOutcome.resolved: Severity.ok,
+        TicketOutcome.waiting: Severity.info,
+        TicketOutcome.handed_over: Severity.info,
+    }
+
+    def __init__(self, client: Acex, step: AgentStep):
+        rest = RestClient(
+            client.api_url,
+            BearerTokenAuth(step.access_token),
+            verify=client.verify,
+            timeout=client.timeout,
+            session_id=f"ai-run-{step.run_id}",
+        )
+        self.tickets = Tickets(rest)
+        self.ticket_id = step.ticket_id
+
+    async def run(self, call: ToolCall):
+        try:
+            finish = TicketFinish.model_validate(call.arguments)
+            await asyncio.to_thread(self.tickets.finish, id=self.ticket_id, payload=finish)
+        except Exception as exc:  # what the model sent, or what the API refused: the model fixes it and calls again
+            error = f"The turn is not finished: {exc}. Call finish_ticket again with it fixed."
+            yield ToolResult(call.id, call.name, json.dumps({"error": error}))
+            return
+        yield Report(summary=finish.comment, severity=self.SEVERITIES[finish.outcome])
+        yield self.shown(call, "The ticket is answered, and the run ends after this step. Call no more tools.")
 
 
 class GatewaySession:
@@ -166,8 +238,6 @@ class StepEntries:
 class HandleAgentStep(Handler):
     """Runs one step of an AI agent's run and gives back where the tool loop stands after it."""
 
-    LOCAL_TOOLS = (PlanTool, ReportTool)
-
     def handle(self, client: Acex, job: JobResponse) -> AgentStepResult:
         ref = AgentStepJob.model_validate(job.data)
         step = client.workers.ai_runs.step(run_id=ref.run_id, step=ref.step)
@@ -179,7 +249,7 @@ class HandleAgentStep(Handler):
         entries = StepEntries(conversation)
         async with AsyncExitStack() as stack:
             mcp, tools = await self.open_mcp(stack, step)
-            toolbox = Toolbox(local=self.local_tools(step), mcp=mcp, mcp_tools=tools)
+            toolbox = Toolbox(local=self.local_tools(client, step), mcp=mcp, mcp_tools=tools)
             loop = ToolLoop(
                 GatewaySession(client, step), toolbox, max_rounds=step.max_rounds, max_tokens=step.max_output_tokens
             )
@@ -191,10 +261,12 @@ class HandleAgentStep(Handler):
         return AgentStepResult(loop_state=AgentLoopState.model_validate(state.dump()))
 
     @classmethod
-    def local_tools(cls, step: AgentStep) -> tuple[LocalTool, ...]:
-        """`plan` and `report`, and `load_skill` when the agent has skills."""
+    def local_tools(cls, client: Acex, step: AgentStep) -> tuple[LocalTool, ...]:
+        """`plan` and `report`, or `finish_ticket` in place of `report` on a turn on a ticket, and `load_skill` when
+        the agent has skills."""
         skills = [Skill(skill.name, skill.description, skill.instructions) for skill in step.skills]
-        return (*(tool() for tool in cls.LOCAL_TOOLS), *([SkillTool(skills)] if skills else []))
+        ends = FinishTicketTool(client, step) if step.ticket_id else ReportTool()
+        return (PlanTool(), ends, *([SkillTool(skills)] if skills else []))
 
     @staticmethod
     async def open_mcp(stack: AsyncExitStack, step: AgentStep) -> tuple[Client, list]:

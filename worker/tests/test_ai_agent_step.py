@@ -219,3 +219,67 @@ class TestSkills:
         assert mcp.called == []
         assert [data["status"] for kind, data in runs.written if kind == "tool_call"] == ["ok"]
         assert '"instructions": "1. List the nodes."' in runs.written[-1][1]["output"]
+
+
+class FakeTickets:
+    """The backend's `/tickets`, as the agent reaches it with its own token: keeps what the agent finished."""
+
+    finished: list = []
+    refuse: str | None = None
+
+    def __init__(self, rest):
+        self.token = rest.auth.get_token()
+
+    def finish(self, id, payload):
+        if FakeTickets.refuse:
+            raise RuntimeError(FakeTickets.refuse)
+        FakeTickets.finished.append((self.token, id, payload))
+
+
+class TestATurnOnATicket:
+    FINISH = {"outcome": "waiting", "comment": "1. Which uplink?"}
+
+    @pytest.fixture(autouse=True)
+    def tickets(self, monkeypatch):
+        monkeypatch.setattr("acex_worker.handlers.ai_agent_step.Tickets", FakeTickets)
+        FakeTickets.finished, FakeTickets.refuse = [], None
+
+    @staticmethod
+    def run(runs: FakeAIRuns):
+        client = SimpleNamespace(
+            workers=SimpleNamespace(ai_runs=runs), api_url="http://api/api/v1", verify=True, timeout=30.0
+        )
+        job = SimpleNamespace(id=9, type="acex.ai.agent_step", data={"run_id": 3, "step": 1})
+        return HandleAgentStep().handle_hook(client, job)
+
+    def test_end_with_finish_ticket_in_place_of_report(self, mcp):
+        runs = FakeAIRuns(step(ticket_id="42"), [calls(("finish_ticket", self.FINISH))])
+
+        assert self.run(runs).success
+
+        assert [tool["name"] for tool in runs.asked[0].tools] == ["get_node", "plan", "finish_ticket"]
+        [(token, ticket_id, finish)] = FakeTickets.finished
+        assert (token, ticket_id, finish.outcome, finish.comment) == (
+            "agent-token",
+            "42",
+            "waiting",
+            "1. Which uplink?",
+        )
+        assert kinds(runs) == ["assistant", "report", "tool_result"]
+        assert runs.written[1][1]["summary"] == "1. Which uplink?"
+
+    def test_give_what_the_api_refused_back_to_the_model(self, mcp):
+        FakeTickets.refuse = "422: the comment is too long"
+        runs = FakeAIRuns(step(ticket_id="42"), [calls(("finish_ticket", self.FINISH))])
+
+        assert self.run(runs).success
+
+        assert kinds(runs) == ["assistant", "tool_result"]
+        assert "the comment is too long" in runs.written[-1][1]["output"]
+
+    def test_refuse_a_hand_over_to_no_one(self, mcp):
+        runs = FakeAIRuns(step(ticket_id="42"), [calls(("finish_ticket", {"outcome": "handed_over", "comment": "x"}))])
+
+        assert self.run(runs).success
+
+        assert FakeTickets.finished == [] and "An assignee is given" in runs.written[-1][1]["output"]

@@ -121,6 +121,7 @@ class TestWhatOnlyMachinesDo:
             "collection.report",
             "ai.agents.report",
             "notifications.report",
+            "tickets.report",
         }
 
     @pytest.mark.parametrize("pattern", ["*.read", "*.write"])
@@ -406,7 +407,7 @@ class TestOverview:
             "oper": {"setting": "ACEX_AUTHZ_MODE", "mode": "log"},
             **{
                 group: {"setting": "ACEX_AUTHZ_MODE", "mode": "log"}
-                for group in ("inventory", "collection", "git", "ztp", "ai", "notifications", "support")
+                for group in ("inventory", "collection", "git", "ztp", "ai", "notifications", "tickets", "support")
             },
         }
         assert overview["roles_claims"] == list(KEYCLOAK_CLAIMS)

@@ -37,6 +37,7 @@ GIT = "git"
 ZTP = "ztp"
 AI = "ai"
 NOTIFICATIONS = "notifications"
+TICKETS = "tickets"
 SUPPORT = "support"
 MODE_SETTINGS = {
     CREDENTIALS: "ACEX_AUTHZ_MODE",
@@ -51,6 +52,7 @@ MODE_SETTINGS = {
     ZTP: "ACEX_AUTHZ_MODE",
     AI: "ACEX_AUTHZ_MODE",
     NOTIFICATIONS: "ACEX_AUTHZ_MODE",
+    TICKETS: "ACEX_AUTHZ_MODE",
     SUPPORT: "ACEX_AUTHZ_MODE",
 }
 
@@ -253,6 +255,20 @@ _ALL = (
         "send notifications, as a worker: get where a message goes and what it says",
         NOTIFICATIONS,
         sensitive=True,
+    ),
+    # Tickets
+    Permission(
+        "tickets.read",
+        "read the tickets you asked for, are assigned and the organization's, and their timelines",
+        TICKETS,
+    ),
+    Permission(
+        "tickets.write", "make tickets, comment on them, and change their status, priority and assignee", TICKETS
+    ),
+    Permission(
+        "tickets.report",
+        "report a ticket as a machine, such as an alert source: added to the open ticket of the same fingerprint",
+        TICKETS,
     ),
     # Support
     Permission("bug_reports.write", "send a bug report or a feature request", SUPPORT),

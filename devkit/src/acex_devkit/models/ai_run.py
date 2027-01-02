@@ -83,7 +83,7 @@ class AIRunResponse(PersistedResponse):
     acex_version: str
     #: Who started the run: the user name of their token.
     started_by: str
-    #: What started it: `manual` (Run now); routines later.
+    #: What started it: `manual` (Run now) or `ticket` (a turn on a ticket assigned to the agent); routines later.
     trigger: str = "manual"
     task: str
     state: AIRunState
@@ -209,6 +209,8 @@ class AgentStep(BaseModel):
     mcp_server_url: str | None = None
     #: The skills the agent has now, which its `load_skill` tool gives.
     skills: list[AgentSkill] = []
+    #: The ticket the run is a turn on, when it is one: the run ends with `finish_ticket` instead of `report`.
+    ticket_id: str | None = None
 
 
 class AgentEventIn(BaseModel):
